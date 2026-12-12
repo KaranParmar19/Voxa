@@ -87,7 +87,7 @@ export default function ContextualToolbar({ canvas, isDarkMode, onDelete, onCopy
             style={{
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 width: '32px', height: '32px', borderRadius: '8px', border: 'none',
-                background: 'transparent', color: danger ? '#ef4444' : text,
+                background: 'transparent', color: danger ? 'var(--color-bad)' : text,
                 cursor: 'pointer', transition: 'background 0.1s ease',
             }}
         >

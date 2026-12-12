@@ -1,0 +1,552 @@
+/* Voxa SignupDispatchButton — 3D Studio Pass & Shuttle Dispatch Button */
+
+.vx-dp-root {
+  --vx-dp-button: #f23b13;
+  --vx-dp-button-hover: #d62f0b;
+  --vx-dp-text: #faf4ec;
+  --vx-dp-stage: #0c0c0e;
+  --vx-dp-end: #faf4ec;
+  --vx-dp-shuttle: #faf4ec;
+  --vx-dp-pass: #faf4ec;
+  --vx-dp-stripe: #f23b13;
+  --vx-dp-beacon: #ffe600;
+  --vx-dp-accent: #3bd47e;
+  --vx-dp-ink: #0c0c0e;
+  --vx-dp-radius: 6px;
+
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 54px;
+  margin-top: 6px;
+  min-width: 0;
+}
+
+.vx-dp-control {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--vx-dp-text);
+  font-family: var(--font-poster);
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-decoration: none;
+  text-align: center;
+  cursor: pointer;
+  outline: none;
+  border-radius: var(--vx-dp-radius);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.vx-dp-control[aria-disabled="true"],
+.vx-dp-control:disabled {
+  cursor: default;
+}
+
+.vx-dp-control:disabled:not([data-vx-scene]):not([data-vx-state="pending"]):not([data-vx-state="done"]) {
+  opacity: 0.62;
+  cursor: not-allowed;
+}
+
+.vx-dp-control:focus-visible {
+  outline: 2.5px solid var(--vx-dp-ink);
+  outline-offset: 3px;
+}
+
+.vx-dp-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Tactile press-sink & brutalist Voxa hover lift while idle */
+.vx-dp-body {
+  position: absolute;
+  inset: 0;
+  display: block;
+  border-radius: var(--vx-dp-radius);
+  transform: translate3d(
+    calc(var(--vx-dp-lift, 0) * -2px),
+    calc(var(--vx-dp-press, 0) * 1.5px + var(--vx-dp-lift, 0) * -2px),
+    0
+  );
+  transition: transform 140ms ease;
+}
+
+.vx-dp-control[data-vx-scene] .vx-dp-body {
+  transition: none;
+  transform: translateY(calc(var(--vx-dp-press, 0) * 1.5px));
+}
+
+.vx-dp-shadow {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--vx-dp-radius);
+  box-shadow: 0 0 0 0 var(--vx-dp-ink);
+  transition: box-shadow 140ms ease;
+  pointer-events: none;
+}
+
+.vx-dp-control:hover:not(:disabled):not([data-vx-scene]):not([data-vx-state="pending"]):not([data-vx-state="done"]) .vx-dp-body {
+  transform: translate(-2px, -2px);
+}
+
+.vx-dp-control:hover:not(:disabled):not([data-vx-scene]):not([data-vx-state="pending"]):not([data-vx-state="done"]) .vx-dp-shadow {
+  box-shadow: 4px 4px 0 var(--vx-dp-ink);
+}
+
+.vx-dp-control:active:not(:disabled):not([data-vx-scene]) .vx-dp-body {
+  transform: translate(0, 0);
+}
+
+.vx-dp-control:active:not(:disabled):not([data-vx-scene]) .vx-dp-shadow {
+  box-shadow: 0 0 0 0 var(--vx-dp-ink);
+}
+
+.vx-dp-control[data-vx-scene] .vx-dp-shadow {
+  box-shadow: 0 10px 22px -12px rgba(12, 12, 14, 0.45), 0 2px 5px rgba(12, 12, 14, 0.2);
+}
+
+/* Ink frame border around the button */
+.vx-dp-edge {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--vx-dp-radius);
+  box-shadow:
+    inset 0 0 0 1.5px var(--vx-dp-ink),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+}
+
+/* Pointer-following light shimmer on the vermilion gate */
+.vx-dp-gloss {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--vx-dp-radius);
+  background:
+    radial-gradient(
+      140px 76px at calc(50% + var(--vx-dp-gx, 0) * 46%) calc(50% + var(--vx-dp-gy, 0) * 60%),
+      color-mix(in srgb, var(--vx-dp-button), white 18%),
+      transparent 70%
+    ),
+    radial-gradient(
+      210px 110px at calc(50% + var(--vx-dp-gx, 0) * 46%) calc(50% + var(--vx-dp-gy, 0) * 60%),
+      transparent 28%,
+      color-mix(in oklab, var(--vx-dp-button), black 10%) 100%
+    );
+  opacity: var(--vx-dp-ga, 0);
+  pointer-events: none;
+}
+
+/* Stage window behind the sliding gate */
+.vx-dp-pane {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: var(--vx-dp-radius);
+  clip-path: inset(0 round var(--vx-dp-radius));
+  background: var(--vx-dp-stage);
+  perspective: 500px;
+  isolation: isolate;
+}
+
+/* Keep the dark stage 1px inset while at rest so no hairline leaks around the vermilion plate */
+.vx-dp-control:not([data-vx-stage-open]) .vx-dp-pane {
+  clip-path: inset(1px round var(--vx-dp-radius));
+}
+
+/* Sliding vermilion gate */
+.vx-dp-gate {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: var(--vx-dp-radius);
+  clip-path: inset(0 round var(--vx-dp-radius));
+}
+
+.vx-dp-plate {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -6px;
+  right: 0;
+  background: var(--vx-dp-button);
+  -webkit-mask-image: linear-gradient(90deg, transparent 2px, #000 6px);
+  mask-image: linear-gradient(90deg, transparent 2px, #000 6px);
+  will-change: transform;
+}
+
+/* Foreground label layer that morphs onto the 3D Member Pass */
+.vx-dp-sign {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  padding: 0 20px;
+  border-radius: var(--vx-dp-radius);
+  overflow: hidden;
+  clip-path: inset(0 round var(--vx-dp-radius));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.vx-dp-label {
+  display: inline-block;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.2em 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  will-change: transform, opacity;
+  transform-origin: center center;
+}
+
+/* Confirmation row: checkmark placeholder + end text revealed by wipe */
+.vx-dp-row {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  pointer-events: none;
+  color: var(--vx-dp-end);
+}
+
+.vx-dp-check {
+  position: relative;
+  flex: none;
+  width: 20px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.vx-dp-check svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  opacity: 0;
+}
+
+.vx-dp-check path {
+  fill: none;
+  stroke: var(--vx-dp-accent);
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.vx-dp-endtext {
+  display: inline-block;
+  opacity: 0;
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
+
+/* ── 3D Stage & Projected Trail ── */
+.vx-dp-trail {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.vx-dp-trail path {
+  fill: none;
+  stroke: var(--vx-dp-accent);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.vx-dp-world {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  transform-style: preserve-3d;
+  pointer-events: none;
+}
+
+.vx-dp-node,
+.vx-dp-group,
+.vx-dp-pass,
+.vx-dp-shuttle,
+.vx-dp-wheel-wrap {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transform-style: preserve-3d;
+}
+
+.vx-dp-face,
+.vx-dp-plane {
+  position: absolute;
+  left: 0;
+  top: 0;
+  backface-visibility: visible;
+  transform-origin: center center;
+}
+
+/* Studio floor dashed rail & subtle architectural grid */
+.vx-dp-rail {
+  position: absolute;
+  left: 0;
+  top: 0;
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(250, 244, 236, 0.34) 0 18px,
+    transparent 18px 34px
+  );
+  border-radius: 1.5px;
+}
+
+.vx-dp-grid {
+  position: absolute;
+  left: 0;
+  top: 0;
+  background-image: radial-gradient(rgba(250, 244, 236, 0.18) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+/* 3D Member Pass details */
+.vx-dp-pass-shadow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.56), transparent 100%);
+}
+
+.vx-dp-pass-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3.4px;
+  background: var(--vx-dp-stripe);
+}
+
+.vx-dp-pass-chip {
+  position: absolute;
+  left: 2px;
+  top: 5.5px;
+  width: 3.4px;
+  height: 3.4px;
+  border-radius: 0.7px;
+  background: var(--vx-dp-beacon);
+  box-shadow: 0 0 0 0.5px rgba(12, 12, 14, 0.35);
+}
+
+.vx-dp-pass-label {
+  position: absolute;
+  border-radius: 0.6px;
+  background:
+    linear-gradient(#1b1b20, #1b1b20) 1px 1px / 7.8px 0.9px no-repeat,
+    linear-gradient(#6e6e78, #6e6e78) 1px 2.7px / 5.2px 0.8px no-repeat,
+    #ffffff;
+}
+
+/* 3D Voxa Studio Shuttle details */
+.vx-dp-shuttle-shadow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 999px;
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.58), rgba(0, 0, 0, 0.25) 62%, transparent 100%);
+}
+
+.vx-dp-side-svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.vx-dp-door {
+  position: absolute;
+  left: 0;
+  top: 0;
+  background: color-mix(in srgb, var(--vx-dp-shuttle) 84%, #000);
+  box-shadow: inset 0 0 0 0.9px rgba(12, 12, 14, 0.35);
+  border-radius: 1.4px;
+}
+
+.vx-dp-door-window {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: 2.2px;
+  height: 7.5px;
+  border-radius: 1px;
+  background: #17171d;
+}
+
+.vx-dp-door-stripe {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2.6px;
+  height: 3.2px;
+  background: var(--vx-dp-stripe);
+}
+
+.vx-dp-door-handle {
+  position: absolute;
+  left: 2px;
+  top: 11.4px;
+  width: 3.2px;
+  height: 1.1px;
+  border-radius: 1px;
+  background: #0c0c0e;
+}
+
+.vx-dp-cabin-glow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  background: radial-gradient(circle at 50% 45%, rgba(255, 230, 0, 0.42), rgba(20, 20, 26, 0.95) 75%);
+  transition: background 180ms ease;
+}
+
+.vx-dp-beacon {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 2px;
+  background: var(--vx-dp-beacon);
+  box-shadow: 0 0 8px rgba(255, 230, 0, 0.85);
+}
+
+.vx-dp-beacon[data-live="true"] {
+  background: var(--vx-dp-accent);
+  box-shadow: 0 0 10px rgba(59, 212, 126, 0.95);
+}
+
+.vx-dp-headlight {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 1.5px;
+  background: #ffe600;
+  box-shadow: 0 0 7px rgba(255, 230, 0, 0.9);
+}
+
+.vx-dp-taillight {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 1px;
+  background: #f23b13;
+  box-shadow: 0 0 6px rgba(242, 59, 19, 0.9);
+}
+
+.vx-dp-wheel {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 50%;
+  background: #141418;
+  box-shadow: inset 0 0 0 1.4px #2a2a32;
+}
+
+.vx-dp-wheel::before {
+  content: "";
+  position: absolute;
+  inset: 3.2px;
+  border-radius: 50%;
+  background: #faf4ec;
+}
+
+.vx-dp-wheel::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 3.2px;
+  bottom: 3.2px;
+  width: 1.4px;
+  margin-left: -0.7px;
+  background: #141418;
+}
+
+/* ── Calm / Reduced-Motion / Software WebGL Fallback ── */
+.vx-dp-control[data-vx-calm] .vx-dp-pane {
+  background: var(--vx-dp-button);
+}
+
+.vx-dp-control[data-vx-calm] .vx-dp-label {
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+
+.vx-dp-control[data-vx-calm][data-vx-state="pending"] .vx-dp-label {
+  opacity: 0.72;
+}
+
+.vx-dp-control[data-vx-calm][data-vx-state="done"] .vx-dp-plate {
+  background: var(--vx-dp-stage);
+  transition: background-color 240ms ease;
+}
+
+.vx-dp-control[data-vx-calm][data-vx-state="done"] .vx-dp-label {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+.vx-dp-control[data-vx-calm][data-vx-state="done"] .vx-dp-check svg {
+  opacity: 1;
+  transition: opacity 240ms ease 80ms;
+}
+
+.vx-dp-control[data-vx-calm][data-vx-state="done"] .vx-dp-endtext {
+  opacity: 1;
+  mask-image: none;
+  -webkit-mask-image: none;
+  transform: none;
+  transition: opacity 240ms ease 100ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vx-dp-control .vx-dp-pane {
+    background: var(--vx-dp-stage);
+  }
+
+  .vx-dp-control[data-vx-state="done"] .vx-dp-plate {
+    background: var(--vx-dp-stage);
+  }
+
+  .vx-dp-control[data-vx-state="done"] .vx-dp-label {
+    opacity: 0;
+  }
+
+  .vx-dp-control[data-vx-state="done"] .vx-dp-check svg,
+  .vx-dp-control[data-vx-state="done"] .vx-dp-endtext {
+    opacity: 1;
+  }
+}

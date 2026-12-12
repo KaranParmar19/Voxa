@@ -6,9 +6,12 @@ import { nodePolyfills } from 'vite-plugin-node-polyfills'
 export default defineConfig({
   plugins: [
     react(),
-    nodePolyfills(),
-  ],
+    !process.env.VITEST && nodePolyfills(),
+  ].filter(Boolean),
   server: {
+    headers: {
+      'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
+    },
     hmr: {
       host: 'localhost',
       port: 5173,

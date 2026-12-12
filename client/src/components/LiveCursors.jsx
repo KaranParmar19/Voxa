@@ -95,8 +95,8 @@ export default function LiveCursors({ roomId, viewport }) {
                                 justifyContent: 'center',
                                 width: '32px', height: '32px',
                                 borderRadius: '50%',
-                                backgroundColor: cursor.color || '#a78bfa',
-                                color: '#fff',
+                                backgroundColor: cursor.color || 'var(--color-accent)',
+                                color: 'var(--color-ink)',
                                 fontSize: '14px', fontWeight: 600,
                                 boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
                                 border: '2px solid rgba(255,255,255,0.8)',
@@ -127,7 +127,7 @@ export default function LiveCursors({ roomId, viewport }) {
                         {/* Cursor Icon */}
                         <MousePointer2
                             size={18}
-                            fill={cursor.color || '#a78bfa'}
+                            fill={cursor.color || 'var(--color-accent)'}
                             color="#ffffff"
                             strokeWidth={1.5}
                             style={{
@@ -138,8 +138,8 @@ export default function LiveCursors({ roomId, viewport }) {
                         {/* Name Badge */}
                         <div style={{
                             marginTop: '2px', marginLeft: '12px',
-                            backgroundColor: cursor.color || '#a78bfa',
-                            color: '#fff',
+                            backgroundColor: cursor.color || 'var(--color-accent)',
+                            color: 'var(--color-ink)',
                             padding: '2px 8px',
                             borderRadius: '12px',
                             borderTopLeftRadius: '2px',

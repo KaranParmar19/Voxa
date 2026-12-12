@@ -19,22 +19,41 @@ export const AuthProvider = ({ children }) => {
     // Check if user is logged in on mount
     useEffect(() => {
         const checkAuth = async () => {
-            // Check for token in URL (Google OAuth redirect)
             const params = new URLSearchParams(window.location.search);
-            const urlToken = params.get('token');
 
+            // ── Secure OAuth flow: exchange one-time code for JWT ──
+            // The server now sends a short-lived code instead of the JWT directly in the URL
+            const authCode = params.get('code');
+            if (authCode) {
+                try {
+                    const { data } = await authAPI.exchangeCode({ code: authCode });
+                    if (data.token) {
+                        localStorage.setItem('voxaToken', data.token);
+                        setUser(data);
+                    }
+                } catch (err) {
+                    console.error('OAuth code exchange failed:', err);
+                }
+                // Clean URL regardless of success/failure
+                window.history.replaceState({}, document.title, '/');
+                setLoading(false);
+                return;
+            }
+
+            // ── Legacy: handle old token-in-URL flow for backward compatibility ──
+            const urlToken = params.get('token');
             if (urlToken) {
                 localStorage.setItem('voxaToken', urlToken);
-                // Clean URL - React Router (PublicRoute) will redirect to /dashboard
                 window.history.replaceState({}, document.title, '/');
             }
 
+            // ── Normal flow: verify stored token ──
             const token = localStorage.getItem('voxaToken');
             if (token) {
                 try {
                     const { data } = await authAPI.getMe();
                     setUser(data);
-                } catch (err) {
+                } catch {
                     localStorage.removeItem('voxaToken');
                 }
             }
@@ -52,7 +71,7 @@ export const AuthProvider = ({ children }) => {
             setUser(data);
             return { success: true };
         } catch (err) {
-            const message = err.response?.data?.message || 'Signup failed';
+            const message = err.response?.data?.message || err.message || 'Signup failed';
             setError(message);
             return { success: false, error: message };
         }
@@ -66,7 +85,21 @@ export const AuthProvider = ({ children }) => {
             setUser(data);
             return { success: true };
         } catch (err) {
-            const message = err.response?.data?.message || 'Login failed';
+            const message = err.response?.data?.message || err.message || 'Login failed';
+            setError(message);
+            return { success: false, error: message };
+        }
+    };
+
+    const googleAuth = async ({ accessToken, idToken }) => {
+        try {
+            setError(null);
+            const { data } = await authAPI.googleToken({ accessToken, idToken });
+            localStorage.setItem('voxaToken', data.token);
+            setUser(data);
+            return { success: true };
+        } catch (err) {
+            const message = err.response?.data?.message || err.message || 'Google sign-in failed';
             setError(message);
             return { success: false, error: message };
         }
@@ -83,6 +116,7 @@ export const AuthProvider = ({ children }) => {
         error,
         signup,
         login,
+        googleAuth,
         logout,
     };
 

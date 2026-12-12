@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
+import logger from '../lib/logger.js';
 
 export const protect = async (req, res, next) => {
     let token;
@@ -25,7 +26,7 @@ export const protect = async (req, res, next) => {
 
             next();
         } catch (error) {
-            console.error('Auth middleware error:', error);
+            logger.warn({ err: error }, 'auth_middleware_error');
             return res.status(401).json({ message: 'Not authorized, token failed' });
         }
     }

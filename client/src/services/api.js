@@ -1,7 +1,8 @@
 import axios from 'axios';
 
-export const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:5001';
+export const    SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:5001';
 export const API_URL = `${SERVER_URL}/api`;
+export const GOOGLE_AUTH_URL = `${API_URL}/auth/google`;
 
 // Create axios instance
 const api = axios.create({
@@ -30,6 +31,8 @@ export const authAPI = {
     signup: (data) => api.post('/auth/signup', data),
     login: (data) => api.post('/auth/login', data),
     getMe: () => api.get('/auth/me'),
+    exchangeCode: (data) => api.post('/auth/exchange-code', data),
+    googleToken: (data) => api.post('/auth/google/token', data),
 };
 
 // Room services
@@ -60,6 +63,23 @@ export const deleteRoomApi = async (roomId) => {
 
 export const deleteAllRoomsApi = async () => {
     const response = await api.delete('/rooms/all');
+    return response.data;
+};
+
+export const getMessages = async (roomId, before) => {
+    const params = before ? { before } : {};
+    const response = await api.get(`/rooms/${roomId}/messages`, { params });
+    return response.data;
+};
+
+export const uploadFile = async (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const response = await api.post('/upload', formData, {
+        headers: {
+            'Content-Type': 'multipart/form-data',
+        },
+    });
     return response.data;
 };
 

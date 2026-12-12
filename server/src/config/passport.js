@@ -1,6 +1,7 @@
 import passport from 'passport';
 import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
 import User from '../models/User.js';
+import logger from '../lib/logger.js';
 
 // Only initialize Google OAuth if credentials are properly configured
 const isGoogleConfigured =
@@ -10,7 +11,7 @@ const isGoogleConfigured =
     process.env.GOOGLE_CLIENT_SECRET.length > 20;
 
 if (isGoogleConfigured) {
-    console.log('✅ Google OAuth configured');
+    logger.info('google_oauth_configured');
 
     passport.use(
         new GoogleStrategy(
@@ -18,6 +19,7 @@ if (isGoogleConfigured) {
                 clientID: process.env.GOOGLE_CLIENT_ID,
                 clientSecret: process.env.GOOGLE_CLIENT_SECRET,
                 callbackURL: `${process.env.SERVER_URL}/api/auth/google/callback`,
+                scope: ['profile', 'email'],
             },
             async (accessToken, refreshToken, profile, done) => {
                 try {
@@ -66,9 +68,7 @@ if (isGoogleConfigured) {
         }
     });
 } else {
-    console.log('⚠️  Google OAuth NOT configured - using placeholder credentials');
-    console.log('   To enable Google OAuth, update GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env');
-    console.log('   Email/password authentication is still available.');
+    logger.warn('google_oauth_not_configured — using email/password only');
 }
 
 export default passport;

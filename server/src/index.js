@@ -1,6 +1,8 @@
 import 'dotenv/config'; // Load env vars first!
 import express from 'express';
 import http from 'http';
+import crypto from 'crypto';
+import path from 'path';
 import { Server } from 'socket.io';
 import cors from 'cors';
 import session from 'express-session';
@@ -8,7 +10,15 @@ import passport from 'passport';
 import connectDB from './config/db.js';
 import authRoutes from './routes/authRoutes.js';
 import roomRoutes from './routes/roomRoutes.js';
+import inviteRoutes from './routes/inviteRoutes.js';
+import uploadRoutes from './routes/uploadRoutes.js';
 import './config/passport.js';
+import pinoHttp from 'pino-http';
+import logger from './lib/logger.js';
+import { initSentry, Sentry } from './lib/sentry.js';
+import { notFound, errorHandler } from './middleware/errorMiddleware.js';
+import { socketAuthMiddleware } from './socket/authSocket.js';
+import { metricsHandler } from './lib/metrics.js';
 
 // Connect to MongoDB
 connectDB();
@@ -16,6 +26,7 @@ connectDB();
 // Initialize Express app
 const app = express();
 const server = http.createServer(app);
+initSentry(app);
 
 // Trust proxy for secure cookies on Render
 app.set('trust proxy', 1);
@@ -37,6 +48,15 @@ app.use(cors({
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+// Serve uploaded files as static assets
+app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')));
+app.use(
+    pinoHttp({
+        logger,
+        genReqId: (req) => req.headers['x-request-id'] || crypto.randomUUID(),
+    })
+);
+
 // Session & Passport
 app.use(
     session({
@@ -57,6 +77,9 @@ app.use(passport.session());
 // Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/rooms', roomRoutes);
+app.use('/api/invites', inviteRoutes);
+app.use('/api/upload', uploadRoutes);
+app.get('/metrics', metricsHandler);
 
 // Health check route
 app.get('/api/health', (req, res) => {
@@ -68,11 +91,17 @@ import socketHandler from './socket/socketHandler.js';
 // ... (imports)
 
 // Socket.IO connection handling
+io.use(socketAuthMiddleware);
 socketHandler(io);
+
+if (process.env.SENTRY_DSN) {
+    app.use(Sentry.Handlers.errorHandler());
+}
+app.use(notFound);
+app.use(errorHandler);
 
 // Start server
 const PORT = process.env.PORT || 5001;
 server.listen(PORT, () => {
-    console.log(`🚀 Voxa server running on port ${PORT}`);
-    console.log(`🌐 Client URL: ${process.env.CLIENT_URL}`);
+    logger.info({ port: PORT, clientUrl: process.env.CLIENT_URL }, 'server_started');
 });

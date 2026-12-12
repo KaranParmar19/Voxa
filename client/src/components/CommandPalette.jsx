@@ -1,13 +1,21 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Search, Pen, Square, Circle, Type, Pointer, Eraser, ZoomIn, ZoomOut, Maximize, Trash2, Download, PanelsTopLeft, LogOut } from 'lucide-react';
+import { Search, Pen, Square, Circle, Type, Pointer, Eraser, ZoomIn, ZoomOut, Maximize, Trash2, Download, PanelsTopLeft, LogOut, StickyNote, Workflow, Layout, MessageSquarePlus, Sparkles, Play } from 'lucide-react';
 
-// Design tokens matching the main application
+// Design tokens matching the light theme developer workspace
 const t = {
-    bg: '#09090b', surface: '#18181b', surfaceHover: '#27272a',
-    border: '#27272a', borderHover: '#3f3f46', accentBorder: 'rgba(124,58,237,0.3)',
-    text1: '#f4f4f5', text2: '#e4e4e7', text3: '#a1a1aa', text4: '#71717a',
-    accent: '#8b5cf6', accentDim: 'rgba(139, 92, 246, 0.15)',
-    gradient: 'linear-gradient(135deg, #7c3aed 0%, #6366f1 100%)',
+    bg: 'var(--bg-canvas, #f8fafc)',
+    surface: 'var(--bg-surface, #ffffff)',
+    surfaceHover: 'var(--bg-subtle, #f1f5f9)',
+    border: 'var(--border-subtle, #e2e8f0)',
+    borderHover: 'var(--border-default, #cbd5e1)',
+    accentBorder: 'rgba(37, 99, 235, 0.3)',
+    text1: 'var(--text-primary, #0f172a)',
+    text2: 'var(--text-secondary, #334155)',
+    text3: 'var(--text-muted, #64748b)',
+    text4: 'var(--text-muted, #94a3b8)',
+    accent: 'var(--accent-primary, #2563eb)',
+    accentDim: 'rgba(37, 99, 235, 0.08)',
+    gradient: 'var(--accent-primary, #2563eb)',
     r8: '8px', r12: '12px', r16: '16px', rFull: '9999px',
     s8: '8px', s12: '12px', s16: '16px', s24: '24px'
 };
@@ -19,11 +27,17 @@ const COMMANDS = [
     { id: 'tool-rect', label: 'Rectangle', icon: <Square size={16} />, category: 'Tools', shortcut: 'R' },
     { id: 'tool-circle', label: 'Circle', icon: <Circle size={16} />, category: 'Tools', shortcut: 'C' },
     { id: 'tool-text', label: 'Text', icon: <Type size={16} />, category: 'Tools', shortcut: 'T' },
+    { id: 'tool-sticky', label: 'Sticky Note', icon: <StickyNote size={16} color="#eab308" />, category: 'Tools', shortcut: 'S' },
+    { id: 'tool-flowchart', label: 'Flowchart Node', icon: <Workflow size={16} color="#f97316" />, category: 'Tools', shortcut: 'F' },
+    { id: 'tool-wireframe', label: 'Wireframe Stencil', icon: <Layout size={16} color="#2563eb" />, category: 'Tools', shortcut: 'W' },
+    { id: 'tool-comment', label: 'Comment Pin', icon: <MessageSquarePlus size={16} color="#10b981" />, category: 'Tools', shortcut: 'M' },
 
     { id: 'view-zoom-in', label: 'Zoom In', icon: <ZoomIn size={16} />, category: 'View' },
     { id: 'view-zoom-out', label: 'Zoom Out', icon: <ZoomOut size={16} />, category: 'View' },
     { id: 'view-zoom-fit', label: 'Zoom to Fit', icon: <Maximize size={16} />, category: 'View', shortcut: 'Shift+1' },
+    { id: 'action-present', label: 'Toggle Presentation Mode', icon: <Play size={16} color="#059669" />, category: 'View', shortcut: 'Shift+P' },
 
+    { id: 'action-template', label: 'Load Sprint & Wireframe Template', icon: <Sparkles size={16} color="#8b5cf6" />, category: 'Actions', shortcut: 'Shift+T' },
     { id: 'action-clear', label: 'Clear Canvas', icon: <Trash2 size={16} color="#ef4444" />, category: 'Actions' },
     { id: 'action-export', label: 'Export as PNG', icon: <Download size={16} />, category: 'Actions' },
     { id: 'action-sidebar', label: 'Toggle Sidebar', icon: <PanelsTopLeft size={16} />, category: 'Actions' },
@@ -104,9 +118,9 @@ export default function CommandPalette({ isOpen, onClose, onExecute }) {
     if (!isOpen) return null;
 
     return (
-        <div style={{
+        <div data-lenis-prevent style={{
             position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-            backgroundColor: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)',
+            backgroundColor: 'rgba(15, 23, 42, 0.35)', backdropFilter: 'blur(4px)',
             display: 'flex', alignItems: 'flex-start', justifyContent: 'center',
             paddingTop: '15vh', zIndex: 9999, animation: 'fadeIn 0.15s ease-out'
         }} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -114,7 +128,7 @@ export default function CommandPalette({ isOpen, onClose, onExecute }) {
             <div style={{
                 width: '100%', maxWidth: '600px', backgroundColor: t.surface,
                 borderRadius: t.r12, border: `1px solid ${t.borderHover}`,
-                boxShadow: '0 24px 60px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.05) inset',
+                boxShadow: '0 20px 48px -8px rgba(15, 23, 42, 0.15), 0 1px 3px 0 rgba(15, 23, 42, 0.08)',
                 display: 'flex', flexDirection: 'column', overflow: 'hidden',
                 animation: 'slideDown 0.2s cubic-bezier(0.16, 1, 0.3, 1)'
             }}>
@@ -138,7 +152,7 @@ export default function CommandPalette({ isOpen, onClose, onExecute }) {
                 </div>
 
                 {/* Command List */}
-                <div ref={listRef} style={{ maxHeight: '400px', overflowY: 'auto', padding: '8px' }}>
+                <div ref={listRef} data-lenis-prevent style={{ maxHeight: '400px', overflowY: 'auto', padding: '8px' }}>
                     {flatFilteredCommands.length === 0 ? (
                         <div style={{ padding: '32px', textAlign: 'center', color: t.text4, fontSize: '14px' }}>
                             No commands found for "{query}"
@@ -179,9 +193,9 @@ export default function CommandPalette({ isOpen, onClose, onExecute }) {
                                                 <div style={{ display: 'flex', gap: '4px' }}>
                                                     {cmd.shortcut.split('+').map((key, i) => (
                                                         <kbd key={i} style={{
-                                                            fontSize: '11px', padding: '2px 6px', color: t.text4,
-                                                            backgroundColor: isSelected ? 'rgba(0,0,0,0.2)' : t.bg,
-                                                            borderRadius: '4px', border: `1px solid ${isSelected ? 'rgba(255,255,255,0.1)' : t.border}`
+                                                            fontSize: '11px', padding: '2px 6px', color: t.text3,
+                                                            backgroundColor: isSelected ? 'var(--bg-surface)' : 'var(--bg-subtle)',
+                                                            borderRadius: '4px', border: `1px solid ${t.border}`
                                                         }}>{key}</kbd>
                                                     ))}
                                                 </div>
@@ -204,8 +218,8 @@ export default function CommandPalette({ isOpen, onClose, onExecute }) {
                 /* Custom scrollbar for palette */
                 div::-webkit-scrollbar { width: 6px; }
                 div::-webkit-scrollbar-track { background: transparent; }
-                div::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 4px; }
-                div::-webkit-scrollbar-thumb:hover { background: #52525b; }
+                div::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+                div::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
             `}</style>
         </div>
     );

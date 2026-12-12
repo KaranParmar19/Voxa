@@ -1,11 +1,16 @@
+import crypto from 'crypto';
 import Room from '../models/Room.js';
+import Message from '../models/Message.js';
+import logger from '../lib/logger.js';
 
-// Helper to generate a 6-character random room ID
+// Generate a cryptographically secure 6-character room ID
 const generateRoomId = () => {
+    // crypto.randomBytes is CSPRNG — not guessable like Math.random()
+    const bytes = crypto.randomBytes(4);
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
     let result = '';
     for (let i = 0; i < 6; i++) {
-        result += chars.charAt(Math.floor(Math.random() * chars.length));
+        result += chars.charAt(bytes[i % bytes.length] % chars.length);
     }
     return result;
 };
@@ -16,25 +21,38 @@ const generateRoomId = () => {
 export const createRoom = async (req, res) => {
     try {
         const { name } = req.body;
-        let roomId = generateRoomId();
 
-        // Ensure unique roomId
-        let roomExists = await Room.findOne({ roomId });
-        while (roomExists) {
-            roomId = generateRoomId();
-            roomExists = await Room.findOne({ roomId });
+        // Retry loop with unique index as the safety net (no TOCTOU race)
+        let room = null;
+        for (let attempt = 0; attempt < 5; attempt++) {
+            try {
+                const roomId = generateRoomId();
+                room = await Room.create({
+                    roomId,
+                    name: name || `${req.user.name}'s Room`,
+                    host: req.user._id,
+                    participants: [req.user._id],
+                });
+                break; // Success
+            } catch (err) {
+                // E11000 = duplicate key — retry with a new ID
+                if (err.code === 11000 && attempt < 4) continue;
+                throw err;
+            }
         }
 
-        const room = await Room.create({
-            roomId,
-            name: name || `${req.user.name}'s Room`,
-            host: req.user._id,
-            participants: [req.user._id], // Host is automatically a participant
-        });
+        if (!room) {
+            return res.status(500).json({ message: 'Failed to generate unique room ID' });
+        }
+
+        logger.info(
+            { roomId: room.roomId, roomName: room.name, hostId: req.user._id.toString() },
+            'room_created'
+        );
 
         res.status(201).json(room);
     } catch (error) {
-        console.error('Create room error:', error);
+        logger.error({ err: error, userId: req.user?._id?.toString?.() }, 'create_room_error');
         res.status(500).json({ message: 'Server error creating room' });
     }
 };
@@ -68,9 +86,14 @@ export const joinRoom = async (req, res) => {
             await room.save();
         }
 
+        logger.info(
+            { roomId: room.roomId, userId: req.user._id.toString(), participantCount: room.participants.length },
+            'room_joined_via_api'
+        );
+
         res.json(room);
     } catch (error) {
-        console.error('Join room error:', error);
+        logger.error({ err: error, userId: req.user?._id?.toString?.() }, 'join_room_error');
         res.status(500).json({ message: 'Server error joining room' });
     }
 };
@@ -90,7 +113,7 @@ export const getRoom = async (req, res) => {
 
         res.json(room);
     } catch (error) {
-        console.error('Get room error:', error);
+        logger.error({ err: error }, 'get_room_error');
         res.status(500).json({ message: 'Server error fetching room' });
     }
 };
@@ -109,7 +132,7 @@ export const getMyRooms = async (req, res) => {
 
         res.json(rooms);
     } catch (error) {
-        console.error('Get my rooms error:', error);
+        logger.error({ err: error }, 'get_my_rooms_error');
         res.status(500).json({ message: 'Server error fetching rooms' });
     }
 };
@@ -129,13 +152,15 @@ export const deleteRoom = async (req, res) => {
 
         if (room.participants.length === 0) {
             await Room.deleteOne({ _id: room._id });
+            // Also clean up messages for the deleted room
+            await Message.deleteMany({ roomId: req.params.roomId });
         } else {
             await room.save();
         }
 
         res.json({ message: 'Room removed' });
     } catch (error) {
-        console.error('Delete room error:', error);
+        logger.error({ err: error }, 'delete_room_error');
         res.status(500).json({ message: 'Server error' });
     }
 };
@@ -151,11 +176,48 @@ export const deleteAllRooms = async (req, res) => {
             { $pull: { participants: req.user._id } }
         );
         // Clean up rooms with no participants left
+        const emptyRooms = await Room.find({ participants: { $size: 0 } }).select('roomId');
+        const emptyRoomIds = emptyRooms.map(r => r.roomId);
         await Room.deleteMany({ participants: { $size: 0 } });
+        // Clean up messages for deleted rooms
+        if (emptyRoomIds.length > 0) {
+            await Message.deleteMany({ roomId: { $in: emptyRoomIds } });
+        }
 
         res.json({ message: 'All rooms cleared' });
     } catch (error) {
-        console.error('Delete all rooms error:', error);
+        logger.error({ err: error }, 'delete_all_rooms_error');
         res.status(500).json({ message: 'Server error' });
+    }
+};
+
+// @desc    Get paginated chat messages for a room
+// @route   GET /api/rooms/:roomId/messages
+// @access  Private
+export const getMessages = async (req, res) => {
+    try {
+        const { roomId } = req.params;
+        const limit = Math.min(parseInt(req.query.limit) || 50, 100);
+        const before = req.query.before; // cursor: ISO date string
+
+        const query = { roomId };
+        if (before) {
+            query.createdAt = { $lt: new Date(before) };
+        }
+
+        const messages = await Message.find(query)
+            .sort({ createdAt: -1 })
+            .limit(limit)
+            .lean();
+
+        // Return in chronological order
+        messages.reverse();
+
+        const hasMore = messages.length === limit;
+
+        res.json({ messages, hasMore });
+    } catch (error) {
+        logger.error({ err: error }, 'get_messages_error');
+        res.status(500).json({ message: 'Server error fetching messages' });
     }
 };

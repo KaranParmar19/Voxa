@@ -1,39 +1,42 @@
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import React, { Suspense, lazy } from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './components/Toast';
+import NextSmoothScroll from './components/NextSmoothScroll';
 import Home from './pages/Home';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
 import Dashboard from './pages/Dashboard';
-import Room from './pages/Room';
+import Docs from './pages/Docs';
+import Changelog from './pages/Changelog';
+import Settings from './pages/Settings';
+import Privacy from './pages/Privacy';
+import Terms from './pages/Terms';
+import NotFound from './pages/NotFound';
 
-// Protected Route: redirect to home if not logged in
+// Code-split heavy workspace dependencies (Fabric.js & Monaco) for fast initial load
+const Room = lazy(() => import('./pages/Room'));
+
+// Protected Route: redirect to login if not logged in
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: '#06060a' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px' }}>
-          <div style={{
-            width: '44px', height: '44px', borderRadius: '12px',
-            background: 'linear-gradient(135deg, #7c3aed, #6366f1)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            boxShadow: '0 8px 24px rgba(124,58,237,0.3)',
-            animation: 'app-pulse 2s ease-in-out infinite',
-          }}>
-            <svg style={{ width: '20px', height: '20px', color: 'white' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <div className="min-h-screen flex items-center justify-center bg-[var(--color-paper)]">
+        <div className="flex flex-col items-center gap-4">
+          <div className="w-11 h-11 rounded-[var(--radius-pill)] bg-[var(--color-paper-2)] border border-[var(--color-rule)] flex items-center justify-center">
+            <svg className="w-5 h-5 text-[var(--color-accent)]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
             </svg>
           </div>
-          <p style={{ fontSize: '13px', color: 'rgba(255,255,255,0.25)', animation: 'app-pulse 2s ease-in-out infinite' }}>Loading...</p>
-          <style>{`@keyframes app-pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }`}</style>
+          <p className="text-sm text-[var(--color-muted)] font-mono">Loading workspace...</p>
         </div>
       </div>
     );
   }
 
-  return user ? children : <Navigate to="/" />;
+  return user ? children : <Navigate to="/login" replace />;
 }
 
 // Public Route: redirect to dashboard if already logged in
@@ -43,32 +46,89 @@ function PublicRoute({ children }) {
   return user ? <Navigate to="/dashboard" replace /> : children;
 }
 
+function SmoothScrollShell({ children }) {
+  const location = useLocation();
+  const isRoomWorkspace = location.pathname.startsWith('/room/');
+
+  return (
+    <NextSmoothScroll
+      disabled={isRoomWorkspace}
+      intensity={10}
+      easing="default"
+      orientation="vertical"
+      wheelMultiplier={1}
+      touchMultiplier={1}
+      smoothTouch={false}
+      respectReducedMotion={true}
+      resetScrollOnPageChange={true}
+      smoothAnchors={true}
+      anchorOffset={16}
+      preventSelectors=".chat-scroll, .chat-messages-scroll, .monaco-editor, [data-lenis-prevent], [role='dialog']"
+      showProgress={true}
+      progressColor="#F23B13"
+      progressHeight={3}
+      progressPosition="top"
+      showScrollTop={true}
+      scrollTopThreshold={420}
+      scrollTopCorner="bottom-right"
+      scrollTopColor="#0C0C0E"
+      scrollTopIconColor="#FAF4EC"
+      scrollTopSize={46}
+      scrollTopRadius={12}
+      scrollTopOffset={24}
+    >
+      {children}
+    </NextSmoothScroll>
+  );
+}
+
 function App() {
   return (
     <Router>
       <AuthProvider>
         <ToastProvider>
-          <Routes>
-            <Route path="/" element={<PublicRoute><Home /></PublicRoute>} />
-            <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
-            <Route path="/signup" element={<PublicRoute><Signup /></PublicRoute>} />
-            <Route
-              path="/dashboard"
-              element={
-                <ProtectedRoute>
-                  <Dashboard />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/room/:roomId"
-              element={
-                <ProtectedRoute>
-                  <Room />
-                </ProtectedRoute>
-              }
-            />
-          </Routes>
+          <SmoothScrollShell>
+            <Routes>
+              <Route path="/" element={<Home />} />
+              <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
+              <Route path="/signup" element={<PublicRoute><Signup /></PublicRoute>} />
+              <Route path="/docs" element={<Docs />} />
+              <Route path="/changelog" element={<Changelog />} />
+              <Route path="/privacy" element={<Privacy />} />
+              <Route path="/terms" element={<Terms />} />
+              <Route
+                path="/dashboard"
+                element={
+                  <ProtectedRoute>
+                    <Dashboard />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/settings"
+                element={
+                  <ProtectedRoute>
+                    <Settings />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/room/:roomId"
+                element={
+                  <ProtectedRoute>
+                    <Suspense fallback={
+                      <div className="min-h-screen flex items-center justify-center bg-[var(--color-paper)]">
+                        <p className="text-sm text-[var(--color-muted)] font-mono">Connecting to room...</p>
+                      </div>
+                    }>
+                      <Room />
+                    </Suspense>
+                  </ProtectedRoute>
+                }
+              />
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </SmoothScrollShell>
         </ToastProvider>
       </AuthProvider>
     </Router>

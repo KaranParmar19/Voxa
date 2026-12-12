@@ -26,6 +26,16 @@ const roomSchema = new mongoose.Schema(
                 ref: 'User',
             },
         ],
+        // Stores the role for each participant: { odId_string: 'editor' | 'viewer' }
+        participantRoles: {
+            type: Map,
+            of: {
+                type: String,
+                enum: ['editor', 'viewer'],
+                default: 'editor',
+            },
+            default: {},
+        },
         isActive: {
             type: Boolean,
             default: true,
@@ -34,13 +44,16 @@ const roomSchema = new mongoose.Schema(
             type: Array,
             default: [],
         },
-        chatMessages: {
-            type: Array,
-            default: [],
-        },
+        // chatMessages moved to separate Message collection
+        // to avoid hitting MongoDB's 16MB document limit
         codeData: {
             type: String,
             default: '// Start coding here...',
+        },
+        version: {
+            type: Number,
+            default: 0,
+            index: true,
         },
     },
     {

@@ -1,4 +1,5 @@
 import { useState, useCallback, createContext, useContext } from 'react';
+import { CheckCircle2, AlertCircle, Info } from 'lucide-react';
 
 const ToastContext = createContext(null);
 
@@ -21,43 +22,61 @@ export const ToastProvider = ({ children }) => {
         info: (msg) => addToast(msg, 'info'),
     };
 
-    const colors = {
-        success: { bg: 'rgba(34,197,94,0.12)', border: 'rgba(34,197,94,0.2)', color: '#4ade80', icon: '✓' },
-        error: { bg: 'rgba(239,68,68,0.12)', border: 'rgba(239,68,68,0.2)', color: '#f87171', icon: '✕' },
-        info: { bg: 'rgba(124,58,237,0.12)', border: 'rgba(124,58,237,0.2)', color: '#a78bfa', icon: 'ℹ' },
+    const toastConfig = {
+        success: {
+            color: 'var(--color-ok)',
+            border: 'var(--color-ok)',
+            Icon: CheckCircle2,
+        },
+        error: {
+            color: 'var(--color-bad)',
+            border: 'var(--color-bad)',
+            Icon: AlertCircle,
+        },
+        info: {
+            color: 'var(--color-accent)',
+            border: 'var(--color-rule-2)',
+            Icon: Info,
+        },
     };
 
     return (
         <ToastContext.Provider value={toast}>
             {children}
-            {/* Toast container — top-right, stacked */}
+            {/* Toast container: top-right, stacked */}
             <div style={{
                 position: 'fixed', top: '16px', right: '16px', zIndex: 9999,
                 display: 'flex', flexDirection: 'column', gap: '8px',
                 pointerEvents: 'none',
             }}>
                 {toasts.map(t => {
-                    const c = colors[t.type] || colors.info;
+                    const c = toastConfig[t.type] || toastConfig.info;
+                    const IconComponent = c.Icon;
                     return (
                         <div key={t.id} style={{
-                            padding: '10px 16px', borderRadius: '10px',
-                            backgroundColor: c.bg, border: `1px solid ${c.border}`,
-                            backdropFilter: 'blur(12px)', color: c.color,
-                            fontSize: '13px', fontWeight: 500,
-                            display: 'flex', alignItems: 'center', gap: '8px',
-                            animation: 'toast-in 0.3s cubic-bezier(0.16,1,0.3,1)',
-                            boxShadow: '0 8px 24px rgba(0,0,0,0.3)',
+                            padding: '10px 16px',
+                            borderRadius: 'var(--radius-pill)',
+                            backgroundColor: 'var(--color-paper-2)',
+                            border: `1px solid ${c.border}`,
+                            color: 'var(--color-ink)',
+                            fontSize: '13px',
+                            fontWeight: 500,
+                            fontFamily: 'var(--font-body)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '10px',
+                            animation: 'toast-in var(--dur-short) var(--ease-out)',
                             pointerEvents: 'auto',
                         }}>
-                            <span style={{ fontSize: '14px', fontWeight: 700 }}>{c.icon}</span>
-                            {t.message}
+                            <IconComponent size={16} color={c.color} aria-hidden="true" />
+                            <span>{t.message}</span>
                         </div>
                     );
                 })}
             </div>
             <style>{`
                 @keyframes toast-in {
-                    from { opacity: 0; transform: translateX(20px); }
+                    from { opacity: 0; transform: translateX(12px); }
                     to { opacity: 1; transform: translateX(0); }
                 }
             `}</style>

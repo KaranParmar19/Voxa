@@ -1,0 +1,507 @@
+/* Voxa Auth Broadsheet — Full-Viewport Split Studio Layout */
+.vx-auth {
+  --ink: #0c0c0e;
+  --paper: #faf4ec;
+  --paper-card: #ffffff;
+  --rule: #d8cebe;
+  --red: #f23b13;
+  --red-deep: #d62f0b;
+  --yellow: #ffe600;
+  --muted: #52525b;
+
+  min-height: 100svh;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+}
+
+/* ── Left Poster Field ── */
+.vx-auth-poster {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: clamp(28px, 3.6vw, 52px);
+  overflow: hidden;
+  border-right: 2px solid var(--ink);
+}
+
+.vx-auth-poster.is-vermilion {
+  background-color: var(--red);
+  color: var(--paper);
+}
+
+.vx-auth-poster.is-obsidian {
+  background-color: var(--ink);
+  color: var(--paper);
+}
+
+.vx-auth-poster-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  position: relative;
+  z-index: 2;
+}
+
+.vx-auth-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: inherit;
+  text-decoration: none;
+  letter-spacing: 0.01em;
+  transition: transform 160ms ease, opacity 160ms ease;
+}
+
+.vx-auth-back:hover {
+  transform: translateX(-3px);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.vx-auth-poster-body {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(22px, 3vw, 36px);
+  margin-block: auto;
+  padding-block: 24px;
+}
+
+.vx-auth-headline {
+  margin: 0;
+  font-family: var(--font-poster);
+  font-size: clamp(64px, 7.2vw, 118px);
+  font-weight: 400;
+  line-height: 0.86;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  color: var(--paper);
+}
+
+.vx-auth-headline em {
+  display: inline-block;
+  font-family: var(--font-script);
+  font-style: normal;
+  font-weight: 700;
+  font-size: 0.56em;
+  line-height: 0.9;
+  letter-spacing: -0.02em;
+  text-transform: none;
+  color: var(--yellow);
+  transform: rotate(-5deg);
+  margin-block: -0.08em 0.04em;
+  -webkit-text-stroke: 0.11em var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 2px 2px 0 var(--ink);
+}
+
+.vx-auth-plate-wrap {
+  width: 100%;
+  max-width: 490px;
+}
+
+.vx-auth-plate {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.vx-auth-poster-foot {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(250, 244, 236, 0.28);
+}
+
+.vx-auth-poster-foot p {
+  margin: 0;
+  max-width: 38ch;
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 500;
+  color: rgba(250, 244, 236, 0.92);
+}
+
+/* ── Right Paper Workspace Form ── */
+.vx-auth-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: clamp(24px, 4vw, 56px);
+  background-color: var(--paper);
+  background-image: radial-gradient(rgba(140, 128, 108, 0.22) 0.75px, transparent 0.75px);
+  background-size: 16px 16px;
+}
+
+.vx-auth-panel-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.vx-auth-panel-mark {
+  display: none;
+}
+
+.vx-auth-form-shell {
+  width: 100%;
+  max-width: 416px;
+  margin: auto;
+  padding-block: 12px;
+}
+
+.vx-auth-header {
+  margin-bottom: 28px;
+}
+
+.vx-auth-header h1 {
+  margin: 0 0 8px;
+  font-family: var(--font-poster);
+  font-size: clamp(42px, 4.2vw, 56px);
+  font-weight: 400;
+  line-height: 0.92;
+  letter-spacing: -0.015em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.vx-auth-header p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #3f3f46;
+}
+
+.vx-auth-alert {
+  margin-bottom: 20px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: #fef2f2;
+  border: 1.5px solid #dc2626;
+  color: #991b1b;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vx-auth-google {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: var(--paper-card);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  border-radius: 6px;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.vx-auth-google:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 3px 3px 0 var(--ink);
+  background: #fffdf9;
+}
+
+.vx-auth-google:active:not(:disabled) {
+  transform: translate(0, 0);
+  box-shadow: none;
+}
+
+.vx-auth-google:disabled {
+  opacity: 0.68;
+  cursor: not-allowed;
+}
+
+.vx-auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-block: 22px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.vx-auth-divider span:first-child,
+.vx-auth-divider span:last-child {
+  flex: 1;
+  height: 1px;
+  background: var(--rule);
+}
+
+.vx-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.vx-auth-row-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.vx-auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vx-auth-field label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: 0.01em;
+}
+
+.vx-auth-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.vx-auth-input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 14px;
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  color: var(--ink);
+  background: var(--paper-card);
+  border: 1.5px solid #c9beac;
+  border-radius: 6px;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.vx-auth-input.has-toggle {
+  padding-right: 46px;
+}
+
+.vx-auth-input::placeholder {
+  color: #71717a;
+}
+
+.vx-auth-input:hover {
+  border-color: #8f8472;
+}
+
+.vx-auth-input:focus {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px rgba(242, 59, 19, 0.22);
+}
+
+.vx-auth-eye {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 42px;
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  color: #52525b;
+  cursor: pointer;
+}
+
+.vx-auth-eye:hover {
+  color: var(--ink);
+}
+
+.vx-auth-submit {
+  width: 100%;
+  min-height: 50px;
+  margin-top: 6px;
+  padding: 0 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border-radius: 6px;
+  border: 1.5px solid var(--ink);
+  font-family: var(--font-poster);
+  font-size: 20px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: transform 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.vx-auth-submit.is-ink {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.vx-auth-submit.is-ink:hover:not(:disabled) {
+  background: var(--red);
+  transform: translate(-2px, -2px);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+
+.vx-auth-submit.is-vermilion {
+  background: var(--red);
+  color: var(--paper);
+}
+
+.vx-auth-submit.is-vermilion:hover:not(:disabled) {
+  background: var(--red-deep);
+  transform: translate(-2px, -2px);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+
+.vx-auth-submit:active:not(:disabled) {
+  transform: translate(0, 0);
+  box-shadow: none;
+}
+
+.vx-auth-submit:disabled {
+  opacity: 0.68;
+  cursor: not-allowed;
+}
+
+.vx-auth-switch {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--rule);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  color: #3f3f46;
+}
+
+.vx-auth-switch a {
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: var(--red);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.vx-auth-switch a:hover {
+  color: var(--red);
+}
+
+.vx-auth-legal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-top: 24px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.vx-auth-legal-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.vx-auth-legal a {
+  color: inherit;
+  text-decoration: none;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.vx-auth-legal a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.vx-auth :is(a, button):focus-visible {
+  outline: 2.5px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.vx-auth-poster :is(a, button):focus-visible {
+  outline: 2.5px solid var(--yellow);
+  outline-offset: 3px;
+}
+
+@media (max-width: 900px) {
+  .vx-auth {
+    grid-template-columns: 1fr;
+  }
+
+  .vx-auth-poster {
+    display: none;
+  }
+
+  .vx-auth-panel-top {
+    margin-bottom: 24px;
+    padding-bottom: 14px;
+    border-bottom: 1.5px solid var(--ink);
+  }
+
+  .vx-auth-panel-mark {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .vx-auth-panel {
+    min-height: 100svh;
+    padding: 20px 22px 28px;
+  }
+
+  .vx-auth-form-shell {
+    margin-block: 0 auto;
+  }
+}
+
+@media (max-width: 520px) {
+  .vx-auth-row-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vx-auth *,
+  .vx-auth *::before,
+  .vx-auth *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

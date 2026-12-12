@@ -1,21 +1,48 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import * as fabric from 'fabric';
-import { motion } from 'framer-motion';
-import { Pencil, Eraser, Trash2, Moon, Sun, Hand, Minus, Plus, MousePointer2, Square, Circle, Triangle, Type, Copy, Clipboard, ArrowUp, ArrowDown, ArrowUpRight } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Pencil, Eraser, Trash2, Moon, Sun, Hand, Minus, Plus, MousePointer2, Square, Circle, Triangle, Type, Copy, Clipboard, ArrowUp, ArrowDown, ArrowUpRight, StickyNote, Workflow, Layout, MessageSquarePlus, Undo2, Redo2, Play, Sparkles, X } from 'lucide-react';
 import socket from '../services/socket';
 import { initSnapping } from '../utils/snapping';
 import { useAuth } from '../context/AuthContext';
 import LiveCursors from './LiveCursors';
 import ContextualToolbar from './ContextualToolbar';
+import useImageUpload from '../hooks/useImageUpload';
 
 /* ──────────────────────────────────────────────
    DESIGN TOKENS
    ────────────────────────────────────────────── */
 const PALETTE = [
-    '#ffffff', '#a3a3a3', '#525252',
-    '#ef4444', '#f97316', '#eab308',
-    '#22c55e', '#06b6d4', '#3b82f6',
-    '#8b5cf6', '#d946ef', '#ec4899',
+    '#0f172a', '#334155', '#64748b',
+    '#2563eb', '#0284c7', '#059669',
+    '#d97706', '#dc2626', '#7c3aed',
+    '#db2777', '#f1f5f9', '#ffffff',
+];
+
+
+const STICKY_COLORS = [
+    { id: 'yellow', label: 'Yellow', bg: '#FEF08A', border: '#FDE047', text: '#713F12' },
+    { id: 'blue',   label: 'Blue',   bg: '#BAE6FD', border: '#7DD3FC', text: '#0369A1' },
+    { id: 'pink',   label: 'Pink',   bg: '#FBCFE8', border: '#F472B6', text: '#9D174D' },
+    { id: 'green',  label: 'Green',  bg: '#BBF7D0', border: '#86EFAC', text: '#15803D' },
+    { id: 'orange', label: 'Orange', bg: '#FED7AA', border: '#FDBA74', text: '#9A3412' },
+];
+
+const FLOWCHART_PRESETS = [
+    { id: 'start',       label: 'Start',       bg: '#0F172A', border: '#0F172A', text: '#FFFFFF' },
+    { id: 'planning',    label: 'Planning',    bg: '#F97316', border: '#EA580C', text: '#FFFFFF' },
+    { id: 'design',      label: 'Design',      bg: '#FACC15', border: '#EAB308', text: '#0F172A' },
+    { id: 'development', label: 'Development', bg: '#10B981', border: '#059669', text: '#FFFFFF' },
+    { id: 'review',      label: 'Review',      bg: '#EC4899', border: '#DB2777', text: '#FFFFFF' },
+    { id: 'api',         label: 'API',         bg: '#3B82F6', border: '#2563EB', text: '#FFFFFF' },
+    { id: 'launch',      label: 'Launch',      bg: '#0F172A', border: '#0F172A', text: '#FFFFFF' },
+];
+
+const WIREFRAME_PRESETS = [
+    { id: 'mobile',  label: 'Mobile App',  desc: 'Header, Content & Nav' },
+    { id: 'browser', label: 'Browser App', desc: 'Window & Bento Grid' },
+    { id: 'schema',  label: 'DB Schema',   desc: 'Table & Typed Fields' },
+    { id: 'card',    label: 'UI Card',     desc: 'Modal & Action CTA' },
 ];
 
 const BRUSH_SIZES = [
@@ -49,9 +76,21 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
     const [zoomLevel, setZoomLevel] = useState(100);
 
     // Toolbar state
-    const [color, setColor] = useState('#ffffff');
+    const [color, setColor] = useState(isDarkMode ? '#ffffff' : '#0f172a');
     const [width, setWidth] = useState(3);
     const [tool, setTool] = useState('pencil');
+    const [stickyColor, setStickyColor] = useState('yellow');
+    const stickyColorRef = useRef(stickyColor);
+    useEffect(() => { stickyColorRef.current = stickyColor; }, [stickyColor]);
+    const [flowPreset, setFlowPreset] = useState('planning');
+    const flowPresetRef = useRef(flowPreset);
+    useEffect(() => { flowPresetRef.current = flowPreset; }, [flowPreset]);
+    const [wireframePreset, setWireframePreset] = useState('mobile');
+    const wireframePresetRef = useRef(wireframePreset);
+    useEffect(() => { wireframePresetRef.current = wireframePreset; }, [wireframePreset]);
+    const [isPresenting, setIsPresenting] = useState(false);
+    const undoStackRef = useRef([]);
+    const redoStackRef = useRef([]);
     const darkMode = isDarkMode;
     const [showPalette, setShowPalette] = useState(false);
 
@@ -75,7 +114,8 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                 const newTool = commandId.replace('tool-', '');
                 if (newTool === 'eraser') {
                     canvas.isDrawingMode = true;
-                    canvas.freeDrawingBrush = new fabric.EraserBrush(canvas);
+                    const BrushClass = fabric['EraserBrush'] || fabric.PencilBrush;
+                    canvas.freeDrawingBrush = new BrushClass(canvas);
                     canvas.freeDrawingBrush.width = 20;
                 } else if (newTool === 'pen') {
                     canvas.isDrawingMode = false;
@@ -104,8 +144,14 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
             // Canvas Actions
             if (commandId === 'action-clear') {
                 canvas.clear();
-                canvas.backgroundColor = '#18181b';
+                canvas.backgroundColor = '';
                 socket.emit('draw-data', { roomId, data: { action: 'clear' } });
+            }
+            if (commandId === 'action-template') {
+                loadSprintTemplateRef.current?.();
+            }
+            if (commandId === 'action-present') {
+                setIsPresenting(prev => !prev);
             }
             if (commandId === 'action-export') {
                 const dataURL = canvas.toDataURL({ format: 'png', quality: 1, multiplier: 2 });
@@ -153,7 +199,7 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
         newCanvas.on('mouse:down', () => setHasInteracted(true));
 
         const brush = new fabric.PencilBrush(newCanvas);
-        brush.color = '#ffffff';
+        brush.color = isDarkMode ? '#ffffff' : '#0f172a';
         brush.width = 3;
         newCanvas.freeDrawingBrush = brush;
         setCanvas(newCanvas);
@@ -454,6 +500,242 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
     };
 
     /* ═══════════════════════════════════════════
+       FABRIC STENCIL, FLOWCHART & COMMENT BUILDERS
+       ═══════════════════════════════════════════ */
+    const CUSTOM_PROPS = ['id', 'isSticky', 'stickyColor', 'isFlowNode', 'isWireframe', 'isCommentPin'];
+    const genId = () => Date.now().toString(36) + Math.random().toString(36).substring(2, 7);
+
+    const createStickyNoteObj = useCallback((cx, cy, colorId = 'yellow', labelText = 'Sprint Goals', angleOverride = null) => {
+        const colorConfig = STICKY_COLORS.find(c => c.id === colorId) || STICKY_COLORS[0];
+        const rect = new fabric.Rect({
+            left: 0, top: 0, originX: 'center', originY: 'center',
+            width: 150, height: 150, rx: 10, ry: 10,
+            fill: colorConfig.bg, stroke: colorConfig.border, strokeWidth: 1.5,
+            shadow: new fabric.Shadow({ color: 'rgba(15, 23, 42, 0.12)', blur: 14, offsetX: 2, offsetY: 6 }),
+        });
+        const text = new fabric.IText(labelText, {
+            left: 0, top: 0, originX: 'center', originY: 'center',
+            fontSize: 18, fontFamily: "'Caveat', 'DM Sans', cursive, sans-serif",
+            fontWeight: 'bold', fill: colorConfig.text, textAlign: 'center',
+        });
+        const tilt = angleOverride !== null ? angleOverride : parseFloat((Math.random() * 4 - 2).toFixed(1));
+        return new fabric.Group([rect, text], {
+            left: cx - 75, top: cy - 75, angle: tilt,
+            id: genId(), subTargetCheck: true, isSticky: true, stickyColor: colorConfig.id,
+        });
+    }, []);
+
+    const createFlowchartNodeObj = useCallback((cx, cy, presetId = 'planning', customLabel = null) => {
+        const preset = FLOWCHART_PRESETS.find(p => p.id === presetId) || FLOWCHART_PRESETS[1];
+        const rect = new fabric.Rect({
+            left: 0, top: 0, originX: 'center', originY: 'center',
+            width: 136, height: 44, rx: 22, ry: 22,
+            fill: preset.bg, stroke: preset.border, strokeWidth: 1.5,
+            shadow: new fabric.Shadow({ color: 'rgba(15, 23, 42, 0.14)', blur: 10, offsetX: 0, offsetY: 4 }),
+        });
+        const text = new fabric.IText(customLabel || preset.label, {
+            left: 0, top: 0, originX: 'center', originY: 'center',
+            fontSize: 13, fontFamily: "'DM Sans', sans-serif",
+            fontWeight: '700', fill: preset.text, textAlign: 'center',
+        });
+        return new fabric.Group([rect, text], {
+            left: cx - 68, top: cy - 22,
+            id: genId(), subTargetCheck: true, isFlowNode: true,
+        });
+    }, []);
+
+    const createArrowConnectorObj = useCallback((x1, y1, x2, y2, strokeColor = '#475569') => {
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const angleRad = Math.atan2(dy, dx);
+        const angleDeg = (angleRad * 180) / Math.PI;
+        const len = Math.max(24, Math.hypot(dx, dy));
+        const half = len / 2;
+        const line = new fabric.Line([-half, 0, half - 8, 0], {
+            stroke: strokeColor, strokeWidth: 2, originX: 'center', originY: 'center',
+        });
+        const head = new fabric.Triangle({
+            width: 10, height: 12, fill: strokeColor,
+            left: half - 4, top: 0, originX: 'center', originY: 'center', angle: 90,
+        });
+        return new fabric.Group([line, head], {
+            left: (x1 + x2) / 2, top: (y1 + y2) / 2, originX: 'center', originY: 'center',
+            angle: angleDeg, id: genId(),
+        });
+    }, []);
+
+    const createCommentPinObj = useCallback((cx, cy, authorName = 'Teammate', commentText = 'Need clarification here', accentColor = '#2563EB') => {
+        const card = new fabric.Rect({
+            left: 0, top: 0, originX: 'center', originY: 'center',
+            width: 216, height: 64, rx: 12, ry: 12,
+            fill: '#FFFFFF', stroke: '#CBD5E1', strokeWidth: 1.5,
+            shadow: new fabric.Shadow({ color: 'rgba(15, 23, 42, 0.12)', blur: 16, offsetX: 0, offsetY: 6 }),
+        });
+        const avatar = new fabric.Circle({
+            left: -78, top: 0, originX: 'center', originY: 'center',
+            radius: 15, fill: accentColor,
+        });
+        const initial = new fabric.IText((authorName[0] || 'U').toUpperCase(), {
+            left: -78, top: 0, originX: 'center', originY: 'center',
+            fontSize: 12, fontFamily: "'DM Sans', sans-serif", fontWeight: '700', fill: '#FFFFFF',
+        });
+        const author = new fabric.IText(authorName, {
+            left: -54, top: -11, originX: 'left', originY: 'center',
+            fontSize: 12, fontFamily: "'DM Sans', sans-serif", fontWeight: '700', fill: '#0F172A',
+        });
+        const body = new fabric.IText(commentText, {
+            left: -54, top: 10, originX: 'left', originY: 'center',
+            fontSize: 11.5, fontFamily: "'DM Sans', sans-serif", fill: '#475569',
+        });
+        return new fabric.Group([card, avatar, initial, author, body], {
+            left: cx - 108, top: cy - 32,
+            id: genId(), subTargetCheck: true, isCommentPin: true,
+        });
+    }, []);
+
+    const createWireframeStencilObj = useCallback((cx, cy, presetId = 'mobile') => {
+        const id = genId();
+        if (presetId === 'browser') {
+            const win = new fabric.Rect({ left: 0, top: 0, originX: 'center', originY: 'center', width: 260, height: 176, rx: 10, ry: 10, fill: '#FFFFFF', stroke: '#64748B', strokeWidth: 1.5, shadow: new fabric.Shadow({ color: 'rgba(15, 23, 42, 0.1)', blur: 12, offsetY: 4 }) });
+            const bar = new fabric.Rect({ left: 0, top: -72, originX: 'center', originY: 'center', width: 256, height: 28, rx: 4, ry: 4, fill: '#F1F5F9', stroke: '#E2E8F0', strokeWidth: 1 });
+            const d1 = new fabric.Circle({ left: -112, top: -72, originX: 'center', originY: 'center', radius: 4, fill: '#EF4444' });
+            const d2 = new fabric.Circle({ left: -100, top: -72, originX: 'center', originY: 'center', radius: 4, fill: '#F59E0B' });
+            const d3 = new fabric.Circle({ left: -88, top: -72, originX: 'center', originY: 'center', radius: 4, fill: '#10B981' });
+            const barLabel = new fabric.IText('voxa.studio/app', { left: 0, top: -72, originX: 'center', originY: 'center', fontSize: 11, fontFamily: "'JetBrains Mono', monospace", fill: '#475569' });
+            const side = new fabric.Rect({ left: -82, top: 14, originX: 'center', originY: 'center', width: 72, height: 124, rx: 6, ry: 6, fill: '#F1F5F9', stroke: '#CBD5E1', strokeWidth: 1 });
+            const heroBox = new fabric.Rect({ left: 40, top: -18, originX: 'center', originY: 'center', width: 152, height: 58, rx: 6, ry: 6, fill: '#EFF6FF', stroke: '#BFDBFE', strokeWidth: 1 });
+            const heroTxt = new fabric.IText('Hero Canvas', { left: 40, top: -18, originX: 'center', originY: 'center', fontSize: 11, fontWeight: '600', fontFamily: "'DM Sans', sans-serif", fill: '#1D4ED8' });
+            const gridBox = new fabric.Rect({ left: 40, top: 48, originX: 'center', originY: 'center', width: 152, height: 56, rx: 6, ry: 6, fill: '#F8FAFC', stroke: '#CBD5E1', strokeWidth: 1 });
+            const gridTxt = new fabric.IText('Bento Modules', { left: 40, top: 48, originX: 'center', originY: 'center', fontSize: 11, fontFamily: "'DM Sans', sans-serif", fill: '#475569' });
+            return new fabric.Group([win, bar, d1, d2, d3, barLabel, side, heroBox, heroTxt, gridBox, gridTxt], {
+                left: cx - 130, top: cy - 88, id, subTargetCheck: true, isWireframe: true,
+            });
+        }
+        if (presetId === 'schema') {
+            const box = new fabric.Rect({ left: 0, top: 0, originX: 'center', originY: 'center', width: 184, height: 136, rx: 8, ry: 8, fill: '#FFFFFF', stroke: '#3B82F6', strokeWidth: 1.5, shadow: new fabric.Shadow({ color: 'rgba(37, 99, 235, 0.12)', blur: 12, offsetY: 4 }) });
+            const hdr = new fabric.Rect({ left: 0, top: -48, originX: 'center', originY: 'center', width: 180, height: 36, rx: 6, ry: 6, fill: '#EFF6FF' });
+            const title = new fabric.IText('Database Schema', { left: 0, top: -48, originX: 'center', originY: 'center', fontSize: 12, fontWeight: '700', fontFamily: "'DM Sans', sans-serif", fill: '#1D4ED8' });
+            const f1 = new fabric.IText('id        UUID (PK)', { left: -74, top: -12, originX: 'left', originY: 'center', fontSize: 11, fontFamily: "'JetBrains Mono', monospace", fill: '#334155' });
+            const f2 = new fabric.IText('room_id   String', { left: -74, top: 14, originX: 'left', originY: 'center', fontSize: 11, fontFamily: "'JetBrains Mono', monospace", fill: '#334155' });
+            const f3 = new fabric.IText('objects   JSONB[]', { left: -74, top: 40, originX: 'left', originY: 'center', fontSize: 11, fontFamily: "'JetBrains Mono', monospace", fill: '#334155' });
+            return new fabric.Group([box, hdr, title, f1, f2, f3], {
+                left: cx - 92, top: cy - 68, id, subTargetCheck: true, isWireframe: true,
+            });
+        }
+        if (presetId === 'card') {
+            const box = new fabric.Rect({ left: 0, top: 0, originX: 'center', originY: 'center', width: 190, height: 124, rx: 12, ry: 12, fill: '#FFFFFF', stroke: '#CBD5E1', strokeWidth: 1.5, shadow: new fabric.Shadow({ color: 'rgba(15, 23, 42, 0.1)', blur: 14, offsetY: 4 }) });
+            const title = new fabric.IText('Feature Card', { left: 0, top: -32, originX: 'center', originY: 'center', fontSize: 14, fontWeight: '700', fontFamily: "'DM Sans', sans-serif", fill: '#0F172A' });
+            const sub = new fabric.IText('Double-click text to edit', { left: 0, top: -8, originX: 'center', originY: 'center', fontSize: 11, fontFamily: "'DM Sans', sans-serif", fill: '#64748B' });
+            const btn = new fabric.Rect({ left: 0, top: 30, originX: 'center', originY: 'center', width: 144, height: 30, rx: 15, ry: 15, fill: '#2563EB' });
+            const btnTxt = new fabric.IText('Continue →', { left: 0, top: 30, originX: 'center', originY: 'center', fontSize: 11.5, fontWeight: '600', fontFamily: "'DM Sans', sans-serif", fill: '#FFFFFF' });
+            return new fabric.Group([box, title, sub, btn, btnTxt], {
+                left: cx - 95, top: cy - 62, id, subTargetCheck: true, isWireframe: true,
+            });
+        }
+        // Default: 'mobile' wireframe phone frame matching mockup
+        const outer = new fabric.Rect({ left: 0, top: 0, originX: 'center', originY: 'center', width: 168, height: 296, rx: 22, ry: 22, fill: '#FFFFFF', stroke: '#475569', strokeWidth: 2, shadow: new fabric.Shadow({ color: 'rgba(15, 23, 42, 0.12)', blur: 16, offsetY: 6 }) });
+        const screen = new fabric.Rect({ left: 0, top: 0, originX: 'center', originY: 'center', width: 152, height: 274, rx: 14, ry: 14, fill: '#F8FAFC', stroke: '#CBD5E1', strokeWidth: 1 });
+        const hdrBox = new fabric.Rect({ left: 0, top: -106, originX: 'center', originY: 'center', width: 134, height: 38, rx: 6, ry: 6, fill: '#E2E8F0', stroke: '#94A3B8', strokeWidth: 1 });
+        const hdrTxt = new fabric.IText('Header', { left: 0, top: -106, originX: 'center', originY: 'center', fontSize: 12, fontWeight: '600', fontFamily: "'DM Sans', sans-serif", fill: '#334155' });
+        const cntBox = new fabric.Rect({ left: 0, top: -4, originX: 'center', originY: 'center', width: 134, height: 146, rx: 6, ry: 6, fill: '#E2E8F0', stroke: '#94A3B8', strokeWidth: 1 });
+        const cntTxt = new fabric.IText('Content', { left: 0, top: -4, originX: 'center', originY: 'center', fontSize: 13, fontWeight: '600', fontFamily: "'DM Sans', sans-serif", fill: '#475569' });
+        const navBox = new fabric.Rect({ left: 0, top: 102, originX: 'center', originY: 'center', width: 134, height: 38, rx: 6, ry: 6, fill: '#E2E8F0', stroke: '#94A3B8', strokeWidth: 1 });
+        const navTxt = new fabric.IText('Nav Bar', { left: 0, top: 102, originX: 'center', originY: 'center', fontSize: 12, fontWeight: '600', fontFamily: "'DM Sans', sans-serif", fill: '#334155' });
+        return new fabric.Group([outer, screen, hdrBox, hdrTxt, cntBox, cntTxt, navBox, navTxt], {
+            left: cx - 84, top: cy - 148, id, subTargetCheck: true, isWireframe: true,
+        });
+    }, []);
+
+    const loadSprintTemplate = useCallback(() => {
+        if (!canvas) return;
+        const w = canvas.getWidth() || 1200;
+        const h = canvas.getHeight() || 720;
+        const ox = Math.max(80, w / 2 - 560);
+        const oy = Math.max(90, h / 2 - 260);
+
+        const items = [
+            // Flowchart horizontal pipeline
+            createFlowchartNodeObj(ox + 120, oy + 210, 'start', 'Start'),
+            createArrowConnectorObj(ox + 194, oy + 210, ox + 266, oy + 210),
+            createFlowchartNodeObj(ox + 340, oy + 210, 'planning', 'Planning'),
+            createArrowConnectorObj(ox + 414, oy + 210, ox + 486, oy + 210),
+            createFlowchartNodeObj(ox + 560, oy + 210, 'design', 'Design'),
+            createArrowConnectorObj(ox + 634, oy + 210, ox + 706, oy + 210),
+            createFlowchartNodeObj(ox + 780, oy + 210, 'development', 'Development'),
+            createArrowConnectorObj(ox + 854, oy + 210, ox + 926, oy + 210),
+            createFlowchartNodeObj(ox + 1000, oy + 210, 'review', 'Review'),
+            createArrowConnectorObj(ox + 1074, oy + 210, ox + 1146, oy + 210),
+            createFlowchartNodeObj(ox + 1220, oy + 210, 'launch', 'Launch'),
+
+            // Top API & DB Schema branch
+            createFlowchartNodeObj(ox + 560, oy + 75, 'api', 'API Gateway'),
+            createArrowConnectorObj(ox + 560, oy + 102, ox + 560, oy + 182),
+            createWireframeStencilObj(ox + 560, oy + 365, 'schema'),
+            createArrowConnectorObj(ox + 560, oy + 236, ox + 560, oy + 292),
+
+            // Sticky Notes across canvas
+            createStickyNoteObj(ox + 210, oy + 85, 'yellow', 'Sprint Goals', -2.5),
+            createStickyNoteObj(ox + 840, oy + 70, 'blue', 'API Integration', 2.0),
+            createStickyNoteObj(ox + 950, oy + 345, 'pink', 'UI Updates', -1.8),
+            createStickyNoteObj(ox + 760, oy + 455, 'green', 'UI Updates\nby 3pm', 1.4),
+            createStickyNoteObj(ox + 935, oy + 465, 'green', 'User Flow\nfeedback', -1.2),
+
+            // Mobile Wireframe on bottom-left
+            createWireframeStencilObj(ox + 205, oy + 415, 'mobile'),
+
+            // Collaborator comment pins on bottom-right
+            createCommentPinObj(ox + 1170, oy + 340, 'Aisha', 'Need clarification here', '#10B981'),
+            createCommentPinObj(ox + 1170, oy + 425, 'Sarah', 'Looks good, Liam!', '#2563EB'),
+        ];
+
+        items.forEach(item => {
+            canvas.add(item);
+            undoStackRef.current.push({ type: 'add', objData: item.toObject(CUSTOM_PROPS), id: item.id });
+            socket.emit('draw-data', { roomId, data: item.toObject(CUSTOM_PROPS) });
+        });
+        redoStackRef.current = [];
+        setHasInteracted(true);
+        setTool('select');
+        canvas.requestRenderAll();
+    }, [canvas, roomId, createFlowchartNodeObj, createArrowConnectorObj, createWireframeStencilObj, createStickyNoteObj, createCommentPinObj]);
+
+    const loadSprintTemplateRef = useRef(loadSprintTemplate);
+    useEffect(() => { loadSprintTemplateRef.current = loadSprintTemplate; }, [loadSprintTemplate]);
+
+    const handleUndo = useCallback(() => {
+        if (!canvas || undoStackRef.current.length === 0) return;
+        const last = undoStackRef.current.pop();
+        if (last?.id) {
+            const obj = canvas.getObjects().find(o => o.id === last.id);
+            if (obj) {
+                redoStackRef.current.push({ id: obj.id, objData: obj.toObject(CUSTOM_PROPS) });
+                canvas.remove(obj);
+                canvas.discardActiveObject();
+                canvas.requestRenderAll();
+                socket.emit('delete-object', { roomId, objectId: obj.id });
+            }
+        }
+    }, [canvas, roomId]);
+
+    const handleRedo = useCallback(async () => {
+        if (!canvas || redoStackRef.current.length === 0) return;
+        const item = redoStackRef.current.pop();
+        if (item?.objData) {
+            try {
+                const objs = await fabric.util.enlivenObjects([item.objData]);
+                objs.forEach(obj => {
+                    canvas.add(obj);
+                    undoStackRef.current.push({ type: 'add', id: obj.id, objData: item.objData });
+                    socket.emit('draw-data', { roomId, data: item.objData });
+                });
+                canvas.requestRenderAll();
+            } catch (err) {
+                console.error('Redo error:', err);
+            }
+        }
+    }, [canvas, roomId]);
+
+    /* ═══════════════════════════════════════════
        SOCKET DRAWING EVENTS
        ═══════════════════════════════════════════ */
     useEffect(() => {
@@ -467,8 +749,8 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
             const currentColor = colorRef.current;
             const currentWidth = widthRef.current;
 
-            // Placing shapes or text
-            if (['square', 'circle', 'triangle', 'arrow', 'text'].includes(currentTool)) {
+            // Placing shapes, sticky notes, flowchart nodes, wireframes, comments, or text
+            if (['square', 'circle', 'triangle', 'arrow', 'text', 'sticky', 'flowchart', 'wireframe', 'comment'].includes(currentTool)) {
                 let shape;
                 const id = Date.now().toString(36) + Math.random().toString(36).substring(2);
                 if (currentTool === 'square') {
@@ -483,12 +765,23 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                     shape = new fabric.Group([line, head], { left: pointer.x - 50, top: pointer.y - 25, id });
                 } else if (currentTool === 'text') {
                     shape = new fabric.IText('Text', { left: pointer.x, top: pointer.y, fill: currentColor, fontFamily: 'sans-serif', fontSize: Math.max(24, currentWidth * 8), id });
+                } else if (currentTool === 'sticky') {
+                    shape = createStickyNoteObj(pointer.x, pointer.y, stickyColorRef.current, 'Sprint Goals');
+                } else if (currentTool === 'flowchart') {
+                    shape = createFlowchartNodeObj(pointer.x, pointer.y, flowPresetRef.current);
+                } else if (currentTool === 'wireframe') {
+                    shape = createWireframeStencilObj(pointer.x, pointer.y, wireframePresetRef.current);
+                } else if (currentTool === 'comment') {
+                    shape = createCommentPinObj(pointer.x, pointer.y, user?.name || 'Teammate', 'Need clarification here', '#2563EB');
                 }
 
                 if (shape) {
                     canvas.add(shape);
                     canvas.setActiveObject(shape);
-                    socket.emit('draw-data', { roomId, data: shape.toObject(['id']) });
+                    const serialized = shape.toObject(CUSTOM_PROPS);
+                    undoStackRef.current.push({ type: 'add', id: shape.id, objData: serialized });
+                    redoStackRef.current = [];
+                    socket.emit('draw-data', { roomId, data: serialized });
                     setTool('select');
                 }
                 return;
@@ -529,7 +822,10 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
         const handlePathCreated = (e) => {
             const obj = e.path;
             if (!obj.id) obj.id = Date.now().toString(36) + Math.random().toString(36).substring(2);
-            socket.emit('draw-data', { roomId, data: obj.toObject(['id']) });
+            const serialized = obj.toObject(CUSTOM_PROPS);
+            undoStackRef.current.push({ type: 'add', id: obj.id, objData: serialized });
+            redoStackRef.current = [];
+            socket.emit('draw-data', { roomId, data: serialized });
         };
 
         canvas.on('mouse:down', handleMouseDown);
@@ -802,12 +1098,15 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
         if (!canvas || !wrapperRef.current) return;
         const container = wrapperRef.current;
 
+        let isMounted = true;
         const resizeCanvas = () => {
-            if (!container) return;
+            if (!isMounted || !container || !canvas || canvas.disposed || typeof canvas.setDimensions !== 'function') return;
             canvas.setDimensions({ width: container.clientWidth, height: container.clientHeight });
-            canvas.calcOffset();
-            canvas.renderAll();
+            if (typeof canvas.calcOffset === 'function') canvas.calcOffset();
+            if (typeof canvas.renderAll === 'function') canvas.renderAll();
         };
+
+        // Cleanup on unmount
 
         const ro = new ResizeObserver(resizeCanvas);
         ro.observe(container);
@@ -820,6 +1119,7 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
         document.addEventListener('fullscreenchange', onFullscreen);
 
         return () => {
+            isMounted = false;
             ro.disconnect();
             document.removeEventListener('fullscreenchange', onFullscreen);
         };
@@ -966,7 +1266,7 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
             canvas.isDrawingMode = false;
             canvas.defaultCursor = 'default';
             canvas.selection = true;
-        } else if (['square', 'circle', 'triangle', 'arrow', 'text'].includes(tool)) {
+        } else if (['square', 'circle', 'triangle', 'arrow', 'text', 'sticky', 'flowchart', 'wireframe', 'comment'].includes(tool)) {
             canvas.isDrawingMode = false;
             canvas.defaultCursor = 'crosshair';
             canvas.selection = false;
@@ -1057,6 +1357,9 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                     obj.set('fill', newColor);
                 } else if (obj.type === 'path') {
                     obj.set('stroke', newColor);
+                } else if ((obj.isSticky || obj.isFlowNode) && obj._objects) {
+                    const r = obj._objects.find(o => o.type === 'rect');
+                    if (r) r.set('fill', newColor);
                 } else {
                     obj.set('stroke', newColor);
                 }
@@ -1136,6 +1439,23 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                 case 'r': setTool('square'); break;
                 case 'o': setTool('circle'); break;
                 case 't': setTool('text'); break;
+                case 's': setTool('sticky'); break;
+                case 'f': setTool('flowchart'); break;
+                case 'w': setTool('wireframe'); break;
+                case 'm': setTool('comment'); break;
+                case 'z':
+                    if (e.ctrlKey || e.metaKey) {
+                        e.preventDefault();
+                        if (e.shiftKey) handleRedo();
+                        else handleUndo();
+                    }
+                    break;
+                case 'y':
+                    if (e.ctrlKey || e.metaKey) {
+                        e.preventDefault();
+                        handleRedo();
+                    }
+                    break;
                 case 'h': case ' ': if (e.key === ' ') e.preventDefault(); setTool('hand'); break;
                 case 'delete': case 'backspace':
                     if (e.ctrlKey || e.metaKey) handleClear();
@@ -1302,19 +1622,28 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
     const tbShadow = dm
         ? '0 4px 24px rgba(0,0,0,0.6), inset 0 0 0 1px rgba(255,255,255,0.04)'
         : '0 4px 24px rgba(0,0,0,0.08), inset 0 0 0 1px rgba(255,255,255,0.6)';
-    const inact = dm ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.35)';
+    const inact = dm ? 'rgba(255,255,255,0.35)' : 'var(--text-muted, #64748b)';
     const sep = dm ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
 
     const ToolBtn = ({ active, activeBg, activeColor, activeShadow, onClick, title, children, className = '' }) => (
-        <button onClick={onClick} title={title} aria-label={title} className={`wb-tool-btn ${className}`} style={{
-            width: '36px', height: '36px', borderRadius: '10px', border: 'none', cursor: 'pointer',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.15s',
-            background: active ? (activeBg || 'linear-gradient(135deg, #7c3aed, #6366f1)') : 'transparent',
-            color: active ? (activeColor || 'white') : inact,
-            boxShadow: active ? (activeShadow || '0 2px 8px rgba(124,58,237,0.3)') : 'none',
-        }}>
+        <motion.button
+            whileHover={{ scale: 1.08 }}
+            whileTap={{ scale: 0.92 }}
+            onClick={onClick}
+            title={title}
+            aria-label={title}
+            className={`wb-tool-btn ${className}`}
+            style={{
+                width: '36px', height: '36px', borderRadius: '10px', border: 'none', cursor: 'pointer',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                transition: 'background-color 0.15s ease, color 0.15s ease',
+                background: active ? (activeBg || 'var(--accent-primary, #2563eb)') : 'transparent',
+                color: active ? (activeColor || '#ffffff') : inact,
+                boxShadow: active ? (activeShadow || '0 2px 8px rgba(37,99,235,0.25)') : 'none',
+            }}
+        >
             {children}
-        </button>
+        </motion.button>
     );
 
     const Separator = ({ vertical = false }) => (
@@ -1340,10 +1669,26 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
     const gridColor = dm ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
     const thickGridColor = dm ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)';
 
+    // Image Upload Handlers
+    const { handleDragOver, handleDrop, handlePaste: handleImagePaste } = useImageUpload({
+        fabricCanvas: { current: canvas },
+        socket,
+        roomId,
+        onSuccess: () => {
+            setTool('select');
+            if (canvas) canvas.isDrawingMode = false;
+        }
+    });
+
+    useEffect(() => {
+        window.addEventListener('paste', handleImagePaste);
+        return () => window.removeEventListener('paste', handleImagePaste);
+    }, [handleImagePaste]);
+
     return (
-        <div ref={wrapperRef} style={{
+        <div ref={wrapperRef} onDragOver={handleDragOver} onDrop={handleDrop} style={{
             position: 'absolute', inset: 0, overflow: 'hidden',
-            backgroundColor: dm ? '#121216' : '#f4f5f7',
+            backgroundColor: dm ? 'var(--color-paper-3)' : 'var(--color-paper)',
             backgroundImage: `
                 linear-gradient(to right, ${gridColor} 1px, transparent 1px),
                 linear-gradient(to bottom, ${gridColor} 1px, transparent 1px),
@@ -1377,12 +1722,13 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
 
             {/* Isolate canvas so Fabric.js DOM mutations don't clash with React sibling reconciliation */}
             <div className="canvas-wrapper-isolate" style={{ position: 'absolute', inset: 0 }}>
-                <canvas ref={canvasRef} />
+                <canvas ref={canvasRef} aria-label="Collaborative whiteboard canvas" />
             </div>
 
             {/* Active drawing overlay */}
             <canvas
                 ref={activeCanvasRef}
+                aria-hidden="true"
                 style={{
                     position: 'absolute',
                     inset: 0,
@@ -1395,7 +1741,7 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
 
 
             {/* ══════ FLOATING TOOLBAR (LEFT VERTICAL) ══════ */}
-            <motion.div
+            {!isPresenting && <motion.div
                 initial="hidden"
                 animate="visible"
                 variants={{
@@ -1467,6 +1813,150 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                 <motion.div variants={{ hidden: { opacity: 0, x: -95, y: -15, rotate: -5 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
                     <ToolBtn active={tool === 'text'} onClick={() => setTool('text')} title="Text (T)">
                         <Type size={18} />
+                    </ToolBtn>
+                </motion.div>
+
+                {/* ── Sticky Note + Quick Pastel Swatches ── */}
+                <motion.div style={{ position: 'relative' }} variants={{ hidden: { opacity: 0, x: -80, y: 15, rotate: 3 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                    <ToolBtn
+                        active={tool === 'sticky'}
+                        activeBg="linear-gradient(135deg, #fef08a, #fde047)"
+                        activeColor="#713f12"
+                        activeShadow="0 2px 8px rgba(234,179,8,0.3)"
+                        onClick={() => setTool('sticky')}
+                        title="Sticky Note (S)"
+                    >
+                        <StickyNote size={18} />
+                    </ToolBtn>
+                    {tool === 'sticky' && (
+                        <motion.div
+                            initial={{ opacity: 0, x: -6, scale: 0.94 }}
+                            animate={{ opacity: 1, x: 0, scale: 1 }}
+                            style={{
+                                position: 'absolute', left: '48px', top: 0,
+                                display: 'flex', alignItems: 'center', gap: '6px',
+                                padding: '8px 10px', borderRadius: '12px',
+                                backgroundColor: tbBg, border: `1px solid ${tbBorder}`,
+                                boxShadow: tbShadow, backdropFilter: 'blur(20px)', zIndex: 55,
+                            }}
+                        >
+                            {STICKY_COLORS.map(c => (
+                                <button
+                                    key={c.id}
+                                    onClick={(e) => { e.stopPropagation(); setStickyColor(c.id); }}
+                                    title={`${c.label} note`}
+                                    style={{
+                                        width: '22px', height: '22px', borderRadius: '6px',
+                                        border: stickyColor === c.id ? '2px solid #0f172a' : '1px solid rgba(0,0,0,0.15)',
+                                        backgroundColor: c.bg, cursor: 'pointer', padding: 0,
+                                        transform: stickyColor === c.id ? 'scale(1.15)' : 'scale(1)',
+                                        transition: 'transform 0.15s ease'
+                                    }}
+                                />
+                            ))}
+                        </motion.div>
+                    )}
+                </motion.div>
+
+                {/* ── Flowchart Process Node + Stage Picker ── */}
+                <motion.div style={{ position: 'relative' }} variants={{ hidden: { opacity: 0, x: -75, y: 20, rotate: -3 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                    <ToolBtn
+                        active={tool === 'flowchart'}
+                        activeBg="linear-gradient(135deg, #f97316, #ea580c)"
+                        activeColor="#ffffff"
+                        activeShadow="0 2px 8px rgba(249,115,22,0.35)"
+                        onClick={() => setTool('flowchart')}
+                        title="Flowchart Node (F)"
+                    >
+                        <Workflow size={18} />
+                    </ToolBtn>
+                    {tool === 'flowchart' && (
+                        <motion.div
+                            initial={{ opacity: 0, x: -6, scale: 0.94 }}
+                            animate={{ opacity: 1, x: 0, scale: 1 }}
+                            style={{
+                                position: 'absolute', left: '48px', top: '-4px',
+                                display: 'flex', flexDirection: 'column', gap: '4px',
+                                padding: '8px', borderRadius: '12px', minWidth: '148px',
+                                backgroundColor: tbBg, border: `1px solid ${tbBorder}`,
+                                boxShadow: tbShadow, backdropFilter: 'blur(20px)', zIndex: 55,
+                            }}
+                        >
+                            <div style={{ fontSize: '10px', fontWeight: 700, color: inact, letterSpacing: '0.06em', textTransform: 'uppercase', padding: '2px 4px' }}>Flow Stage</div>
+                            {FLOWCHART_PRESETS.map(p => (
+                                <button
+                                    key={p.id}
+                                    onClick={(e) => { e.stopPropagation(); setFlowPreset(p.id); }}
+                                    style={{
+                                        display: 'flex', alignItems: 'center', gap: '8px',
+                                        padding: '5px 8px', borderRadius: '8px', border: 'none', cursor: 'pointer',
+                                        backgroundColor: flowPreset === p.id ? 'rgba(37,99,235,0.08)' : 'transparent',
+                                        color: dm ? '#ffffff' : '#0f172a', fontSize: '12px', fontWeight: 600, textAlign: 'left',
+                                    }}
+                                >
+                                    <span style={{ width: '10px', height: '10px', borderRadius: '99px', backgroundColor: p.bg, flexShrink: 0 }} />
+                                    <span>{p.label}</span>
+                                </button>
+                            ))}
+                        </motion.div>
+                    )}
+                </motion.div>
+
+                {/* ── Wireframe Stencil + Component Picker ── */}
+                <motion.div style={{ position: 'relative' }} variants={{ hidden: { opacity: 0, x: -85, y: 10, rotate: 4 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                    <ToolBtn
+                        active={tool === 'wireframe'}
+                        activeBg="linear-gradient(135deg, #2563eb, #1d4ed8)"
+                        activeColor="#ffffff"
+                        activeShadow="0 2px 8px rgba(37,99,235,0.35)"
+                        onClick={() => setTool('wireframe')}
+                        title="Wireframe Stencil (W)"
+                    >
+                        <Layout size={18} />
+                    </ToolBtn>
+                    {tool === 'wireframe' && (
+                        <motion.div
+                            initial={{ opacity: 0, x: -6, scale: 0.94 }}
+                            animate={{ opacity: 1, x: 0, scale: 1 }}
+                            style={{
+                                position: 'absolute', left: '48px', top: '-4px',
+                                display: 'flex', flexDirection: 'column', gap: '4px',
+                                padding: '8px', borderRadius: '12px', minWidth: '176px',
+                                backgroundColor: tbBg, border: `1px solid ${tbBorder}`,
+                                boxShadow: tbShadow, backdropFilter: 'blur(20px)', zIndex: 55,
+                            }}
+                        >
+                            <div style={{ fontSize: '10px', fontWeight: 700, color: inact, letterSpacing: '0.06em', textTransform: 'uppercase', padding: '2px 4px' }}>Wireframe Kit</div>
+                            {WIREFRAME_PRESETS.map(w => (
+                                <button
+                                    key={w.id}
+                                    onClick={(e) => { e.stopPropagation(); setWireframePreset(w.id); }}
+                                    style={{
+                                        display: 'flex', flexDirection: 'column', alignItems: 'flex-start',
+                                        padding: '6px 8px', borderRadius: '8px', border: 'none', cursor: 'pointer',
+                                        backgroundColor: wireframePreset === w.id ? 'rgba(37,99,235,0.1)' : 'transparent',
+                                        color: dm ? '#ffffff' : '#0f172a', textAlign: 'left',
+                                    }}
+                                >
+                                    <span style={{ fontSize: '12px', fontWeight: 600 }}>{w.label}</span>
+                                    <span style={{ fontSize: '10px', color: inact }}>{w.desc}</span>
+                                </button>
+                            ))}
+                        </motion.div>
+                    )}
+                </motion.div>
+
+                {/* ── Comment Pin ── */}
+                <motion.div variants={{ hidden: { opacity: 0, x: -90, y: 12, rotate: -2 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                    <ToolBtn
+                        active={tool === 'comment'}
+                        activeBg="linear-gradient(135deg, #10b981, #059669)"
+                        activeColor="#ffffff"
+                        activeShadow="0 2px 8px rgba(16,185,129,0.35)"
+                        onClick={() => setTool('comment')}
+                        title="Canvas Comment Pin (M)"
+                    >
+                        <MessageSquarePlus size={18} />
                     </ToolBtn>
                 </motion.div>
 
@@ -1567,6 +2057,24 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
 
                 <Separator vertical={true} />
 
+                {/* ── Undo / Redo ── */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                    <ToolBtn onClick={handleUndo} title="Undo (Ctrl+Z)">
+                        <Undo2 size={16} />
+                    </ToolBtn>
+                    <ToolBtn onClick={handleRedo} title="Redo (Ctrl+Y)">
+                        <Redo2 size={16} />
+                    </ToolBtn>
+                </div>
+
+                {/* ── Present & Template ── */}
+                <ToolBtn onClick={loadSprintTemplate} title="Load Sprint & Wireframe Template">
+                    <Sparkles size={16} color="#8b5cf6" />
+                </ToolBtn>
+                <ToolBtn onClick={() => setIsPresenting(true)} title="Presentation Mode">
+                    <Play size={16} color="#059669" />
+                </ToolBtn>
+
                 {/* ── Clear ── */}
                 <motion.div variants={{ hidden: { opacity: 0, x: -85, y: 30, rotate: 4 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
                     <ToolBtn onClick={handleClear} title="Clear Canvas" className="wb-clear-btn">
@@ -1580,7 +2088,7 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                         {dm ? <Sun size={16} color="#facc15" /> : <Moon size={16} />}
                     </ToolBtn>
                 </motion.div>
-            </motion.div>
+            </motion.div>}
 
             {/* ══════ EMPTY STATE OVERLAY (Z-INDEX 5) ══════ */}
             {
@@ -1623,9 +2131,71 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                                 </div>
                             ))}
                         </div>
+
+                        <motion.button
+                            whileHover={{ scale: 1.04, y: -2 }}
+                            whileTap={{ scale: 0.96 }}
+                            onClick={loadSprintTemplate}
+                            style={{
+                                pointerEvents: 'auto',
+                                display: 'inline-flex', alignItems: 'center', gap: '8px',
+                                padding: '11px 20px', borderRadius: '9999px',
+                                border: '1px solid rgba(37,99,235,0.25)',
+                                background: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
+                                color: '#ffffff', fontSize: '13px', fontWeight: 600,
+                                cursor: 'pointer', boxShadow: '0 8px 24px rgba(37,99,235,0.28)',
+                            }}
+                        >
+                            <Sparkles size={15} />
+                            <span>Load Sprint Flow &amp; Wireframe Starter</span>
+                        </motion.button>
                     </motion.div>
                 )
             }
+
+            {/* ══════ PRESENTATION MODE HUD ══════ */}
+            <AnimatePresence>
+                {isPresenting && (
+                    <motion.div
+                        initial={{ opacity: 0, y: 20 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: 20 }}
+                        style={{
+                            position: 'absolute', bottom: '24px', left: '50%', transform: 'translateX(-50%)',
+                            zIndex: 60, display: 'flex', alignItems: 'center', gap: '12px',
+                            padding: '8px 14px', borderRadius: '9999px',
+                            backgroundColor: '#0F172A', color: '#FFFFFF',
+                            border: '1px solid rgba(255,255,255,0.14)',
+                            boxShadow: '0 12px 32px rgba(15,23,42,0.28)',
+                        }}
+                    >
+                        <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#10B981', boxShadow: '0 0 8px #10B981' }} />
+                        <span style={{ fontSize: '12px', fontWeight: 600, letterSpacing: '0.04em' }}>Presentation Mode</span>
+                        <button
+                            onClick={() => {
+                                const nv = { zoom: 1, offsetX: 0, offsetY: 0 };
+                                viewportRef.current = nv; applyVp(canvas, nv); emitVp(nv);
+                            }}
+                            style={{
+                                padding: '4px 10px', borderRadius: '9999px', border: '1px solid rgba(255,255,255,0.18)',
+                                background: 'rgba(255,255,255,0.08)', color: '#E2E8F0', fontSize: '11px', fontWeight: 600, cursor: 'pointer',
+                            }}
+                        >
+                            Reset View
+                        </button>
+                        <button
+                            onClick={() => setIsPresenting(false)}
+                            style={{
+                                display: 'inline-flex', alignItems: 'center', gap: '4px',
+                                padding: '4px 10px', borderRadius: '9999px', border: 'none',
+                                background: '#EF4444', color: '#FFFFFF', fontSize: '11px', fontWeight: 600, cursor: 'pointer',
+                            }}
+                        >
+                            <X size={12} /> Exit
+                        </button>
+                    </motion.div>
+                )}
+            </AnimatePresence>
 
             {/* ══════ RETURN TO CONTENT OVERLAY (BOTTOM CENTER) ══════ */}
             {

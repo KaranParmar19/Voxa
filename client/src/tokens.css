@@ -1,0 +1,121 @@
+:root {
+  color-scheme: light;
+
+  /* ── Brutalist Editorial Poster Design Tokens ── */
+  --bg-canvas: #FAF4EC;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F2EAE0;
+  --bg-hover: #E6DDD0;
+  --border-subtle: #DFD5C7;
+  --border-default: #C8BCAE;
+  --border-focus: #F23B13;
+  --text-primary: #0C0C0E;
+  --text-secondary: #27272A;
+  --text-muted: #52525B;
+  --accent-primary: #F23B13;
+  --accent-hover: #D92F0A;
+  --status-online: #059669;
+  --status-idle: #D97706;
+  --status-error: #DC2626;
+
+  /* ── Poster Accent Palette ── */
+  --poster-vermilion: #F23B13;
+  --poster-vermilion-deep: #D92F0A;
+  --poster-obsidian: #0C0C0E;
+  --poster-obsidian-soft: #16161A;
+  --poster-cream: #FAF4EC;
+  --poster-cream-deep: #F0E6D8;
+
+  /* ── Unified Studio Palette Aliases ── */
+  --radius: 0.625rem;
+  --background: #FAF4EC;
+  --foreground: #0C0C0E;
+  --card: #FFFFFF;
+  --card-foreground: #0C0C0E;
+  --popover: #FFFFFF;
+  --popover-foreground: #0C0C0E;
+  --primary: #F23B13;
+  --primary-foreground: #FAF4EC;
+  --secondary: #F2EAE0;
+  --secondary-foreground: #0C0C0E;
+  --muted: #F2EAE0;
+  --muted-foreground: #52525B;
+  --accent: #FEECE8;
+  --accent-foreground: #D92F0A;
+  --destructive: #DC2626;
+  --destructive-foreground: #FFFFFF;
+  --border: #DFD5C7;
+  --input: #C8BCAE;
+  --ring: #F23B13;
+
+  /* ── Studio Aliases ── */
+  --voxa-coral: #F23B13;
+  --voxa-coral-hover: #D92F0A;
+  --voxa-coral-soft: #FEECE8;
+  --voxa-blue: #0C0C0E;
+  --voxa-blue-soft: #F2EAE0;
+  --voxa-green: #059669;
+  --voxa-green-soft: #ECFDF5;
+  --voxa-yellow: #D97706;
+  --voxa-yellow-soft: #FFFBEB;
+  --voxa-ink: #0C0C0E;
+  --voxa-ink-soft: #18181C;
+  --voxa-paper: #FAF4EC;
+  --voxa-paper-deep: #F2EAE0;
+  --voxa-white: #FFFFFF;
+
+  /* ── Typography ── */
+  --font-poster: 'Anton', 'Bebas Neue', Impact, 'Arial Narrow', sans-serif;
+  --font-script: 'Caveat', cursive;
+  --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-body: var(--font-sans);
+  --font-display: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-hand: 'Caveat', cursive;
+  --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+  --font-outlier: var(--font-mono);
+
+  /* ── Semantic App Aliases (Auth, Dashboard, Room, Toolbar) ── */
+  --color-primary: var(--text-primary);
+  --color-on-primary: var(--bg-surface);
+  --color-ink: var(--text-primary);
+  --color-ink-2: var(--text-secondary);
+  --color-canvas: var(--bg-canvas);
+  --color-inverse-canvas: var(--text-primary);
+  --color-inverse-ink: var(--bg-surface);
+  --color-on-inverse-soft: #D4D4D8;
+  --color-hairline: var(--border-subtle);
+  --color-hairline-soft: var(--bg-subtle);
+  --color-surface-soft: var(--bg-subtle);
+
+  --color-paper: var(--bg-canvas);
+  --color-paper-2: var(--bg-surface);
+  --color-paper-3: var(--bg-subtle);
+  --color-rule: var(--border-subtle);
+  --color-rule-2: var(--border-default);
+  --color-accent: var(--accent-primary);
+  --color-accent-soft: #FEECE8;
+  --color-accent-ink: #FFFFFF;
+  --color-muted: var(--text-muted);
+  --color-ok: var(--status-online);
+  --color-ok-soft: #ECFDF5;
+  --color-bad: var(--status-error);
+  --color-bad-soft: #FEF2F2;
+  --color-warning: var(--status-idle);
+  --color-cool: #0C0C0E;
+  --color-cool-soft: #F2EAE0;
+
+  /* ── Radius Scale ── */
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 12px;
+  --radius-xl: 22px;
+  --radius-pill: 6px;
+  --radius-full: 9999px;
+  --radius-card: 12px;
+
+  /* ── Layout Constants ── */
+  --container: 1320px;
+  --gutter: 32px;
+  --rule-hair: 1px;
+}

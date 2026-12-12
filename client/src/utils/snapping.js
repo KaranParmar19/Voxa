@@ -163,5 +163,12 @@ export const initSnapping = (canvas) => {
 
     canvas.on('mouse:up', () => {
         clearGuides();
+        if (typeof canvas.renderAll === 'function') canvas.renderAll();
     });
+};
+
+export const clearGuidelines = (canvas) => {
+    if (canvas && typeof canvas.renderAll === 'function') {
+        canvas.renderAll();
+    }
 };

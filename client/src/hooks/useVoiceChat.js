@@ -88,7 +88,7 @@ const useVoiceChat = (roomId, user, socket) => {
                     if (targetId === socketRef.current.id) return;
 
                     // With trickle=true, "signal" fires multiple times per peer.
-                    // Only create the peer once — subsequent signals come via handleReturnSignal.
+                    // Only create the peer once; subsequent signals come via handleReturnSignal.
                     if (peersRef.current.find(p => p.peerID === targetId)) {
                         console.warn('⚠️ Voice: Peer already exists (Join), skipping:', targetId);
                         return;
@@ -106,7 +106,7 @@ const useVoiceChat = (roomId, user, socket) => {
                     const existingEntry = peersRef.current.find(p => p.peerID === targetId);
 
                     if (existingEntry) {
-                        // This is a trickle ICE candidate for an already-established peer — forward it.
+                        // This is a trickle ICE candidate for an already-established peer, forward it.
                         console.log('🔀 Voice: Trickle signal for existing peer:', targetId);
                         existingEntry.peer.signal(payload.signal);
                         return;
@@ -178,7 +178,7 @@ const useVoiceChat = (roomId, user, socket) => {
 
     /**
      * sdpTransform: Modify the SDP to give Opus higher bitrate + FEC.
-     * Default Chrome Opus bitrate is ~32 kbps — we raise it to 128 kbps.
+     * Default Chrome Opus bitrate is ~32 kbps; we raise it to 128 kbps.
      * useinbandfec=1 enables Forward Error Correction so packet loss
      * sounds like a brief muffling rather than a hard cut.
      */

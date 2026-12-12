@@ -43,9 +43,6 @@ services:
       - key: CLIENT_URL
         value: https://voxa-client-77mw.onrender.com
 
-      - key: SERVER_URL
-        value: https://voxa-server-1op3.onrender.com
-
       - key: GOOGLE_CLIENT_ID
         scope: secret
 

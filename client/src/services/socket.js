@@ -8,4 +8,11 @@ const socket = io(SOCKET_URL, {
     transports: ['websocket'],
 });
 
+export const connectSocket = () => {
+    socket.auth = {
+        token: localStorage.getItem('voxaToken') || '',
+    };
+    socket.connect();
+};
+
 export default socket;
