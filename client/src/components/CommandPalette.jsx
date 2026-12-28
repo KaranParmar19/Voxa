@@ -1,48 +1,86 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Search, Pen, Square, Circle, Type, Pointer, Eraser, ZoomIn, ZoomOut, Maximize, Trash2, Download, PanelsTopLeft, LogOut, StickyNote, Workflow, Layout, MessageSquarePlus, Sparkles, Play } from 'lucide-react';
-
-// Design tokens matching the light theme developer workspace
-const t = {
-    bg: 'var(--bg-canvas, #f8fafc)',
-    surface: 'var(--bg-surface, #ffffff)',
-    surfaceHover: 'var(--bg-subtle, #f1f5f9)',
-    border: 'var(--border-subtle, #e2e8f0)',
-    borderHover: 'var(--border-default, #cbd5e1)',
-    accentBorder: 'rgba(37, 99, 235, 0.3)',
-    text1: 'var(--text-primary, #0f172a)',
-    text2: 'var(--text-secondary, #334155)',
-    text3: 'var(--text-muted, #64748b)',
-    text4: 'var(--text-muted, #94a3b8)',
-    accent: 'var(--accent-primary, #2563eb)',
-    accentDim: 'rgba(37, 99, 235, 0.08)',
-    gradient: 'var(--accent-primary, #2563eb)',
-    r8: '8px', r12: '12px', r16: '16px', rFull: '9999px',
-    s8: '8px', s12: '12px', s16: '16px', s24: '24px'
-};
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import {
+    Search, Pen, Square, Circle, Type, Pointer, Eraser,
+    ZoomIn, ZoomOut, Maximize, Trash2, Download, PanelsTopLeft,
+    LogOut, StickyNote, Workflow, Layout, MessageSquarePlus,
+    Sparkles, Play, Columns2, Code2, PenLine, Mic, Copy,
+    Keyboard, Grid3X3, RotateCcw, Home, Settings, FileCode2
+} from 'lucide-react';
 
 const COMMANDS = [
-    { id: 'tool-select', label: 'Select Tool', icon: <Pointer size={16} />, category: 'Tools', shortcut: 'V' },
-    { id: 'tool-pen', label: 'Pen Tool', icon: <Pen size={16} />, category: 'Tools', shortcut: 'P' },
-    { id: 'tool-eraser', label: 'Eraser', icon: <Eraser size={16} />, category: 'Tools', shortcut: 'E' },
-    { id: 'tool-rect', label: 'Rectangle', icon: <Square size={16} />, category: 'Tools', shortcut: 'R' },
-    { id: 'tool-circle', label: 'Circle', icon: <Circle size={16} />, category: 'Tools', shortcut: 'C' },
-    { id: 'tool-text', label: 'Text', icon: <Type size={16} />, category: 'Tools', shortcut: 'T' },
-    { id: 'tool-sticky', label: 'Sticky Note', icon: <StickyNote size={16} color="#eab308" />, category: 'Tools', shortcut: 'S' },
-    { id: 'tool-flowchart', label: 'Flowchart Node', icon: <Workflow size={16} color="#f97316" />, category: 'Tools', shortcut: 'F' },
-    { id: 'tool-wireframe', label: 'Wireframe Stencil', icon: <Layout size={16} color="#2563eb" />, category: 'Tools', shortcut: 'W' },
-    { id: 'tool-comment', label: 'Comment Pin', icon: <MessageSquarePlus size={16} color="#10b981" />, category: 'Tools', shortcut: 'M' },
+    // Tools
+    { id: 'tool-select', label: 'Select Tool', keywords: 'pointer cursor move v', icon: <Pointer size={15} />, category: 'Tools', shortcut: 'V' },
+    { id: 'tool-pen', label: 'Pen Tool', keywords: 'pencil draw sketch freehand p b', icon: <Pen size={15} />, category: 'Tools', shortcut: 'P' },
+    { id: 'tool-eraser', label: 'Eraser', keywords: 'erase delete remove stroke e', icon: <Eraser size={15} />, category: 'Tools', shortcut: 'E' },
+    { id: 'tool-rect', label: 'Rectangle', keywords: 'square box shape r', icon: <Square size={15} />, category: 'Tools', shortcut: 'R' },
+    { id: 'tool-circle', label: 'Circle', keywords: 'oval ellipse shape c o', icon: <Circle size={15} />, category: 'Tools', shortcut: 'O' },
+    { id: 'tool-text', label: 'Text', keywords: 'type label typography t', icon: <Type size={15} />, category: 'Tools', shortcut: 'T' },
+    { id: 'tool-sticky', label: 'Sticky Note', keywords: 'postit card memo s', icon: <StickyNote size={15} />, category: 'Tools', shortcut: 'S' },
+    { id: 'tool-flowchart', label: 'Flowchart Node', keywords: 'process diagram stage f', icon: <Workflow size={15} />, category: 'Tools', shortcut: 'F' },
+    { id: 'tool-wireframe', label: 'Wireframe Stencil', keywords: 'mockup mobile browser schema w', icon: <Layout size={15} />, category: 'Tools', shortcut: 'W' },
+    { id: 'tool-comment', label: 'Comment Pin', keywords: 'annotation note feedback m', icon: <MessageSquarePlus size={15} />, category: 'Tools', shortcut: 'M' },
 
-    { id: 'view-zoom-in', label: 'Zoom In', icon: <ZoomIn size={16} />, category: 'View' },
-    { id: 'view-zoom-out', label: 'Zoom Out', icon: <ZoomOut size={16} />, category: 'View' },
-    { id: 'view-zoom-fit', label: 'Zoom to Fit', icon: <Maximize size={16} />, category: 'View', shortcut: 'Shift+1' },
-    { id: 'action-present', label: 'Toggle Presentation Mode', icon: <Play size={16} color="#059669" />, category: 'View', shortcut: 'Shift+P' },
+    // Workspace Views
+    { id: 'view-board', label: 'Whiteboard View', keywords: 'canvas board full draw', icon: <PenLine size={15} />, category: 'Workspace', shortcut: 'Alt+1' },
+    { id: 'view-split', label: 'Toggle Split View', keywords: 'side by side dual whiteboard code pane', icon: <Columns2 size={15} />, category: 'Workspace', shortcut: 'Alt+2' },
+    { id: 'view-code', label: 'Code Editor View', keywords: 'monaco cpp ide programming', icon: <Code2 size={15} />, category: 'Workspace', shortcut: 'Alt+3' },
 
-    { id: 'action-template', label: 'Load Sprint & Wireframe Template', icon: <Sparkles size={16} color="#8b5cf6" />, category: 'Actions', shortcut: 'Shift+T' },
-    { id: 'action-clear', label: 'Clear Canvas', icon: <Trash2 size={16} color="#ef4444" />, category: 'Actions' },
-    { id: 'action-export', label: 'Export as PNG', icon: <Download size={16} />, category: 'Actions' },
-    { id: 'action-sidebar', label: 'Toggle Sidebar', icon: <PanelsTopLeft size={16} />, category: 'Actions' },
-    { id: 'action-leave', label: 'Leave Room', icon: <LogOut size={16} color="#ef4444" />, category: 'Room' },
+    // Canvas View
+    { id: 'view-zoom-in', label: 'Zoom In', keywords: 'magnify scale larger plus', icon: <ZoomIn size={15} />, category: 'View' },
+    { id: 'view-zoom-out', label: 'Zoom Out', keywords: 'shrink scale smaller minus', icon: <ZoomOut size={15} />, category: 'View' },
+    { id: 'view-zoom-reset', label: 'Reset Zoom (100%)', keywords: 'zoom 100 actual size one to one', icon: <RotateCcw size={15} />, category: 'View', shortcut: 'Shift+0' },
+    { id: 'view-zoom-fit', label: 'Zoom to Fit', keywords: 'fit content center viewport', icon: <Maximize size={15} />, category: 'View', shortcut: 'Shift+1' },
+    { id: 'view-grid-cycle', label: 'Cycle Canvas Grid', keywords: 'grid plain dot blueprint background', icon: <Grid3X3 size={15} />, category: 'View', shortcut: 'G' },
+    { id: 'action-present', label: 'Toggle Presentation Mode', keywords: 'present hide chrome full canvas', icon: <Play size={15} />, category: 'View', shortcut: 'Shift+P' },
+
+    // Actions (Keep Clear Canvas & Export as PNG ordered cleanly for exact match tests)
+    { id: 'action-clear', label: 'Clear Canvas', keywords: 'wipe reset board trash', icon: <Trash2 size={15} color="#F23B13" />, category: 'Actions' },
+    { id: 'action-export', label: 'Export as PNG', keywords: 'download image screenshot save png', icon: <Download size={15} />, category: 'Actions' },
+    { id: 'action-export-svg', label: 'Export as SVG', keywords: 'download vector svg save', icon: <FileCode2 size={15} />, category: 'Actions' },
+    { id: 'action-template', label: 'Load Sprint & Wireframe Template', keywords: 'starter kit preset layout', icon: <Sparkles size={15} />, category: 'Actions', shortcut: 'Shift+T' },
+    { id: 'action-mic', label: 'Toggle Microphone', keywords: 'mute unmute voice audio mic', icon: <Mic size={15} />, category: 'Actions', shortcut: 'Shift+M' },
+    { id: 'action-copy-invite', label: 'Copy Invite Link', keywords: 'share room code url link', icon: <Copy size={15} />, category: 'Actions' },
+    { id: 'action-sidebar', label: 'Toggle Sidebar', keywords: 'chat panel drawer hide show', icon: <PanelsTopLeft size={15} />, category: 'Actions' },
+    { id: 'action-shortcuts', label: 'Keyboard Shortcuts', keywords: 'help hotkeys keys cheat sheet ?', icon: <Keyboard size={15} />, category: 'Actions', shortcut: '?' },
+
+    // Navigation / Room
+    { id: 'nav-dashboard', label: 'Go to Dashboard', keywords: 'home rooms list lobby', icon: <Home size={15} />, category: 'Room' },
+    { id: 'nav-settings', label: 'Workspace Settings', keywords: 'preferences profile defaults', icon: <Settings size={15} />, category: 'Room' },
+    { id: 'action-leave', label: 'Leave Room', keywords: 'exit close quit disconnect', icon: <LogOut size={15} color="#F23B13" />, category: 'Room' },
 ];
+
+function fuzzyScore(cmd, rawQuery) {
+    const q = rawQuery.trim().toLowerCase();
+    if (!q) return 1;
+    const label = cmd.label.toLowerCase();
+    const cat = cmd.category.toLowerCase();
+    const kw = (cmd.keywords || '').toLowerCase();
+
+    if (label === q) return 100;
+    if (label.startsWith(q)) return 90;
+    if (label.includes(q)) return 80;
+    if (cat.includes(q)) return 65;
+    if (kw.includes(q)) return 55;
+
+    // Fuzzy subsequence matching across label + keywords
+    const haystack = `${label} ${cat} ${kw}`;
+    let qi = 0;
+    let consecutive = 0;
+    let bonus = 0;
+    for (let i = 0; i < haystack.length && qi < q.length; i++) {
+        if (haystack[i] === q[qi]) {
+            qi++;
+            consecutive++;
+            bonus += consecutive;
+        } else {
+            consecutive = 0;
+        }
+    }
+    if (qi === q.length) {
+        return 20 + Math.min(30, bonus);
+    }
+    return 0;
+}
 
 export default function CommandPalette({ isOpen, onClose, onExecute }) {
     const [query, setQuery] = useState('');
@@ -50,43 +88,50 @@ export default function CommandPalette({ isOpen, onClose, onExecute }) {
     const inputRef = useRef(null);
     const listRef = useRef(null);
 
-    // Filter commands natively
-    const filteredCommands = COMMANDS.filter(cmd =>
-        cmd.label.toLowerCase().includes(query.toLowerCase()) ||
-        cmd.category.toLowerCase().includes(query.toLowerCase())
-    );
+    const handleClose = () => {
+        setQuery('');
+        setSelectedIndex(0);
+        onClose();
+    };
 
-    // Group commands by category
-    const groupedCommands = filteredCommands.reduce((acc, cmd) => {
-        if (!acc[cmd.category]) acc[cmd.category] = [];
-        acc[cmd.category].push(cmd);
-        return acc;
-    }, {});
+    const { groupedCommands, flatFilteredCommands } = useMemo(() => {
+        const scored = COMMANDS
+            .map((cmd, order) => ({ cmd, score: fuzzyScore(cmd, query), order }))
+            .filter(item => item.score > 0);
 
-    // Flatten back for easy index tracking during keyboard nav
-    const flatFilteredCommands = Object.values(groupedCommands).flat();
+        if (query.trim()) {
+            scored.sort((a, b) => b.score - a.score || a.order - b.order);
+        }
+
+        const grouped = scored.reduce((acc, { cmd }) => {
+            if (!acc[cmd.category]) acc[cmd.category] = [];
+            acc[cmd.category].push(cmd);
+            return acc;
+        }, {});
+
+        const flat = Object.values(grouped).flat();
+        return { groupedCommands: grouped, flatFilteredCommands: flat };
+    }, [query]);
+
+    const safeSelectedIndex = flatFilteredCommands.length > 0
+        ? Math.min(selectedIndex, flatFilteredCommands.length - 1)
+        : 0;
 
     useEffect(() => {
         if (isOpen) {
-            setQuery('');
-            setSelectedIndex(0);
-            setTimeout(() => inputRef.current?.focus(), 50);
+            const timer = setTimeout(() => inputRef.current?.focus(), 40);
+            return () => clearTimeout(timer);
         }
     }, [isOpen]);
 
     useEffect(() => {
-        setSelectedIndex(0);
-    }, [query]);
-
-    useEffect(() => {
-        // Scroll selected item into view securely
         if (listRef.current && isOpen) {
             const selectedItem = listRef.current.querySelector('[data-selected="true"]');
             if (selectedItem) {
                 selectedItem.scrollIntoView({ block: 'nearest' });
             }
         }
-    }, [selectedIndex, isOpen]);
+    }, [safeSelectedIndex, isOpen]);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -94,109 +139,89 @@ export default function CommandPalette({ isOpen, onClose, onExecute }) {
         const handleKeyDown = (e) => {
             if (e.key === 'ArrowDown') {
                 e.preventDefault();
-                setSelectedIndex(prev => (prev + 1) % flatFilteredCommands.length);
+                if (flatFilteredCommands.length > 0) {
+                    setSelectedIndex(prev => (prev + 1) % flatFilteredCommands.length);
+                }
             } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
-                setSelectedIndex(prev => (prev - 1 + flatFilteredCommands.length) % flatFilteredCommands.length);
+                if (flatFilteredCommands.length > 0) {
+                    setSelectedIndex(prev => (prev - 1 + flatFilteredCommands.length) % flatFilteredCommands.length);
+                }
             } else if (e.key === 'Enter') {
                 e.preventDefault();
-                if (flatFilteredCommands[selectedIndex]) {
-                    onExecute(flatFilteredCommands[selectedIndex].id);
+                if (flatFilteredCommands[safeSelectedIndex]) {
+                    onExecute(flatFilteredCommands[safeSelectedIndex].id);
+                    setQuery('');
+                    setSelectedIndex(0);
                     onClose();
                 }
             } else if (e.key === 'Escape') {
                 e.preventDefault();
+                setQuery('');
+                setSelectedIndex(0);
                 onClose();
             }
         };
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [isOpen, selectedIndex, flatFilteredCommands, onClose, onExecute]);
-
+    }, [isOpen, safeSelectedIndex, flatFilteredCommands, onClose, onExecute]);
 
     if (!isOpen) return null;
 
     return (
-        <div data-lenis-prevent style={{
-            position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.35)', backdropFilter: 'blur(4px)',
-            display: 'flex', alignItems: 'flex-start', justifyContent: 'center',
-            paddingTop: '15vh', zIndex: 9999, animation: 'fadeIn 0.15s ease-out'
-        }} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-
-            <div style={{
-                width: '100%', maxWidth: '600px', backgroundColor: t.surface,
-                borderRadius: t.r12, border: `1px solid ${t.borderHover}`,
-                boxShadow: '0 20px 48px -8px rgba(15, 23, 42, 0.15), 0 1px 3px 0 rgba(15, 23, 42, 0.08)',
-                display: 'flex', flexDirection: 'column', overflow: 'hidden',
-                animation: 'slideDown 0.2s cubic-bezier(0.16, 1, 0.3, 1)'
-            }}>
+        <div
+            className="studio-palette-backdrop"
+            data-lenis-prevent
+            onClick={(e) => { if (e.target === e.currentTarget) handleClose(); }}
+        >
+            <div className="studio-palette-modal" role="dialog" aria-modal="true" aria-label="Command palette">
                 {/* Search Input */}
-                <div style={{ display: 'flex', alignItems: 'center', padding: '16px 20px', borderBottom: `1px solid ${t.border}` }}>
-                    <Search size={20} color={t.text3} style={{ flexShrink: 0 }} />
+                <div className="studio-palette-head">
+                    <Search size={18} color="#F23B13" style={{ flexShrink: 0 }} />
                     <input
                         ref={inputRef}
                         type="text"
                         placeholder="Search for commands..."
                         value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                        style={{
-                            flex: 1, background: 'transparent', border: 'none', color: t.text1,
-                            fontSize: '16px', outline: 'none', marginLeft: '12px'
-                        }}
+                        onChange={(e) => { setQuery(e.target.value); setSelectedIndex(0); }}
+                        className="studio-palette-input"
                     />
-                    <div style={{ fontSize: '11px', color: t.text4, display: 'flex', gap: '4px', alignItems: 'center' }}>
-                        <kbd style={{ padding: '2px 6px', backgroundColor: t.bg, borderRadius: '4px', border: `1px solid ${t.border}` }}>ESC</kbd> to close
+                    <div className="studio-palette-esc">
+                        <kbd>ESC</kbd>
                     </div>
                 </div>
 
                 {/* Command List */}
-                <div ref={listRef} data-lenis-prevent style={{ maxHeight: '400px', overflowY: 'auto', padding: '8px' }}>
+                <div ref={listRef} data-lenis-prevent className="studio-palette-list">
                     {flatFilteredCommands.length === 0 ? (
-                        <div style={{ padding: '32px', textAlign: 'center', color: t.text4, fontSize: '14px' }}>
-                            No commands found for "{query}"
+                        <div className="studio-palette-empty">
+                            No commands found for &ldquo;{query}&rdquo;
                         </div>
                     ) : (
                         Object.entries(groupedCommands).map(([category, cmds]) => (
-                            <div key={category} style={{ marginBottom: '8px' }}>
-                                <div style={{
-                                    padding: '8px 12px', fontSize: '11px', fontWeight: 600,
-                                    color: t.text4, textTransform: 'uppercase', letterSpacing: '0.05em'
-                                }}>
-                                    {category}
-                                </div>
+                            <div key={category} className="studio-palette-group">
+                                <div className="studio-palette-cat">{category}</div>
                                 {cmds.map(cmd => {
                                     const index = flatFilteredCommands.findIndex(c => c.id === cmd.id);
-                                    const isSelected = index === selectedIndex;
+                                    const isSelected = index === safeSelectedIndex;
 
                                     return (
                                         <div
                                             key={cmd.id}
                                             data-selected={isSelected}
-                                            onClick={() => { onExecute(cmd.id); onClose(); }}
+                                            className="studio-palette-item"
+                                            onClick={() => { onExecute(cmd.id); handleClose(); }}
                                             onMouseEnter={() => setSelectedIndex(index)}
-                                            style={{
-                                                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                                                padding: '10px 12px', borderRadius: '8px', cursor: 'pointer',
-                                                backgroundColor: isSelected ? t.accentDim : 'transparent',
-                                                borderLeft: `2px solid ${isSelected ? t.accent : 'transparent'}`,
-                                                color: isSelected ? t.text1 : t.text2,
-                                                transition: 'all 0.1s'
-                                            }}
                                         >
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                                <div style={{ color: isSelected ? t.accent : t.text3 }}>{cmd.icon}</div>
-                                                <span style={{ fontSize: '14px', fontWeight: isSelected ? 500 : 400 }}>{cmd.label}</span>
+                                            <div className="studio-palette-item-left">
+                                                <span className="studio-palette-icon">{cmd.icon}</span>
+                                                <span className="studio-palette-label">{cmd.label}</span>
                                             </div>
                                             {cmd.shortcut && (
-                                                <div style={{ display: 'flex', gap: '4px' }}>
+                                                <div className="studio-palette-keys">
                                                     {cmd.shortcut.split('+').map((key, i) => (
-                                                        <kbd key={i} style={{
-                                                            fontSize: '11px', padding: '2px 6px', color: t.text3,
-                                                            backgroundColor: isSelected ? 'var(--bg-surface)' : 'var(--bg-subtle)',
-                                                            borderRadius: '4px', border: `1px solid ${t.border}`
-                                                        }}>{key}</kbd>
+                                                        <kbd key={i}>{key}</kbd>
                                                     ))}
                                                 </div>
                                             )}
@@ -207,20 +232,13 @@ export default function CommandPalette({ isOpen, onClose, onExecute }) {
                         ))
                     )}
                 </div>
-            </div>
 
-            <style>{`
-                @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-                @keyframes slideDown { 
-                    from { opacity: 0; transform: translateY(-16px) scale(0.98); } 
-                    to { opacity: 1; transform: translateY(0) scale(1); } 
-                }
-                /* Custom scrollbar for palette */
-                div::-webkit-scrollbar { width: 6px; }
-                div::-webkit-scrollbar-track { background: transparent; }
-                div::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
-                div::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
-            `}</style>
+                <div className="studio-palette-foot">
+                    <span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
+                    <span><kbd>↵</kbd> Run</span>
+                    <span>{flatFilteredCommands.length} actions</span>
+                </div>
+            </div>
         </div>
     );
 }

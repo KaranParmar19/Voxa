@@ -1,6 +1,7 @@
+import { simulateYjsInitialSync } from '../utils/yjsSimulation';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import * as fabric from 'fabric';
 import { renderWithProviders } from '../utils/renderWithProviders';
 import { mockSocket } from '../mocks/mockSocket';
@@ -45,7 +46,7 @@ describe('Tier 3: Cross-Feature Combinations (Pairwise Interactions P1 to P10)',
 
     // Verify initial whiteboard view is visible
     const wbTab = screen.getByRole('button', { name: /Whiteboard/i });
-    expect(wbTab).toHaveClass('active');
+    expect(wbTab).toHaveAttribute('aria-pressed', 'true');
 
     // Switch view to Code editor
     const codeTab = screen.getByRole('button', { name: /Code/i });
@@ -62,7 +63,7 @@ describe('Tier 3: Cross-Feature Combinations (Pairwise Interactions P1 to P10)',
 
     // Switch back to Whiteboard
     fireEvent.click(wbTab);
-    expect(wbTab).toHaveClass('active');
+    expect(wbTab).toHaveAttribute('aria-pressed', 'true');
 
     // Verify view container preserved both elements in DOM
     expect(container.querySelector('[data-testid="monaco-editor-container"]')).toBeInTheDocument();
@@ -252,6 +253,9 @@ describe('Tier 3: Cross-Feature Combinations (Pairwise Interactions P1 to P10)',
     const codeTab = await screen.findByRole('button', { name: /Code/i });
     fireEvent.click(codeTab);
 
+    await screen.findByTestId('monaco-editor-container');
+    simulateYjsInitialSync(mockSocket, 'int main() {}');
+    await screen.findByText('Live Sync');
     // Run C++ code
     const runBtn = await screen.findByRole('button', { name: /Run/i });
     fireEvent.click(runBtn);
@@ -303,15 +307,14 @@ describe('Tier 3: Cross-Feature Combinations (Pairwise Interactions P1 to P10)',
     });
     vi.spyOn(apiModule, 'joinRoom').mockResolvedValue({ roomId: 'ROOM-P3' });
 
-    renderWithProviders(<App />, {
-      route: '/login',
-      user: null,
-      token: null,
-    });
-
+    window.history.replaceState({}, '', '/login');
+    vi.spyOn(apiModule, 'getMyRooms').mockResolvedValue([]);
+    vi.spyOn(apiModule, 'getRoom').mockResolvedValue(mockRoom);
+    render(<App />);
+    await screen.findByRole('button', { name: /Step inside/i });
     // Fill login form
-    const emailInput = screen.getByPlaceholderText(/mina@team\.com/i);
-    const passInput = screen.getByPlaceholderText(/••••••••/i);
+    const emailInput = screen.getByPlaceholderText(/email@example\.com/i);
+    const passInput = screen.getByPlaceholderText(/Enter your password/i);
     fireEvent.change(emailInput, { target: { value: 'pairwise@voxa.dev', name: 'email' } });
     fireEvent.change(passInput, { target: { value: 'secretPass', name: 'password' } });
 
@@ -322,5 +325,10 @@ describe('Tier 3: Cross-Feature Combinations (Pairwise Interactions P1 to P10)',
     await waitFor(() => {
       expect(apiModule.authAPI.login).toHaveBeenCalled();
     });
+    const code = await screen.findByLabelText('Room invite code or link');
+    fireEvent.change(code, { target: { value: 'ABC123' } });
+    fireEvent.submit(code.closest('form'));
+    await waitFor(() => expect(apiModule.joinRoom).toHaveBeenCalledWith('ABC123'));
+    await screen.findByRole('button', { name: /Whiteboard/i });
   });
 });

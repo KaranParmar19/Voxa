@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '../utils/renderWithProviders';
 import { mockSocket } from '../mocks/mockSocket';
 import { setupWandboxMock } from '../mocks/mockWandbox';
@@ -31,8 +31,9 @@ describe('Tier 4: Real-World Application Scenarios (S1 to S5 Multi-Step E2E Jour
   // ══════════════════════════════════════════════════════════════
   it('S1: New Developer Onboarding: Landing -> Signup -> Dashboard -> Room Creation -> Drawing -> Code Run -> Chat -> Exit', async () => {
     // 1. Visit landing page
-    const { unmount } = renderWithProviders(<App />, { route: '/', user: null, token: null });
-    expect(screen.getByRole('link', { name: /Start a room/i })).toBeInTheDocument();
+    window.history.replaceState({}, '', '/');
+    const { unmount } = render(<App />);
+    expect(await screen.findByRole('button', { name: /Start a room/i })).toBeInTheDocument();
     unmount();
 
     // 2. Register account on Signup page
@@ -40,12 +41,9 @@ describe('Tier 4: Real-World Application Scenarios (S1 to S5 Multi-Step E2E Jour
       data: { token: 'jwt-onboarding-token', user: hostUser },
     });
 
-    const { container: signupContainer, unmount: unmountSignup } = renderWithProviders(<App />, {
-      route: '/signup',
-      user: null,
-      token: null,
-    });
-
+    window.history.replaceState({}, '', '/signup');
+    const { container: signupContainer, unmount: unmountSignup } = render(<App />);
+    await screen.findByRole('button', { name: /Create workspace account/i });
     fireEvent.change(signupContainer.querySelector('input[name="name"]'), {
       target: { value: 'Mina Park', name: 'name' },
     });
@@ -102,6 +100,8 @@ describe('Tier 4: Real-World Application Scenarios (S1 to S5 Multi-Step E2E Jour
       target: { value: '#include <iostream>\nint main() { std::cout << "Hello Voxa Architecture" << std::endl; return 0; }' },
     });
 
+    simulateYjsInitialSync(mockSocket, textarea.value);
+    await screen.findByText('Live Sync');
     // 7. Click Run button and observe Wandbox compilation output
     const runBtn = screen.getByRole('button', { name: /Run/i });
     fireEvent.click(runBtn);
@@ -191,6 +191,7 @@ describe('Tier 4: Real-World Application Scenarios (S1 to S5 Multi-Step E2E Jour
       roomData: testRoom,
     });
 
+    await screen.findByRole('button', { name: /Whiteboard/i });
     // 1. Simulate remote peer cursor
     mockSocket.simulateServerEvent('cursor-move', {
       socketId: 'sock-peer-1',
@@ -208,6 +209,7 @@ describe('Tier 4: Real-World Application Scenarios (S1 to S5 Multi-Step E2E Jour
     fireEvent.click(codeTab);
 
     // 3. Simulate Yjs remote edits from peer
+    await screen.findByTestId('monaco-editor-container');
     simulateYjsInitialSync(mockSocket, '// Starter architecture code\n');
     simulateRemoteCodeEdit(mockSocket, 'void handleDistributedLock() {}\n');
 

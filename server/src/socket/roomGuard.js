@@ -1,5 +1,4 @@
 import Room from '../models/Room.js';
-import logger from '../lib/logger.js';
 
 // In-memory room membership cache to avoid hitting MongoDB on every socket event.
 // Populated on join-room, evicted on leave/disconnect.

@@ -1,417 +1,227 @@
-import React, { useState } from "react";
-import SlideNavigation from "../components/SlideNavigation";
-import {
-  Code2,
-  Cpu,
-  Layers,
-  Terminal,
-  FileCode,
-  Copy,
-  Check,
-} from "lucide-react";
+import { useEffect, useState } from "react";
+import { Braces, Check, Copy, Headphones, Keyboard, Layers, Network, Terminal } from "lucide-react";
+import Library from "./Library";
+import { API_URL } from "../services/api";
 
-export default function Docs() {
-  const [activeSection, setActiveSection] = useState("quickstart");
-  const [copiedSnippet, setCopiedSnippet] = useState(null);
-
-  const copyCode = (code, id) => {
-    navigator.clipboard.writeText(code);
-    setCopiedSnippet(id);
-    setTimeout(() => setCopiedSnippet(null), 2000);
-  };
-
-  const navItems = [
-    { id: "quickstart", label: "Quickstart", icon: Terminal },
-    { id: "architecture", label: "Architecture", icon: Cpu },
-    { id: "crdt", label: "Yjs Synchronization", icon: Layers },
-    { id: "webrtc", label: "WebRTC Audio", icon: Code2 },
-    { id: "api", label: "REST & Socket API", icon: FileCode },
-  ];
-
-  return (
-    <div
-      style={{
-        background: "#FAF4EC",
-        color: "#0C0C0E",
-        minHeight: "100vh",
-        display: "flex",
-        flexDirection: "column",
-      }}
-    >
-      <header role="banner" style={{ background: "#0C0C0E" }}>
-        <SlideNavigation onVermilion={false} />
-      </header>
-
-      <main
-        className="grid grid-cols-1 md:grid-cols-[260px_1fr] gap-8 md:gap-12 items-start"
-        style={{
-          width: "min(100% - 32px, 1380px)",
-          marginInline: "auto",
-          paddingBlock: "48px 80px",
-        }}
-      >
-        <aside
-          className="md:sticky md:top-6"
-          style={{
-            background: "#0C0C0E",
-            color: "#FAF4EC",
-            borderRadius: "16px",
-            padding: "24px",
-            display: "flex",
-            flexDirection: "column",
-            gap: "20px",
-          }}
-        >
-          <div>
-            <div
-              style={{
-                fontFamily: "var(--font-poster)",
-                fontSize: "24px",
-                letterSpacing: "0.02em",
-                textTransform: "uppercase",
-              }}
-            >
-              Voxa Docs
-            </div>
-          </div>
-
-          <nav
-            aria-label="Documentation sections"
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: "6px",
-            }}
-          >
-            {navItems.map((item) => {
-              const active = activeSection === item.id;
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => setActiveSection(item.id)}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "10px",
-                    minHeight: "44px",
-                    padding: "10px 14px",
-                    borderRadius: "8px",
-                    border: "none",
-                    background: active ? "#F23B13" : "transparent",
-                    color: active ? "#FAF4EC" : "#D4D4D8",
-                    fontFamily: "var(--font-sans)",
-                    fontSize: "14px",
-                    fontWeight: 600,
-                    textAlign: "left",
-                    cursor: "pointer",
-                    transition: "background 0.15s ease, color 0.15s ease",
-                  }}
-                >
-                  <Icon size={15} aria-hidden="true" style={{ flexShrink: 0 }} />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </aside>
-
-        <article
-          style={{
-            background: "#FFFFFF",
-            border: "1.5px solid #DFD5C7",
-            borderRadius: "20px",
-            padding: "clamp(24px, 4vw, 48px)",
-            boxShadow: "4px 4px 0 #DFD5C7",
-            minWidth: 0,
-          }}
-        >
-          {activeSection === "quickstart" && (
-            <div>
-              <h1
-                style={{
-                  margin: "0 0 16px",
-                  fontFamily: "var(--font-poster)",
-                  fontSize: "clamp(32px, 5vw, 44px)",
-                  textTransform: "uppercase",
-                  color: "#0C0C0E",
-                }}
-              >
-                Quickstart
-              </h1>
-              <p style={{ fontSize: "15px", lineHeight: 1.6, color: "#3F3F46" }}>
-                Every Voxa room bundles a shared whiteboard, collaborative code editor,
-                text chat, and peer-to-peer WebRTC voice signaling under one room ID.
-              </p>
-
-              <h2
-                style={{
-                  margin: "32px 0 12px",
-                  fontFamily: "var(--font-poster)",
-                  fontSize: "26px",
-                  textTransform: "uppercase",
-                }}
-              >
-                1. Create a room via the API
-              </h2>
-
-              <div
-                style={{
-                  background: "#0C0C0E",
-                  color: "#FAF4EC",
-                  borderRadius: "10px",
-                  padding: "12px 16px 16px",
-                  fontFamily: "var(--font-mono)",
-                  fontSize: "13px",
-                  marginBottom: "20px",
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "8px" }}>
-                  <button
-                    type="button"
-                    aria-label="Copy curl command"
-                    onClick={() =>
-                      copyCode(
-                        'curl -X POST http://localhost:5000/api/rooms/create \\\n  -H "Authorization: Bearer <TOKEN>" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"name": "Architecture Session"}\'',
-                        "curl1"
-                      )
-                    }
-                    style={{
-                      background: "rgba(250, 244, 236, 0.15)",
-                      border: "none",
-                      borderRadius: "6px",
-                      padding: "6px 10px",
-                      color: "#FAF4EC",
-                      cursor: "pointer",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "4px",
-                      fontSize: "11px",
-                    }}
-                  >
-                    {copiedSnippet === "curl1" ? (
-                      <Check size={12} color="#10B981" aria-hidden="true" />
-                    ) : (
-                      <Copy size={12} aria-hidden="true" />
-                    )}
-                    <span>{copiedSnippet === "curl1" ? "Copied" : "Copy"}</span>
-                  </button>
-                </div>
-                <pre style={{ margin: 0, overflowX: "auto" }}>
-                  <code>{`curl -X POST http://localhost:5000/api/rooms/create \\
+const chapters = [
+  {
+    id: "quickstart", label: "Quickstart", icon: Terminal,
+    intro: "Start a room to sketch, write code and talk with your team. Everyone joins the same workspace through one link.",
+    parts: [
+      ["Create a room", "Sign in, open your dashboard and pick a Quick-Start template or enter a custom room name. To create one from the command line, replace <TOKEN> with your access token and run this request."],
+      ["Invite your team", "Open the room and select Invite in the toolbar to copy its link. Send it to your teammates. For a time-limited invite, the room host can use /api/invites/create."],
+      ["Start working", "Choose Whiteboard to draw, Code to edit together, or Split view to keep diagramming and code open side by side. Use the sidebar button to open chat without leaving your work."],
+    ],
+    example: ["cURL", `curl -X POST ${API_URL}/rooms/create \\
   -H "Authorization: Bearer <TOKEN>" \\
   -H "Content-Type: application/json" \\
-  -d '{"name": "Architecture Session"}'`}</code>
-                </pre>
-              </div>
+  -d '{"name": "Architecture Session"}'`],
+  },
+  {
+    id: "architecture", label: "Architecture", icon: Network,
+    intro: "A room ID connects the canvas, editor, chat and voice call. Each tool handles its own kind of data.",
+    parts: [
+      ["Fabric.js canvas", "Fabric.js represents each stroke, shape and wireframe as an object. Snap guides help you align objects. Live cursors show where teammates are working."],
+      ["Socket.IO relay", "The server routes drawing events, chat messages and editor updates to participants in the same room. It also helps browsers set up voice connections."],
+      ["Room history", "When you reopen a room, the client loads the saved board and requests recent messages. Scroll up in chat to load older messages."],
+    ],
+  },
+  {
+    id: "crdt", label: "Yjs synchronization", icon: Layers,
+    intro: "Two people can edit the same file at once. Yjs uses a conflict-free replicated data type (CRDT) to merge their edits without locking the file.",
+    parts: [
+      ["Send local changes", "Monaco binds to a shared text named monaco. Each local change produces a binary update. The client sends it to the room as an array of bytes."],
+      ["Apply incoming changes", "When the relay delivers an update, convert it back to a Uint8Array. Mark its origin as remote so the listener won’t send it back to the server."],
+    ],
+    example: ["JavaScript", `import * as Y from "yjs";
 
-              <h2
-                style={{
-                  margin: "32px 0 12px",
-                  fontFamily: "var(--font-poster)",
-                  fontSize: "26px",
-                  textTransform: "uppercase",
-                }}
-              >
-                2. Share an invite link
-              </h2>
-              <p style={{ fontSize: "14px", lineHeight: 1.55, color: "#3F3F46" }}>
-                Room owners can generate invite tokens through{" "}
-                <code>/api/invites/create</code> and manage participant roles
-                directly from the room toolbar.
-              </p>
-            </div>
-          )}
+const doc = new Y.Doc();
+const text = doc.getText("monaco");
 
-          {activeSection === "architecture" && (
-            <div>
-              <h1
-                style={{
-                  margin: "0 0 16px",
-                  fontFamily: "var(--font-poster)",
-                  fontSize: "clamp(32px, 5vw, 44px)",
-                  textTransform: "uppercase",
-                  color: "#0C0C0E",
-                }}
-              >
-                System Architecture
-              </h1>
-              <p style={{ fontSize: "15px", lineHeight: 1.6, color: "#3F3F46" }}>
-                Voxa separates state transport into dedicated channels so drawing,
-                code editing, chat, and audio run cleanly side by side.
-              </p>
+doc.on("update", (update, origin) => {
+  if (origin === "remote") return;
+  socket.emit("yjs-update", {
+    roomId, update: Array.from(update)
+  });
+});
 
-              <div
-                className="grid grid-cols-1 sm:grid-cols-2 gap-4 my-6"
-              >
-                <div
-                  style={{
-                    background: "#FAF4EC",
-                    border: "1px solid #DFD5C7",
-                    borderRadius: "12px",
-                    padding: "20px",
-                  }}
-                >
-                  <h2
-                    style={{
-                      margin: "0 0 8px",
-                      fontFamily: "var(--font-poster)",
-                      fontSize: "20px",
-                      textTransform: "uppercase",
-                    }}
-                  >
-                    Fabric.js Canvas
-                  </h2>
-                  <p style={{ margin: 0, fontSize: "13.5px", lineHeight: 1.5, color: "#3F3F46" }}>
-                    HTML5 canvas stage with grid snapping, freehand strokes, wireframe
-                    stencils, and multi-user cursor presence over Socket.IO.
-                  </p>
-                </div>
+socket.on("yjs-update", bytes => {
+  Y.applyUpdate(doc, new Uint8Array(bytes), "remote");
+});`],
+  },
+  {
+    id: "webrtc", label: "WebRTC audio", icon: Headphones,
+    intro: "Use the microphone control to mute or unmute yourself. The headphones button plays your own microphone back to you so you can check your audio.",
+    parts: [
+      ["How a call connects", "Browsers exchange connection details through Socket.IO using sending-signal and returning-signal. Once the connection is ready, WebRTC carries the audio between peers."],
+      ["If nobody can hear you", "Open Settings to run the live microphone check, verify site permissions in your browser, and confirm the room microphone is unmuted."],
+    ],
+  },
+  {
+    id: "api", label: "REST & Socket API", icon: Braces,
+    intro: "Send your access token in the Authorization header as Bearer <TOKEN>. Replace :roomId with the ID returned when you create a room.",
+    tables: [
+      ["REST endpoints", [
+        ["POST", "/api/rooms/create", "Create a room with an optional name."],
+        ["POST", "/api/rooms/join", "Join a room by ID."],
+        ["PATCH", "/api/rooms/:roomId", "Rename a room as its host."],
+        ["GET", "/api/rooms/:roomId", "Load the board and participant list."],
+        ["GET", "/api/rooms/:roomId/messages", "Read a page of chat history."],
+        ["POST", "/api/invites/create", "Create an invite as the host with optional role, expiry, and max uses."],
+        ["PUT", "/api/invites/role", "Update a participant’s role."],
+      ]],
+      ["Socket.IO events", [
+        ["draw-data", "Send a canvas object or clear the board."],
+        ["yjs-update", "Relay a shared editor update."],
+        ["chat-message", "Send a message to the room."],
+        ["sending-signal", "Send a WebRTC connection offer."],
+        ["returning-signal", "Return the peer’s answer."],
+      ]],
+    ],
+  },
+  {
+    id: "shortcuts", label: "Keyboard shortcuts", icon: Keyboard,
+    intro: "Move between sketching, coding, and room navigation without lifting your hands from the keyboard.",
+    shortcuts: [
+      ["Open Command Palette", "Ctrl + K"],
+      ["Focus Dashboard search", "/"],
+      ["Focus New Room input", "N"],
+      ["Select tool", "V"],
+      ["Pen tool", "P"],
+      ["Rectangle shape", "R"],
+      ["Text tool", "T"],
+      ["Eraser tool", "E"],
+      ["Undo canvas action", "Ctrl + Z"],
+      ["Show shortcuts overlay", "?"],
+    ],
+  },
+].map((chapter) => ({
+  ...chapter,
+  search: [
+    chapter.label,
+    chapter.intro,
+    ...(chapter.parts || []).flat(),
+    ...(chapter.example || []),
+    ...(chapter.tables || []).flat(3),
+    ...(chapter.shortcuts || []).flat(),
+  ].join(" "),
+}));
 
-                <div
-                  style={{
-                    background: "#FAF4EC",
-                    border: "1px solid #DFD5C7",
-                    borderRadius: "12px",
-                    padding: "20px",
-                  }}
-                >
-                  <h2
-                    style={{
-                      margin: "0 0 8px",
-                      fontFamily: "var(--font-poster)",
-                      fontSize: "20px",
-                      textTransform: "uppercase",
-                    }}
-                  >
-                    Socket.IO Relay
-                  </h2>
-                  <p style={{ margin: 0, fontSize: "13.5px", lineHeight: 1.5, color: "#3F3F46" }}>
-                    Room-scoped events sync canvas objects, Yjs CRDT document deltas,
-                    and persisted room chat messages across connected participants.
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
+function Example({ example: [language, source] }) {
+  const [status, setStatus] = useState("Copy");
+  useEffect(() => {
+    if (status === "Copy") return;
+    const timer = setTimeout(() => setStatus("Copy"), 2400);
+    return () => clearTimeout(timer);
+  }, [status]);
 
-          {activeSection === "crdt" && (
-            <div>
-              <h1
-                style={{
-                  margin: "0 0 16px",
-                  fontFamily: "var(--font-poster)",
-                  fontSize: "clamp(32px, 5vw, 44px)",
-                  textTransform: "uppercase",
-                  color: "#0C0C0E",
-                }}
-              >
-                Yjs CRDT Synchronization
-              </h1>
-              <p style={{ fontSize: "15px", lineHeight: 1.6, color: "#3F3F46" }}>
-                Concurrent edits in the Monaco code editor merge through Yjs
-                Conflict-free Replicated Data Types without central locking.
-              </p>
-              <div
-                style={{
-                  background: "#0C0C0E",
-                  color: "#FAF4EC",
-                  borderRadius: "10px",
-                  padding: "16px",
-                  fontFamily: "var(--font-mono)",
-                  fontSize: "13px",
-                  marginTop: "20px",
-                }}
-              >
-                <pre style={{ margin: 0, overflowX: "auto" }}>
-                  <code>{`import * as Y from "yjs";
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(source);
+      setStatus("Copied");
+    } catch {
+      setStatus("Select code to copy");
+    }
+  }
 
-const ydoc = new Y.Doc();
-const ytext = ydoc.getText("monaco");
-
-ydoc.on("update", (update) => {
-  socket.emit("yjs-update", { roomId, update });
-});`}</code>
-                </pre>
-              </div>
-            </div>
-          )}
-
-          {activeSection === "webrtc" && (
-            <div>
-              <h1
-                style={{
-                  margin: "0 0 16px",
-                  fontFamily: "var(--font-poster)",
-                  fontSize: "clamp(32px, 5vw, 44px)",
-                  textTransform: "uppercase",
-                  color: "#0C0C0E",
-                }}
-              >
-                WebRTC Audio
-              </h1>
-              <p style={{ fontSize: "15px", lineHeight: 1.6, color: "#3F3F46" }}>
-                Room audio runs peer-to-peer over WebRTC using Socket.IO only for
-                session signaling (`sending-signal` and `returning-signal`). Voice
-                streams travel directly between browsers without server recording.
-              </p>
-            </div>
-          )}
-
-          {activeSection === "api" && (
-            <div>
-              <h1
-                style={{
-                  margin: "0 0 16px",
-                  fontFamily: "var(--font-poster)",
-                  fontSize: "clamp(32px, 5vw, 44px)",
-                  textTransform: "uppercase",
-                  color: "#0C0C0E",
-                }}
-              >
-                REST &amp; Socket API
-              </h1>
-              <div style={{ overflowX: "auto", marginTop: "20px" }}>
-                <table
-                  style={{
-                    width: "100%",
-                    borderCollapse: "collapse",
-                    fontFamily: "var(--font-mono)",
-                    fontSize: "13px",
-                  }}
-                >
-                  <thead>
-                    <tr style={{ background: "#FAF4EC", textAlign: "left" }}>
-                      <th style={{ padding: "12px", border: "1px solid #DFD5C7" }}>METHOD</th>
-                      <th style={{ padding: "12px", border: "1px solid #DFD5C7" }}>ENDPOINT</th>
-                      <th style={{ padding: "12px", border: "1px solid #DFD5C7" }}>DESCRIPTION</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td style={{ padding: "10px 12px", border: "1px solid #DFD5C7", color: "#F23B13", fontWeight: 700 }}>POST</td>
-                      <td style={{ padding: "10px 12px", border: "1px solid #DFD5C7" }}>/api/rooms/create</td>
-                      <td style={{ padding: "10px 12px", border: "1px solid #DFD5C7" }}>Create collaborative room</td>
-                    </tr>
-                    <tr>
-                      <td style={{ padding: "10px 12px", border: "1px solid #DFD5C7", color: "#047857", fontWeight: 700 }}>GET</td>
-                      <td style={{ padding: "10px 12px", border: "1px solid #DFD5C7" }}>/api/rooms/:roomId</td>
-                      <td style={{ padding: "10px 12px", border: "1px solid #DFD5C7" }}>Retrieve room state and participants</td>
-                    </tr>
-                    <tr>
-                      <td style={{ padding: "10px 12px", border: "1px solid #DFD5C7", color: "#1D4ED8", fontWeight: 700 }}>POST</td>
-                      <td style={{ padding: "10px 12px", border: "1px solid #DFD5C7" }}>/api/invites/create</td>
-                      <td style={{ padding: "10px 12px", border: "1px solid #DFD5C7" }}>Generate room invite link</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </article>
-      </main>
+  return (
+    <div className="library-example">
+      <div>
+        <Terminal size={16} aria-hidden="true" /> {language}
+        <button type="button" onClick={copy} aria-live="polite">
+          {status === "Copied" ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />} {status}
+        </button>
+      </div>
+      <pre tabIndex={0}><code>{source}</code></pre>
     </div>
+  );
+}
+
+function CopyTokenButton({ value }) {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1600);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+    } catch {
+      /* Ignore clipboard errors */
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      className="library-api-copy"
+      onClick={handleCopy}
+      title={`Copy ${value}`}
+      aria-label={`Copy ${value}`}
+    >
+      {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+    </button>
+  );
+}
+
+export default function Docs() {
+  return (
+    <Library entries={chapters}>
+      {(visibleChapters) =>
+        visibleChapters.map(({ id, label, intro, parts, example, tables, shortcuts }) => {
+          const chapterNum = chapters.findIndex((c) => c.id === id) + 1;
+          return (
+            <article className="library-entry" id={id} key={id} tabIndex={-1} aria-labelledby={id + "-title"}>
+              <div className="chapter-heading">
+                <span aria-hidden="true">0{chapterNum}</span>
+                <h2 id={id + "-title"}>{label}</h2>
+              </div>
+              <p>{intro}</p>
+              {parts?.map(([heading, body], step) => (
+                <section key={heading}>
+                  <h3>{heading}</h3>
+                  <p>{body}</p>
+                  {example && step === 0 && <Example example={example} />}
+                </section>
+              ))}
+              {tables?.map(([heading, rows]) => (
+                <section key={heading}>
+                  <h3>{heading}</h3>
+                  <dl className="library-api">
+                    {rows.map((row) => {
+                      const pathOrEvent = row.at(-2);
+                      return (
+                        <div key={row[0] + row[1]}>
+                          <dt>
+                            {row.length === 3 && <b>{row[0]}</b>}
+                            <code>{pathOrEvent}</code>
+                            <CopyTokenButton value={pathOrEvent} />
+                          </dt>
+                          <dd>{row.at(-1)}</dd>
+                        </div>
+                      );
+                    })}
+                  </dl>
+                </section>
+              ))}
+              {shortcuts && (
+                <div className="docs-kbd-grid">
+                  {shortcuts.map(([action, combo]) => (
+                    <div className="docs-kbd-row" key={action}>
+                      <span>{action}</span>
+                      <kbd>{combo}</kbd>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </article>
+          );
+        })
+      }
+    </Library>
   );
 }

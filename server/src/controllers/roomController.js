@@ -6,13 +6,8 @@ import logger from '../lib/logger.js';
 // Generate a cryptographically secure 6-character room ID
 const generateRoomId = () => {
     // crypto.randomBytes is CSPRNG — not guessable like Math.random()
-    const bytes = crypto.randomBytes(4);
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-    let result = '';
-    for (let i = 0; i < 6; i++) {
-        result += chars.charAt(bytes[i % bytes.length] % chars.length);
-    }
-    return result;
+    return Array.from({ length: 6 }, () => chars[crypto.randomInt(chars.length)]).join('');
 };
 
 // @desc    Create a new room
@@ -68,23 +63,15 @@ export const joinRoom = async (req, res) => {
             return res.status(400).json({ message: 'Room ID is required' });
         }
 
-        const room = await Room.findOne({ roomId: roomId.toUpperCase() });
-
-        if (!room) {
-            return res.status(404).json({ message: 'Room not found' });
-        }
-
-        if (!room.isActive) {
-            return res.status(400).json({ message: 'This room is no longer active' });
-        }
-
-        // Check if user is already in the room
-        const isParticipant = room.participants.includes(req.user._id);
-
-        if (!isParticipant) {
-            room.participants.push(req.user._id);
-            await room.save();
-        }
+        const room = await Room.findOneAndUpdate(
+            {
+                roomId: roomId.toUpperCase(), isActive: true,
+                $or: [{ inviteOnly: { $ne: true } }, { participants: req.user._id }, { host: req.user._id }],
+            },
+            { $addToSet: { participants: req.user._id } },
+            { new: true }
+        );
+        if (!room) return res.status(404).json({ message: 'Room not found, inactive, or requires an invite link' });
 
         logger.info(
             { roomId: room.roomId, userId: req.user._id.toString(), participantCount: room.participants.length },
@@ -103,7 +90,7 @@ export const joinRoom = async (req, res) => {
 // @access  Private
 export const getRoom = async (req, res) => {
     try {
-        const room = await Room.findOne({ roomId: req.params.roomId })
+        const room = await Room.findOne({ roomId: req.params.roomId, isActive: true })
             .populate('host', 'name email avatar')
             .populate('participants', 'name email avatar');
 
@@ -111,6 +98,9 @@ export const getRoom = async (req, res) => {
             return res.status(404).json({ message: 'Room not found' });
         }
 
+        if (!room.participants.some(p => p._id.equals(req.user._id))) {
+            return res.status(403).json({ code: 'JOIN_REQUIRED', message: 'Join this room first.' });
+        }
         res.json(room);
     } catch (error) {
         logger.error({ err: error }, 'get_room_error');
@@ -197,27 +187,75 @@ export const deleteAllRooms = async (req, res) => {
 export const getMessages = async (req, res) => {
     try {
         const { roomId } = req.params;
-        const limit = Math.min(parseInt(req.query.limit) || 50, 100);
-        const before = req.query.before; // cursor: ISO date string
-
-        const query = { roomId };
-        if (before) {
-            query.createdAt = { $lt: new Date(before) };
+        if (!await Room.exists({ roomId, participants: req.user._id, isActive: true })) {
+            return res.status(403).json({ message: 'Join this room first.' });
         }
-
-        const messages = await Message.find(query)
-            .sort({ createdAt: -1 })
-            .limit(limit)
-            .lean();
-
-        // Return in chronological order
-        messages.reverse();
-
-        const hasMore = messages.length === limit;
-
-        res.json({ messages, hasMore });
+        const limit = Math.max(1, Math.min(Number.parseInt(req.query.limit, 10) || 50, 100));
+        const query = { roomId };
+        if (req.query.before) {
+            const [date, id] = String(req.query.before).split('|');
+            const time = new Date(date);
+            if (Number.isNaN(time.getTime()) || (id && !/^[a-f0-9]{24}$/i.test(id))) {
+                return res.status(400).json({ message: 'Invalid message cursor' });
+            }
+            if (id) query.$or = [{ createdAt: { $lt: time } }, { createdAt: time, _id: { $lt: id } }];
+            else query.createdAt = { $lt: time };
+        }
+        const page = await Message.find(query).sort({ createdAt: -1, _id: -1 }).limit(limit + 1).lean();
+        res.json({ messages: page.slice(0, limit).reverse(), hasMore: page.length > limit });
     } catch (error) {
         logger.error({ err: error }, 'get_messages_error');
         res.status(500).json({ message: 'Server error fetching messages' });
+    }
+};
+
+// @desc    Rename a room (owner-only)
+// @route   PATCH /api/rooms/:roomId
+// @access  Private (Host only)
+export const renameRoom = async (req, res) => {
+    try {
+        const rawName = req.body?.name;
+        if (typeof rawName !== 'string') {
+            return res.status(400).json({ message: 'Room name must be a string between 1 and 80 characters' });
+        }
+        const trimmedName = rawName.trim();
+        if (trimmedName.length < 1 || trimmedName.length > 80) {
+            return res.status(400).json({ message: 'Room name must be between 1 and 80 characters' });
+        }
+
+        const rawRoomId = String(req.params.roomId || '').trim();
+        const candidateIds = rawRoomId === rawRoomId.toUpperCase()
+            ? [rawRoomId]
+            : [rawRoomId, rawRoomId.toUpperCase()];
+
+        const room = await Room.findOne({ roomId: { $in: candidateIds }, isActive: true });
+        if (!room) {
+            return res.status(404).json({ message: 'Room not found' });
+        }
+
+        if (room.host.toString() !== req.user._id.toString()) {
+            return res.status(403).json({ message: 'Only the room owner can rename this room' });
+        }
+
+        room.name = trimmedName;
+        await room.save();
+
+        await room.populate('host', 'name email avatar');
+        await room.populate('participants', 'name email avatar');
+
+        const io = req.app?.get?.('io');
+        if (io) {
+            io.to(room.roomId).emit('room-renamed', { roomId: room.roomId, name: room.name });
+        }
+
+        logger.info(
+            { roomId: room.roomId, roomName: room.name, hostId: req.user._id.toString() },
+            'room_renamed'
+        );
+
+        res.json({ room });
+    } catch (error) {
+        logger.error({ err: error, userId: req.user?._id?.toString?.() }, 'rename_room_error');
+        res.status(500).json({ message: 'Server error renaming room' });
     }
 };

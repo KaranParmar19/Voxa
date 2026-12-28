@@ -1,21 +1,24 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import "./home-posters.css";
-import { RoomAnatomy, ToolTray, SessionNotebook } from "../components/RoomFieldGuide";
+import footerPilot from "../assets/studio/pilot.webp";
+import { RoomAnatomy, RoomLayers, SessionNotebook, ToolSpecimen } from "../components/RoomFieldGuide";
 import SlideNavigation from "../components/SlideNavigation";
 import RunnerPortal from "../components/RunnerPortal";
-import Logo, { BrutalistMark } from "../components/Logo";
+import GradientReveal from "../components/GradientReveal";
+import WaveFrame from "../components/WaveFrame";
+import Logo from "../components/Logo";
 import { useSmoothScroll } from "../context/SmoothScrollContext";
 import {
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
   ArrowUpRight,
   AudioLines,
   Check,
-  Code2,
   Copy,
   Layout,
-  MessageCircle,
   MessageSquare,
   Mic,
   MicOff,
@@ -23,77 +26,540 @@ import {
   Pencil,
   Play,
   Plus,
+  RotateCcw,
+  Trash2,
+  Undo2,
   Workflow,
 } from "lucide-react";
 
 const roomTabs = [
-  { id: "board", label: "Whiteboard", icon: Pencil },
-  { id: "wireframe", label: "Wireframes & Flow", icon: Layout },
-  { id: "code", label: "Code", icon: Code2 },
-  { id: "chat", label: "Chat", icon: MessageCircle },
+  { id: "board", label: "Whiteboard" },
+  { id: "wireframe", label: "Wireframes" },
+  { id: "code", label: "Code editor" },
+  { id: "chat", label: "Room chat" },
 ];
 
 const noteSurfaceCycle = [
-  { bg: "#FFFFFF", border: "#0C0C0E", tag: "#F23B13", state: "Surface: Paper" },
-  { bg: "#FEECE8", border: "#F23B13", tag: "#D92F0A", state: "Surface: Vermilion" },
-  { bg: "#F2EAE0", border: "#0C0C0E", tag: "#0C0C0E", state: "Surface: Locked" },
+  { key: "yellow", state: "Surface: Lemon" },
+  { key: "vermilion", state: "Surface: Vermilion" },
+  { key: "bone", state: "Surface: Bone" },
 ];
 
+const INK_COLORS = [
+  { id: "ink", label: "Ink Black", hex: "#0A0A0C" },
+  { id: "vermilion", label: "Vermilion", hex: "#F23B13" },
+  { id: "cobalt", label: "Cobalt Blue", hex: "#3447DB" },
+];
+
+const BRUSH_WIDTHS = [
+  { id: "fine", label: "Fine", size: 2.5 },
+  { id: "bold", label: "Bold", size: 5.5 },
+];
+
+const WIREFRAME_STATUS_CYCLE = ["Draft", "In Progress", "Verified", "Locked"];
+
+const WIREFRAME_PRESETS = [
+  {
+    id: "studio",
+    label: "Split Studio",
+    grid: "12-col · 56px bar",
+    blocks: [
+      {
+        id: "header",
+        label: "Header",
+        height: 34,
+        title: "Room header",
+        spec: "56px height · Room identity + active peer avatars + invite action",
+        status: "Locked",
+      },
+      {
+        id: "content",
+        label: "Canvas",
+        height: 78,
+        title: "Canvas",
+        spec: "Draw on the board with the code editor alongside it.",
+        status: "In Progress",
+      },
+      {
+        id: "nav",
+        label: "Tool Dock",
+        height: 32,
+        title: "Tool dock",
+        spec: "48px pill · Select, Pen, Wireframe Stencil, Flowchart, Comment Pin",
+        status: "Verified",
+      },
+    ],
+  },
+  {
+    id: "focus",
+    label: "Focus Board",
+    grid: "Full-bleed · 0 chrome",
+    blocks: [
+      {
+        id: "header",
+        label: "Compact Bar",
+        height: 28,
+        title: "Compact bar",
+        spec: "40px minimal rail · Room code pill and quick mute button",
+        status: "Verified",
+      },
+      {
+        id: "content",
+        label: "Infinite Canvas",
+        height: 112,
+        title: "Infinite canvas",
+        spec: "Full-viewport Fabric.js board with floating zoom HUD and grid toggle",
+        status: "In Progress",
+      },
+    ],
+  },
+  {
+    id: "pair",
+    label: "Pair Code",
+    grid: "50/50 Split · Yjs live",
+    blocks: [
+      {
+        id: "header",
+        label: "Session Bar",
+        height: 30,
+        title: "Session bar",
+        spec: "48px top bar · Branch selector, peer cursors, and split-pane lock",
+        status: "Locked",
+      },
+      {
+        id: "content",
+        label: "Board + Code",
+        height: 76,
+        title: "Split canvas & Monaco",
+        spec: "Draggable 50/50 split combining whiteboard diagrams with live Yjs Monaco buffer",
+        status: "In Progress",
+      },
+      {
+        id: "voice",
+        label: "Voice Strip",
+        height: 30,
+        title: "WebRTC voice strip",
+        spec: "36px audio footer · Direct peer mesh with speaking rings and instant mute",
+        status: "Verified",
+      },
+    ],
+  },
+];
+
+const EXTRA_WIRE_BLOCKS = [
+  {
+    id: "voice-bar",
+    label: "Voice Bar",
+    height: 30,
+    title: "Voice channel strip",
+    spec: "38px dock · Active speakers, live level meter, and 1-click mute toggle",
+    status: "In Progress",
+  },
+  {
+    id: "inspector",
+    label: "Spec Drawer",
+    height: 34,
+    title: "Live inspector drawer",
+    spec: "260px side sheet · Token spacing, layer order, and cursor presence",
+    status: "Draft",
+  },
+];
+
+const INITIAL_CODE_FILES = {
+  "architecture.ts": {
+    lang: "TypeScript",
+    content: [
+      "// Synchronize Fabric.js canvas objects with Yjs room state",
+      "export async function bindRoomSession(room) {",
+      "  const state = await room.connectMesh({ audio: true, crdt: true });",
+      "",
+      "  // Broadcast cursor and stroke deltas",
+      '  console.log("Mesh ready:", state.peers.length, "peers");',
+      "  return state.subscribeCanvas();",
+      "}",
+    ].join("\n"),
+  },
+  "socketRelay.ts": {
+    lang: "TypeScript",
+    content: [
+      "// Binary Yjs update relay over Socket.IO room channel",
+      "export function syncRoomState(doc, update) {",
+      "  Y.applyUpdate(doc, new Uint8Array(update));",
+      '  socket.to(roomId).emit("yjs-update", update);',
+      '  return doc.getText("monaco");',
+      "}",
+    ].join("\n"),
+  },
+  "roomPolicy.js": {
+    lang: "JavaScript",
+    content: [
+      "// Dry-run room latency and peer verification check",
+      'export function verifyRoomHealth(peers = ["Mina", "Lee", "You"]) {',
+      "  const latencyMs = 12;",
+      '  console.log("Peers online:", peers.join(", "));',
+      "  return { ok: latencyMs < 40, peers: peers.length, latencyMs };",
+      "}",
+    ].join("\n"),
+  },
+};
+
+const CODE_FILE_NAMES = Object.keys(INITIAL_CODE_FILES);
+
+const CHAT_QUICK_REPLIES = [
+  "Drop the voice strip beside code?",
+  "Looks clean on 390px mobile",
+  "Ship this layout",
+];
+
+function formatNowTime() {
+  return new Date().toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function getTeammateReply(text) {
+  const lower = text.toLowerCase();
+  if (/voice|mic|audio|sound|call/.test(lower)) {
+    return {
+      author: "Mina",
+      avatar: "M",
+      text: "Good call. WebRTC audio is pinned right under the canvas so nobody hunts for mute.",
+    };
+  }
+  if (/code|editor|ts|js|sync|yjs|crdt|bug/.test(lower)) {
+    return {
+      author: "Lee",
+      avatar: "L",
+      text: "Just tested Yjs updates across 3 tabs. Zero merge conflicts on socketRelay.ts.",
+    };
+  }
+  if (/mobile|390|responsive|layout|wireframe|grid/.test(lower)) {
+    return {
+      author: "Mina",
+      avatar: "M",
+      text: "Verified at 390px too. Every block stacks cleanly with zero horizontal scroll.",
+    };
+  }
+  if (/ship|launch|ready|done|looks good|nice|great/.test(lower)) {
+    return {
+      author: "Lee",
+      avatar: "L",
+      text: "Locked in on my end. Ready to open the live room whenever you are.",
+    };
+  }
+  return {
+    author: "Mina",
+    avatar: "M",
+    text: "Got it! Updating the board node now so the whole room stays in sync.",
+  };
+}
+
+function analyzeAndDryRunCode(filename, source) {
+  const trimmed = source.trim();
+  if (!trimmed) {
+    return {
+      ok: false,
+      summary: `${filename} is empty. Add a function to run a dry check.`,
+      detail: "0 lines · 0B delta",
+    };
+  }
+
+  // Strip comments and string literals before checking delimiter balance
+  const stripped = source
+    .replace(/\/\/[^\n]*/g, "")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g, '""');
+
+  const pairs = { "(": ")", "{": "}", "[": "]" };
+  const closers = new Set([")", "}", "]"]);
+  const stack = [];
+  for (const ch of stripped) {
+    if (pairs[ch]) {
+      stack.push(pairs[ch]);
+    } else if (closers.has(ch)) {
+      const expected = stack.pop();
+      if (expected !== ch) {
+        return {
+          ok: false,
+          summary: `Syntax check failed in ${filename}: unexpected "${ch}"`,
+          detail: "Fix delimiter balance before syncing to peers",
+        };
+      }
+    }
+  }
+  if (stack.length > 0) {
+    return {
+      ok: false,
+      summary: `Syntax check failed in ${filename}: missing closing "${stack[stack.length - 1]}"`,
+      detail: "Fix delimiter balance before syncing to peers",
+    };
+  }
+
+  const lines = source.split("\n").length;
+  const bytes = source.length;
+  const fnMatches = [...source.matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)/g)].map((m) => m[1]);
+  const logMatches = [...source.matchAll(/console\.log\(([^)\n]+)\)/g)].map((m) =>
+    m[1].replace(/["'`]/g, "").trim()
+  );
+
+  const symbolText = fnMatches.length
+    ? `${fnMatches.join(", ")}()`
+    : `${lines} lines checked`;
+  const logPreview = logMatches.length ? ` · log: ${logMatches[0]}` : "";
+
+  return {
+    ok: true,
+    summary: `Synced Y.Doc across 3 peers · 0 merge conflicts`,
+    detail: `${filename} · ${symbolText} · ${bytes}B delta · 12ms relay${logPreview}`,
+  };
+}
+
+// The two edges frame the dark workbench without covering interactive content.
+function WorkbenchEdge({ side }) {
+  return (
+    <div className="vx-curtain" aria-hidden="true">
+      <GradientReveal
+        look="custom"
+        behind={side === "top" ? "#FAF4EC" : "transparent"}
+        colors={{
+          curtain: "#0A0A0C",
+          stops: "3",
+          glow: "#811D0B",
+          glow2: "#F23B13",
+          glow3: "#FFE600",
+        }}
+        grain={13}
+        play={{ trigger: "fixed" }}
+        edge={{ side, shape: "wave", rest: 55, width: 116, curve: 108, softness: 84 }}
+        life={{ breathe: 28, speed: 0.65, follow: 85 }}
+      />
+    </div>
+  );
+}
+
+// Keep the preview ink in board coordinates so it survives resizing and tab changes.
+function SketchLayer({ enabled, strokes, activeColor, activeWidth, onFinish }) {
+  const drawing = useRef(null);
+  const line = useRef(null);
+
+  function addPoint(event) {
+    if (drawing.current !== event.pointerId || !line.current) return;
+    const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
+    const x = Math.round(((event.clientX - left) / Math.max(1, width)) * 1000);
+    const y = Math.round(((event.clientY - top) / Math.max(1, height)) * 500);
+    const points = line.current.getAttribute("points") || "";
+    line.current.setAttribute("points", points ? `${points} ${x},${y}` : `${x},${y}`);
+  }
+
+  function finishStroke(event) {
+    if (drawing.current !== event.pointerId) return;
+    drawing.current = null;
+    try {
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // Ignore synthetic pointer capture release errors
+    }
+    if (!line.current) return;
+    let points = (line.current.getAttribute("points") || "").trim();
+    line.current.removeAttribute("points");
+    if (points) {
+      if (!points.includes(" ")) {
+        const [px, py] = points.split(",").map(Number);
+        points = `${px},${py} ${px + 2},${py + 1}`;
+      }
+      onFinish({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        points,
+        color: activeColor,
+        width: activeWidth,
+      });
+    }
+  }
+
+  return (
+    <svg
+      className="flow-ink"
+      aria-hidden="true"
+      data-enabled={enabled}
+      viewBox="0 0 1000 500"
+      preserveAspectRatio="none"
+      onPointerDown={(event) => {
+        if (!enabled || event.button !== 0 || drawing.current !== null) return;
+        drawing.current = event.pointerId;
+        try {
+          event.currentTarget.setPointerCapture?.(event.pointerId);
+        } catch {
+          // Allow drawing even when synthetic pointer events do not support capture
+        }
+        addPoint(event);
+      }}
+      onPointerMove={addPoint}
+      onPointerUp={finishStroke}
+      onPointerCancel={finishStroke}
+      onLostPointerCapture={finishStroke}
+    >
+      {strokes.map((stroke) => (
+        <polyline
+          key={stroke.id}
+          points={stroke.points}
+          stroke={stroke.color}
+          strokeWidth={stroke.width}
+          vectorEffect="non-scaling-stroke"
+        />
+      ))}
+      <polyline
+        ref={line}
+        stroke={activeColor}
+        strokeWidth={activeWidth}
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
+  );
+}
+
 function RoomPreview({ activeTab }) {
+  // Whiteboard state
+  const [pen, setPen] = useState(false);
+  const [inkColor, setInkColor] = useState(INK_COLORS[2]);
+  const [brushWidth, setBrushWidth] = useState(BRUSH_WIDTHS[0]);
+  const [strokes, setStrokes] = useState([]);
   const [extraNoteVisible, setExtraNoteVisible] = useState(false);
   const [noteOneIdx, setNoteOneIdx] = useState(0);
   const [noteTwoIdx, setNoteTwoIdx] = useState(1);
   const [inspectedNode, setInspectedNode] = useState("client");
+  const [nodeOffsets, setNodeOffsets] = useState({
+    client: { x: 0, y: 0 },
+    sync: { x: 0, y: 0 },
+    audio: { x: 0, y: 0 },
+  });
+  const [draggingNodeId, setDraggingNodeId] = useState(null);
+  const [boardNotice, setBoardNotice] = useState("");
+  const dragStateRef = useRef(null);
+  const suppressClickRef = useRef(false);
 
+  // Wireframes state
   const [selectedStage, setSelectedStage] = useState("development");
+  const [wirePresetId, setWirePresetId] = useState("studio");
+  const [wireBlocks, setWireBlocks] = useState(() => WIREFRAME_PRESETS[0].blocks);
   const [selectedWirePart, setSelectedWirePart] = useState("content");
+  const [draggedWireId, setDraggedWireId] = useState(null);
+  const [resolvedComments, setResolvedComments] = useState({ aisha: false, sarah: true });
 
+  // Code editor state
   const [activeFile, setActiveFile] = useState("architecture.ts");
+  const [codeBuffers, setCodeBuffers] = useState(() => ({
+    "architecture.ts": INITIAL_CODE_FILES["architecture.ts"].content,
+    "socketRelay.ts": INITIAL_CODE_FILES["socketRelay.ts"].content,
+    "roomPolicy.js": INITIAL_CODE_FILES["roomPolicy.js"].content,
+  }));
   const [codeOutput, setCodeOutput] = useState(null);
+  const [codeCopied, setCodeCopied] = useState(false);
+  const codeTextareaRef = useRef(null);
+  const codeGutterRef = useRef(null);
 
-  const [ackCount, setAckCount] = useState(3);
+  // Chat state
+  const threadRef = useRef(null);
+  const chatTimersRef = useRef([]);
   const [chatInput, setChatInput] = useState("");
+  const [typingPeer, setTypingPeer] = useState(null);
   const [messages, setMessages] = useState([
     {
       id: 1,
       author: "Mina",
       avatar: "M",
       time: "10:42",
-      text: "Look at the relay diagram on the canvas, can we keep the Yjs handler this lean?",
+      text: "Can we add voice to the diagram?",
       isYou: false,
+      acks: 1,
+      ackedByYou: false,
     },
     {
       id: 2,
       author: "You",
       avatar: "J",
       time: "10:43",
-      text: "Yes. Pushing the updated transaction block in socketRelay.ts now.",
+      text: "Yes! Let's put it next to the sync engine.",
       isYou: true,
+      acks: 2,
+      ackedByYou: false,
     },
     {
       id: 3,
       author: "Lee",
       avatar: "L",
       time: "10:43",
-      text: "Canvas and code state are synced across all three peers.",
-      hasReaction: true,
+      text: "I'll try it on the board.",
       isYou: false,
+      acks: 3,
+      ackedByYou: false,
     },
   ]);
 
+  useEffect(() => {
+    const thread = threadRef.current;
+    if (thread) thread.scrollTop = thread.scrollHeight;
+  }, [messages, typingPeer, activeTab]);
+
+  useEffect(() => {
+    const timers = chatTimersRef.current;
+    return () => {
+      timers.forEach(clearTimeout);
+    };
+  }, []);
+
   const handleRunCode = () => {
-    setCodeOutput("Synced Y.Doc across 3 peers · 0 merge conflicts");
+    const currentSource = codeBuffers[activeFile] ?? "";
+    const result = analyzeAndDryRunCode(activeFile, currentSource);
+    setCodeOutput({
+      ...result,
+      time: formatNowTime(),
+    });
   };
 
-  const handleSendMessage = (e) => {
-    e.preventDefault();
-    if (!chatInput.trim()) return;
-    const now = new Date();
-    const timeStr = now.toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    });
+  const handleCopyCode = async () => {
+    const text = codeBuffers[activeFile] ?? "";
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // Fallback still confirms copy feedback in preview environments
+    }
+    setCodeCopied(true);
+    const id = window.setTimeout(() => setCodeCopied(false), 1800);
+    chatTimersRef.current.push(id);
+  };
+
+  const handleCodeKeyDown = (event) => {
+    if (event.key === "Tab") {
+      event.preventDefault();
+      const target = event.currentTarget;
+      const start = target.selectionStart;
+      const end = target.selectionEnd;
+      const value = codeBuffers[activeFile] ?? "";
+      const next = `${value.slice(0, start)}  ${value.slice(end)}`;
+      setCodeBuffers((prev) => ({ ...prev, [activeFile]: next }));
+      requestAnimationFrame(() => {
+        if (codeTextareaRef.current) {
+          codeTextareaRef.current.selectionStart = start + 2;
+          codeTextareaRef.current.selectionEnd = start + 2;
+        }
+      });
+    }
+  };
+
+  const handleCodeScroll = (event) => {
+    if (codeGutterRef.current) {
+      codeGutterRef.current.scrollTop = event.currentTarget.scrollTop;
+    }
+  };
+
+  const sendChatMessage = (rawText) => {
+    const clean = rawText.trim();
+    if (!clean) return;
+    const timeStr = formatNowTime();
     setMessages((prev) => [
       ...prev,
       {
@@ -101,11 +567,107 @@ function RoomPreview({ activeTab }) {
         author: "You",
         avatar: "J",
         time: timeStr,
-        text: chatInput.trim(),
+        text: clean,
         isYou: true,
+        acks: 0,
+        ackedByYou: false,
       },
     ]);
     setChatInput("");
+
+    const reply = getTeammateReply(clean);
+    setTypingPeer({ author: reply.author, avatar: reply.avatar });
+    const timerId = window.setTimeout(() => {
+      setTypingPeer(null);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now() + 1,
+          author: reply.author,
+          avatar: reply.avatar,
+          time: formatNowTime(),
+          text: reply.text,
+          isYou: false,
+          acks: 1,
+          ackedByYou: false,
+        },
+      ]);
+    }, 700);
+    chatTimersRef.current.push(timerId);
+  };
+
+  const handleSendMessage = (e) => {
+    e.preventDefault();
+    sendChatMessage(chatInput);
+  };
+
+  const toggleMessageAck = (msgId) => {
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m.id !== msgId) return m;
+        const nextAcked = !m.ackedByYou;
+        return {
+          ...m,
+          ackedByYou: nextAcked,
+          acks: Math.max(0, m.acks + (nextAcked ? 1 : -1)),
+        };
+      })
+    );
+  };
+
+  const handleSelectPreset = (preset) => {
+    setWirePresetId(preset.id);
+    setWireBlocks(preset.blocks);
+    setSelectedWirePart(preset.blocks[1]?.id || preset.blocks[0].id);
+  };
+
+  const handleAddOrResetWireBlock = () => {
+    const existingIds = new Set(wireBlocks.map((b) => b.id));
+    const nextExtra = EXTRA_WIRE_BLOCKS.find((b) => !existingIds.has(b.id));
+    if (nextExtra) {
+      setWireBlocks((prev) => [...prev, nextExtra]);
+      setSelectedWirePart(nextExtra.id);
+    } else {
+      const preset = WIREFRAME_PRESETS.find((p) => p.id === wirePresetId) || WIREFRAME_PRESETS[0];
+      setWireBlocks(preset.blocks);
+      setSelectedWirePart(preset.blocks[1]?.id || preset.blocks[0].id);
+    }
+  };
+
+  const moveWireBlock = (blockId, direction) => {
+    setWireBlocks((prev) => {
+      const index = prev.findIndex((b) => b.id === blockId);
+      const nextIndex = index + direction;
+      if (index < 0 || nextIndex < 0 || nextIndex >= prev.length) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(index, 1);
+      copy.splice(nextIndex, 0, moved);
+      return copy;
+    });
+  };
+
+  const reorderWireBlocks = (fromId, toId) => {
+    if (!fromId || !toId || fromId === toId) return;
+    setWireBlocks((prev) => {
+      const fromIdx = prev.findIndex((b) => b.id === fromId);
+      const toIdx = prev.findIndex((b) => b.id === toId);
+      if (fromIdx < 0 || toIdx < 0) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(fromIdx, 1);
+      copy.splice(toIdx, 0, moved);
+      return copy;
+    });
+  };
+
+  const cycleWireBlockStatus = (blockId) => {
+    setWireBlocks((prev) =>
+      prev.map((b) => {
+        if (b.id !== blockId) return b;
+        const idx = WIREFRAME_STATUS_CYCLE.indexOf(b.status);
+        const nextStatus = WIREFRAME_STATUS_CYCLE[(idx + 1) % WIREFRAME_STATUS_CYCLE.length];
+        return { ...b, status: nextStatus };
+      })
+    );
   };
 
   const renderTabContent = () => {
@@ -131,9 +693,9 @@ function RoomPreview({ activeTab }) {
         },
         {
           id: "development",
-          label: "04 CRDT Sync",
+          label: "04 Sync",
           role: "Active",
-          detail: "Liam editing live Yjs document bindings",
+          detail: "Mina is connecting the shared editor.",
         },
         {
           id: "review",
@@ -145,89 +707,60 @@ function RoomPreview({ activeTab }) {
       const activeStageObj =
         pipelineStages.find((s) => s.id === selectedStage) || pipelineStages[3];
 
-      const wireParts = {
-        header: {
-          title: "Top Bar Stencil",
-          spec: "56px height · Room identity + active peer avatars + invite action",
-          status: "Locked",
-        },
-        content: {
-          title: "Primary Canvas Viewport",
-          spec: "Flex 1 · Hardware-accelerated Fabric.js v7 stage + Monaco split",
-          status: "In Progress",
-        },
-        nav: {
-          title: "Floating Tool Dock",
-          spec: "48px pill · Select, Pen, Wireframe Stencil, Flowchart, Comment Pin",
-          status: "Verified",
-        },
-      };
-      const activeWireObj = wireParts[selectedWirePart] || wireParts.content;
+      const activePreset =
+        WIREFRAME_PRESETS.find((p) => p.id === wirePresetId) || WIREFRAME_PRESETS[0];
+      const activeWireIndex = Math.max(
+        0,
+        wireBlocks.findIndex((b) => b.id === selectedWirePart)
+      );
+      const activeWireObj = wireBlocks[activeWireIndex] || wireBlocks[0];
+      const canAddMoreBlocks = EXTRA_WIRE_BLOCKS.some(
+        (extra) => !wireBlocks.some((b) => b.id === extra.id)
+      );
 
       return (
         <div
-          className="wireframe-workspace"
+          className="wireframe-workspace vx-wf"
           aria-label="Wireframes and sprint flow preview"
-          style={{
-            background:
-              "radial-gradient(#C8BCAE 1px, transparent 1px) 0 0 / 20px 20px, #FAF4EC",
-            padding: "20px",
-            display: "flex",
-            flexDirection: "column",
-            gap: "16px",
-            minHeight: "360px",
-            flex: 1,
-          }}
         >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              flexWrap: "wrap",
-              gap: "8px",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-              <span
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "6px",
-                  padding: "5px 12px",
-                  borderRadius: "6px",
-                  background: "#FFFFFF",
-                  border: "1px solid #0C0C0E",
-                  fontSize: "12px",
-                  fontWeight: 700,
-                  color: "#0C0C0E",
-                }}
+          <div className="vx-wf-top">
+            <span className="vx-wf-title">
+              <Workflow size={13} color="#FFE600" aria-hidden="true" />
+              Architecture Flow &amp; UI Stencil
+            </span>
+
+            <div className="vx-wf-presets" role="group" aria-label="Layout presets">
+              {WIREFRAME_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  aria-pressed={wirePresetId === preset.id}
+                  onClick={() => handleSelectPreset(preset)}
+                  className={`vx-wf-preset-btn${wirePresetId === preset.id ? " is-active" : ""}`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={handleAddOrResetWireBlock}
+                className="vx-wf-add-btn"
               >
-                <Workflow size={13} color="#F23B13" aria-hidden="true" />
-                Architecture Flow &amp; UI Stencil
-              </span>
-              <span style={{ fontSize: "12px", color: "#52525B" }}>
-                Select a stage or wireframe block to inspect specifications
-              </span>
+                {canAddMoreBlocks ? (
+                  <>
+                    <Plus size={12} aria-hidden="true" /> Add block
+                  </>
+                ) : (
+                  <>
+                    <RotateCcw size={12} aria-hidden="true" /> Reset blocks
+                  </>
+                )}
+              </button>
             </div>
           </div>
 
-          <div
-            style={{
-              background: "#FFFFFF",
-              border: "1px solid #DFD5C7",
-              borderRadius: "10px",
-              padding: "14px",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "8px",
-                flexWrap: "wrap",
-              }}
-            >
+          <div className="vx-wf-card">
+            <div className="vx-wf-stages">
               {pipelineStages.map((stage, idx) => {
                 const isSelected = selectedStage === stage.id;
                 return (
@@ -235,26 +768,14 @@ function RoomPreview({ activeTab }) {
                     <button
                       type="button"
                       onClick={() => setSelectedStage(stage.id)}
-                      style={{
-                        border: isSelected
-                          ? "1.5px solid #F23B13"
-                          : "1px solid #DFD5C7",
-                        background: isSelected ? "#FEECE8" : "#FAF4EC",
-                        color: isSelected ? "#D92F0A" : "#0C0C0E",
-                        fontSize: "12px",
-                        fontWeight: 700,
-                        padding: "6px 12px",
-                        borderRadius: "6px",
-                        cursor: "pointer",
-                        transition: "all 0.15s ease",
-                      }}
+                      className={`vx-wf-stage-btn${isSelected ? " is-active" : ""}`}
                     >
                       {stage.label}
                     </button>
                     {idx < pipelineStages.length - 1 && (
                       <ArrowRight
                         size={13}
-                        color="#52525B"
+                        className="vx-wf-sep"
                         aria-hidden="true"
                       />
                     )}
@@ -263,236 +784,143 @@ function RoomPreview({ activeTab }) {
               })}
             </div>
 
-            <div
-              style={{
-                marginTop: "12px",
-                paddingTop: "10px",
-                borderTop: "1px solid #F2EAE0",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: "8px",
-                flexWrap: "wrap",
-                fontSize: "12.5px",
-              }}
-            >
-              <span style={{ color: "#27272A" }}>
-                <strong style={{ color: "#0C0C0E" }}>
-                  {activeStageObj.label}
-                </strong>{" "}
-                · {activeStageObj.detail}
+            <div className="vx-wf-detail">
+              <span>
+                <strong>{activeStageObj.label}</strong> · {activeStageObj.detail}
               </span>
-              <span
-                style={{
-                  fontSize: "11px",
-                  fontWeight: 700,
-                  color: "#FAF4EC",
-                  background: "#F23B13",
-                  padding: "2px 8px",
-                  borderRadius: "4px",
-                }}
-              >
-                {activeStageObj.role}
-              </span>
+              <span className="vx-wf-role">{activeStageObj.role}</span>
             </div>
           </div>
 
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-              gap: "14px",
-              alignItems: "stretch",
-            }}
-          >
-            <div
-              style={{
-                background: "#FFFFFF",
-                border: "1.5px solid #0C0C0E",
-                borderRadius: "12px",
-                padding: "12px",
-                display: "flex",
-                flexDirection: "column",
-                gap: "8px",
-              }}
-            >
-              <div
-                style={{
-                  width: "32px",
-                  height: "3px",
-                  borderRadius: "999px",
-                  background: "#0C0C0E",
-                  margin: "0 auto 2px",
-                }}
-              />
-              {[
-                { key: "header", label: "Header Stencil", height: "32px" },
-                { key: "content", label: "Workspace Stage", height: "76px" },
-                { key: "nav", label: "Tool Dock", height: "30px" },
-              ].map((block) => {
-                const active = selectedWirePart === block.key;
+          <div className="vx-wf-grid">
+            <div className="vx-wf-device" aria-label="Interactive wireframe layout preview">
+              <div className="vx-wf-device-bar">
+                <div className="vx-wf-notch" />
+                <span className="vx-wf-grid-meta">{activePreset.grid}</span>
+              </div>
+              {wireBlocks.map((block, idx) => {
+                const active = activeWireObj.id === block.id;
                 return (
                   <button
-                    key={block.key}
+                    key={block.id}
                     type="button"
-                    onClick={() => setSelectedWirePart(block.key)}
-                    style={{
-                      height: block.height,
-                      borderRadius: "6px",
-                      border: active
-                        ? "1.5px solid #F23B13"
-                        : "1px dashed #C8BCAE",
-                      background: active ? "#FEECE8" : "#FAF4EC",
-                      color: active ? "#D92F0A" : "#27272A",
-                      fontSize: "12px",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
+                    draggable
+                    onDragStart={() => setDraggedWireId(block.id)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      reorderWireBlocks(draggedWireId, block.id);
+                      setDraggedWireId(null);
                     }}
+                    onDragEnd={() => setDraggedWireId(null)}
+                    onClick={() => setSelectedWirePart(block.id)}
+                    className={`vx-wf-zone${active ? " is-active" : ""}${draggedWireId === block.id ? " is-dragging" : ""}`}
+                    style={{ minHeight: `${block.height}px` }}
+                    aria-pressed={active}
                   >
-                    {block.label}
+                    <span className="vx-wf-zone-slot">0{idx + 1}</span>
+                    <span>{block.label}</span>
+                    <span className="vx-wf-zone-px">{block.height}px</span>
                   </button>
                 );
               })}
             </div>
 
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "space-between",
-                gap: "10px",
-              }}
-            >
-              <div
-                style={{
-                  background: "#FFFFFF",
-                  border: "1px solid #DFD5C7",
-                  borderRadius: "10px",
-                  padding: "12px",
-                  fontSize: "12.5px",
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    marginBottom: "4px",
-                    gap: "6px",
-                  }}
-                >
-                  <strong style={{ color: "#0C0C0E" }}>
-                    {activeWireObj.title}
-                  </strong>
-                  <span
-                    style={{
-                      fontSize: "11px",
-                      fontWeight: 700,
-                      color: "#D92F0A",
-                      background: "#FEECE8",
-                      padding: "2px 8px",
-                      borderRadius: "4px",
-                    }}
+            <div className="vx-wf-side">
+              <div className="vx-wf-card" aria-live="polite">
+                <div className="vx-wf-spec-head">
+                  <strong>{activeWireObj.title}</strong>
+                  <button
+                    type="button"
+                    onClick={() => cycleWireBlockStatus(activeWireObj.id)}
+                    className="vx-wf-status-btn"
+                    title="Click to cycle component status"
                   >
                     {activeWireObj.status}
-                  </span>
+                  </button>
                 </div>
-                <div style={{ color: "#52525B", fontSize: "12px" }}>
-                  {activeWireObj.spec}
+                <div className="vx-wf-spec-body">{activeWireObj.spec}</div>
+                <div className="vx-wf-spec-foot">
+                  <span className="vx-wf-slot-meta">
+                    Slot 0{activeWireIndex + 1} of 0{wireBlocks.length} · {activeWireObj.height}px
+                  </span>
+                  <div className="vx-wf-order-btns" role="group" aria-label="Reorder wireframe block">
+                    <button
+                      type="button"
+                      aria-label={`Move ${activeWireObj.label} up`}
+                      disabled={activeWireIndex === 0}
+                      onClick={() => moveWireBlock(activeWireObj.id, -1)}
+                    >
+                      <ArrowUp size={12} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Move ${activeWireObj.label} down`}
+                      disabled={activeWireIndex === wireBlocks.length - 1}
+                      onClick={() => moveWireBlock(activeWireObj.id, 1)}
+                    >
+                      <ArrowDown size={12} aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
               </div>
 
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "8px",
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "10px",
-                    background: "#FFFFFF",
-                    border: "1px solid #DFD5C7",
-                    borderRadius: "8px",
-                    padding: "8px 12px",
-                    fontSize: "12px",
-                  }}
+              <div className="vx-wf-comments">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setResolvedComments((prev) => ({ ...prev, aisha: !prev.aisha }))
+                  }
+                  className={`vx-wf-comment${resolvedComments.aisha ? " is-resolved" : ""}`}
+                  aria-pressed={resolvedComments.aisha}
                 >
-                  <span
-                    style={{
-                      width: "22px",
-                      height: "22px",
-                      borderRadius: "50%",
-                      background: "#F23B13",
-                      color: "#FAF4EC",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontWeight: 700,
-                      fontSize: "10.5px",
-                      flexShrink: 0,
-                    }}
-                  >
-                    A
+                  <span className="vx-wf-av is-red">A</span>
+                  <span>
+                    <strong>Aisha:</strong> Keep the mic close to the board.
                   </span>
-                  <span style={{ color: "#27272A" }}>
-                    <strong style={{ color: "#0C0C0E" }}>Aisha:</strong> Pinning
-                    the WebRTC audio island to top-center
-                  </span>
-                  <MessageSquare
-                    size={13}
-                    color="#52525B"
-                    aria-hidden="true"
-                    style={{ marginLeft: "auto", flexShrink: 0 }}
-                  />
-                </div>
+                  {resolvedComments.aisha ? (
+                    <Check
+                      size={13}
+                      color="#FFE600"
+                      className="vx-wf-meta-icon"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <MessageSquare
+                      size={13}
+                      className="vx-wf-meta-icon"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
 
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "10px",
-                    background: "#FFFFFF",
-                    border: "1px solid #DFD5C7",
-                    borderRadius: "8px",
-                    padding: "8px 12px",
-                    fontSize: "12px",
-                  }}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setResolvedComments((prev) => ({ ...prev, sarah: !prev.sarah }))
+                  }
+                  className={`vx-wf-comment${resolvedComments.sarah ? " is-resolved" : ""}`}
+                  aria-pressed={resolvedComments.sarah}
                 >
-                  <span
-                    style={{
-                      width: "22px",
-                      height: "22px",
-                      borderRadius: "50%",
-                      background: "#0C0C0E",
-                      color: "#FAF4EC",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontWeight: 700,
-                      fontSize: "10.5px",
-                      flexShrink: 0,
-                    }}
-                  >
-                    S
+                  <span className="vx-wf-av is-bone">S</span>
+                  <span>
+                    <strong>Sarah:</strong> Looks good on mobile too!
                   </span>
-                  <span style={{ color: "#27272A" }}>
-                    <strong style={{ color: "#0C0C0E" }}>Sarah:</strong>{" "}
-                    Wireframe geometry matches the React component props
-                  </span>
-                  <Check
-                    size={13}
-                    color="#F23B13"
-                    aria-hidden="true"
-                    style={{ marginLeft: "auto", flexShrink: 0 }}
-                  />
-                </div>
+                  {resolvedComments.sarah ? (
+                    <Check
+                      size={13}
+                      color="#FFE600"
+                      className="vx-wf-meta-icon"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <MessageSquare
+                      size={13}
+                      className="vx-wf-meta-icon"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
               </div>
             </div>
           </div>
@@ -501,153 +929,135 @@ function RoomPreview({ activeTab }) {
     }
 
     if (activeTab === "code") {
+      const currentCode = codeBuffers[activeFile] ?? "";
+      const fileMeta = INITIAL_CODE_FILES[activeFile];
+      const lineCount = Math.max(1, currentCode.split("\n").length);
+      const isDirty = currentCode !== fileMeta.content;
+
       return (
         <div
-          className="code-workspace"
+          className="code-workspace vx-code-ide"
           aria-label="Shared code editor preview"
-          style={{ minHeight: "360px", flex: 1 }}
         >
-          <div className="code-filebar">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveFile("architecture.ts");
-                setCodeOutput(null);
-              }}
-              className={`code-file-tab${activeFile === "architecture.ts" ? " is-active" : ""}`}
-            >
-              <span className="code-file-dot" />
-              <span>architecture.ts</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveFile("socketRelay.ts");
-                setCodeOutput(null);
-              }}
-              className={`code-file-tab${activeFile === "socketRelay.ts" ? " is-active" : ""}`}
-            >
-              <span
-                className="code-file-dot"
-                style={{ background: "#0C0C0E" }}
-              />
-              <span>socketRelay.ts</span>
-            </button>
+          <div className="code-filebar vx-code-bar">
+            <div className="vx-code-tabs" role="tablist" aria-label="Code files">
+              {CODE_FILE_NAMES.map((fileName) => {
+                const isSelected = activeFile === fileName;
+                const fileEdited =
+                  codeBuffers[fileName] !== INITIAL_CODE_FILES[fileName].content;
+                return (
+                  <button
+                    key={fileName}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => {
+                      setActiveFile(fileName);
+                      setCodeOutput(null);
+                    }}
+                    className={`code-file-tab vx-code-tab${isSelected ? " is-active" : ""}`}
+                  >
+                    <span className="code-file-dot" />
+                    <span>{fileName}</span>
+                    {fileEdited && <span className="vx-code-dirty" title="Edited" />}
+                  </button>
+                );
+              })}
+            </div>
 
-            <div className="code-filebar-status" style={{ color: "#047857" }}>
-              <span
-                style={{
-                  fontSize: "11px",
-                  fontWeight: 700,
-                  padding: "2px 8px",
-                  borderRadius: "999px",
-                  background: "#ECFDF5",
-                  color: "#047857",
-                }}
+            <div className="code-filebar-status vx-code-status">
+              <span className="vx-code-pill is-sync">Yjs CRDT synced</span>
+              {isDirty && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCodeBuffers((prev) => ({
+                      ...prev,
+                      [activeFile]: fileMeta.content,
+                    }));
+                    setCodeOutput(null);
+                  }}
+                  className="vx-code-action-btn"
+                  aria-label={`Reset ${activeFile}`}
+                >
+                  <RotateCcw size={11} aria-hidden="true" /> Reset
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleCopyCode}
+                className="vx-code-action-btn"
+                aria-label="Copy code snippet"
               >
-                Yjs CRDT synced
-              </span>
-              <span
-                className="hidden sm:inline-block"
-                style={{
-                  fontSize: "11px",
-                  fontWeight: 700,
-                  color: "#D92F0A",
-                  background: "#FEECE8",
-                  padding: "2px 8px",
-                  borderRadius: "999px",
-                }}
-              >
-                Liam &amp; Mina editing
-              </span>
+                {codeCopied ? (
+                  <>
+                    <Check size={11} aria-hidden="true" /> Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy size={11} aria-hidden="true" /> Copy
+                  </>
+                )}
+              </button>
               <button
                 type="button"
                 onClick={handleRunCode}
-                className="code-run-btn"
+                className="code-run-btn vx-run-btn"
               >
-                <Play size={10} aria-hidden="true" /> Run verify
+                <Play size={11} aria-hidden="true" /> Run sample
               </button>
             </div>
           </div>
 
-          {activeFile === "architecture.ts" ? (
-            <pre className="code-editor">
-              <code>
-                <span style={{ color: "#52525B" }}>
-                  // Synchronize Fabric.js canvas objects with Yjs room state
-                </span>
-                {"\n"}
-                <span style={{ color: "#F23B13", fontWeight: 700 }}>
-                  export async function
-                </span>{" "}
-                bindRoomSession(room) {"{"}
-                {"\n  "}
-                <span style={{ color: "#0C0C0E", fontWeight: 700 }}>
-                  const
-                </span>{" "}
-                state ={" "}
-                <span style={{ color: "#F23B13" }}>await</span>{" "}
-                room.connectMesh({"{ "}
-                audio: <span style={{ color: "#D92F0A" }}>true</span>, crdt:{" "}
-                <span style={{ color: "#D92F0A" }}>true</span> {"}"});
-                {"\n\n  "}
-                <span style={{ color: "#52525B" }}>
-                  // Broadcast cursor and stroke deltas
-                </span>
-                {"\n  "}
-                <span style={{ color: "#F23B13", fontWeight: 700 }}>
-                  return
-                </span>{" "}
-                state.subscribeCanvas();
-                {"\n"}
-                {"}"}
-              </code>
-            </pre>
-          ) : (
-            <pre className="code-editor">
-              <code>
-                <span style={{ color: "#52525B" }}>
-                  // Binary Yjs update relay over Socket.IO room channel
-                </span>
-                {"\n"}
-                <span style={{ color: "#F23B13", fontWeight: 700 }}>
-                  export function
-                </span>{" "}
-                syncRoomState(doc, update) {"{"}
-                {"\n  "}
-                Y.applyUpdate(doc,{" "}
-                <span style={{ color: "#F23B13" }}>new</span>{" "}
-                Uint8Array(update));
-                {"\n  "}
-                socket.to(roomId).emit(
-                <span style={{ color: "#0C0C0E" }}>&apos;yjs-update&apos;</span>
-                , update);
-                {"\n  "}
-                <span style={{ color: "#F23B13", fontWeight: 700 }}>
-                  return
-                </span>{" "}
-                doc.getText(
-                <span style={{ color: "#0C0C0E" }}>&apos;monaco&apos;</span>);
-                {"\n"}
-                {"}"}
-              </code>
-            </pre>
-          )}
+          <div className="vx-code-surface">
+            <div className="vx-code-gutter" ref={codeGutterRef} aria-hidden="true">
+              {Array.from({ length: lineCount }, (_, idx) => (
+                <span key={idx}>{String(idx + 1).padStart(2, "0")}</span>
+              ))}
+            </div>
+            <textarea
+              ref={codeTextareaRef}
+              value={currentCode}
+              onChange={(e) =>
+                setCodeBuffers((prev) => ({
+                  ...prev,
+                  [activeFile]: e.target.value,
+                }))
+              }
+              onKeyDown={handleCodeKeyDown}
+              onScroll={handleCodeScroll}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoComplete="off"
+              autoCorrect="off"
+              aria-label={`Edit ${activeFile}`}
+              className="vx-code-textarea"
+            />
+          </div>
+
+          <div className="vx-code-statusbar">
+            <span>{fileMeta.lang} · UTF-8</span>
+            <span>
+              {lineCount} {lineCount === 1 ? "line" : "lines"} · {currentCode.length} chars
+            </span>
+            <span className="vx-code-live-peers">Liam &amp; Mina editing</span>
+          </div>
 
           {codeOutput && (
-            <div className="code-output-drawer">
-              <span>{codeOutput}</span>
+            <div
+              className={`code-output-drawer vx-code-output${codeOutput.ok ? "" : " is-error"}`}
+              aria-live="polite"
+            >
+              <div className="vx-code-output-copy">
+                <strong>
+                  [{codeOutput.time}] {codeOutput.summary}
+                </strong>
+                <span>{codeOutput.detail}</span>
+              </div>
               <button
                 type="button"
                 onClick={() => setCodeOutput(null)}
-                style={{
-                  background: "none",
-                  border: "none",
-                  color: "inherit",
-                  cursor: "pointer",
-                  fontSize: "11px",
-                  fontWeight: 700,
-                }}
+                className="vx-code-clear"
               >
                 Clear
               </button>
@@ -660,12 +1070,11 @@ function RoomPreview({ activeTab }) {
     if (activeTab === "chat") {
       return (
         <div
-          className="chat-workspace"
+          className="bench-thread"
           aria-label="Team chat preview"
-          style={{ minHeight: "360px", flex: 1 }}
         >
-          <div className="chat-messages-scroll">
-            <div className="chat-date">
+          <div className="bench-messages" role="log" aria-label="Room conversation" ref={threadRef}>
+            <div className="bench-date">
               <span /> Room thread <span />
             </div>
             {messages.map((msg) => (
@@ -673,57 +1082,70 @@ function RoomPreview({ activeTab }) {
                 key={msg.id}
                 className={`chat-message${msg.isYou ? " chat-message-you" : ""}`}
               >
-                <span
-                  className="avatar"
-                  style={{
-                    background: msg.isYou ? "#F23B13" : "#0C0C0E",
-                    color: "#FAF4EC",
-                    border: "1px solid #0C0C0E",
-                  }}
-                >
+                <span className={`avatar ${msg.isYou ? "vx-av-red" : "vx-av-paper"}`}>
                   {msg.avatar}
                 </span>
                 <div className="chat-message-content">
                   <span className="chat-author">
                     {msg.author} <small>{msg.time}</small>
                   </span>
-                  <p>
-                    {msg.hasReaction && (
-                      <button
-                        type="button"
-                        onClick={() => setAckCount((c) => c + 1)}
-                        className="chat-reaction"
-                        title="Acknowledge note"
-                        style={{
-                          background: "#FEECE8",
-                          color: "#D92F0A",
-                          border: "1px solid #F23B13",
-                        }}
-                      >
-                        +1 · {ackCount}
-                      </button>
-                    )}
-                    {msg.text}
-                  </p>
+                  <div className="vx-chat-bubble-row">
+                    <p>{msg.text}</p>
+                    <button
+                      type="button"
+                      onClick={() => toggleMessageAck(msg.id)}
+                      className={`chat-reaction vx-chat-react${msg.ackedByYou ? " is-acked" : ""}`}
+                      aria-pressed={msg.ackedByYou}
+                      aria-label={`Acknowledge ${msg.author}'s message (${msg.acks})`}
+                      title="Toggle +1 acknowledgement"
+                    >
+                      +1{msg.acks > 0 ? ` · ${msg.acks}` : ""}
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
+            {typingPeer && (
+              <div className="vx-chat-typing" aria-live="polite">
+                <span className="avatar vx-av-paper">{typingPeer.avatar}</span>
+                <span className="vx-typing-pill">
+                  {typingPeer.author} is typing
+                  <i className="vx-typing-dots" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </i>
+                </span>
+              </div>
+            )}
           </div>
 
-          <form onSubmit={handleSendMessage} className="chat-compose-form">
+          <div className="vx-chat-quick" role="group" aria-label="Quick replies">
+            {CHAT_QUICK_REPLIES.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => sendChatMessage(chip)}
+                className="vx-quick-chip"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={handleSendMessage} className="bench-compose">
             <input
               type="text"
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
-              placeholder="Write a message to the room thread..."
-              className="chat-compose-input"
+              placeholder="Write a message..."
+              className="bench-input"
               aria-label="Send a message to the preview room"
             />
             <button
               type="submit"
-              className="chat-compose-send"
+              className="bench-send"
               aria-label="Send message"
-              style={{ background: "#F23B13", color: "#FAF4EC" }}
             >
               <ArrowUpRight aria-hidden="true" />
             </button>
@@ -733,40 +1155,292 @@ function RoomPreview({ activeTab }) {
     }
 
     const nodes = [
-      { id: "client", title: "Client canvas", icon: <Layout size={22} aria-hidden="true" />, surface: noteSurfaceCycle[noteOneIdx], user: "Mina", detail: "Fabric.js draws the shapes and freehand strokes on the whiteboard." },
-      { id: "sync", title: "Sync engine", icon: <Workflow size={22} aria-hidden="true" />, surface: noteSurfaceCycle[noteTwoIdx], user: "Lee", detail: "Yjs updates travel over Socket.IO so teammates can edit the same code." },
+      {
+        id: "client",
+        code: "NODE 01",
+        title: "Client canvas",
+        icon: <Layout size={18} aria-hidden="true" />,
+        surface: noteSurfaceCycle[noteOneIdx],
+        user: "Mina",
+        detail: "Fabric.js draws the shapes and freehand strokes on the whiteboard.",
+      },
+      {
+        id: "sync",
+        code: "NODE 02",
+        title: "Sync engine",
+        icon: <Workflow size={18} aria-hidden="true" />,
+        surface: noteSurfaceCycle[noteTwoIdx],
+        user: "Lee",
+        detail: "Yjs updates travel over Socket.IO so teammates can edit the same code.",
+      },
     ];
     if (extraNoteVisible) {
-      nodes.push({ id: "audio", title: "Voice channel", icon: <AudioLines size={22} aria-hidden="true" />, surface: noteSurfaceCycle[2], detail: "WebRTC connects the room’s microphones directly between browsers." });
+      nodes.push({
+        id: "audio",
+        code: "NODE 03",
+        title: "Voice channel",
+        icon: <AudioLines size={18} aria-hidden="true" />,
+        surface: noteSurfaceCycle[1],
+        detail: "WebRTC connects the room's microphones directly between browsers.",
+      });
     }
     const selected = nodes.find((node) => node.id === inspectedNode) || nodes[0];
+    const hasMovedNodes = Object.values(nodeOffsets).some((o) => o.x !== 0 || o.y !== 0);
+
+    const handleNodePointerDown = (event, id) => {
+      if (pen || event.button !== 0) return;
+      if (typeof window !== "undefined" && window.innerWidth <= 720) return;
+      const orig = nodeOffsets[id] || { x: 0, y: 0 };
+      dragStateRef.current = {
+        id,
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        origX: orig.x,
+        origY: orig.y,
+        moved: false,
+      };
+      try {
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+      } catch {
+        // Ignore synthetic pointer capture errors
+      }
+    };
+
+    const handleNodePointerMove = (event, id) => {
+      const drag = dragStateRef.current;
+      if (!drag || drag.id !== id || drag.pointerId !== event.pointerId) return;
+      const dx = event.clientX - drag.startX;
+      const dy = event.clientY - drag.startY;
+      if (!drag.moved && Math.hypot(dx, dy) > 4) {
+        drag.moved = true;
+        setDraggingNodeId(id);
+      }
+      if (!drag.moved) return;
+      const nextX = Math.max(-88, Math.min(88, Math.round(drag.origX + dx)));
+      const nextY = Math.max(-42, Math.min(42, Math.round(drag.origY + dy)));
+      setNodeOffsets((prev) => ({ ...prev, [id]: { x: nextX, y: nextY } }));
+    };
+
+    const handleNodePointerEnd = (event, id, title) => {
+      const drag = dragStateRef.current;
+      if (!drag || drag.id !== id || drag.pointerId !== event.pointerId) return;
+      dragStateRef.current = null;
+      try {
+        if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        }
+      } catch {
+        // Ignore synthetic pointer capture release errors
+      }
+      if (drag.moved) {
+        suppressClickRef.current = true;
+        setInspectedNode(id);
+        setBoardNotice(`Moved ${title}`);
+      }
+      setDraggingNodeId(null);
+    };
 
     return (
       <div className="flow-board" aria-label="Interactive whiteboard preview / Collaborative whiteboard preview">
         <div className="flow-toolbar">
-          <span><Workflow size={17} aria-hidden="true" /> Room architecture</span>
-          <button type="button" onClick={() => {
-            setExtraNoteVisible(!extraNoteVisible);
-            setInspectedNode(extraNoteVisible ? "client" : "audio");
-          }}><Plus size={15} aria-hidden="true" />{extraNoteVisible ? "Reset canvas nodes" : "Add architecture node"}</button>
-        </div>
-        <div className="flow-stage">
-          {nodes.map(({ id, title, icon, surface, user }) => (
-            <div className="flow-stop" key={id}>
-              <button type="button" className="flow-node" style={{ backgroundColor: surface.bg }} aria-pressed={id === selected.id}
-                onClick={() => {
-                  setInspectedNode(id);
-                  if (id === "client") setNoteOneIdx((index) => (index + 1) % noteSurfaceCycle.length);
-                  if (id === "sync") setNoteTwoIdx((index) => (index + 1) % noteSurfaceCycle.length);
-                }}>
-                {icon}<strong>{title}</strong>
-              </button>
-              {user && <span aria-hidden="true" className="flow-cursor"><MousePointer2 size={18}/>{user}</span>}
+          <div className="flow-pens">
+            <button type="button" aria-pressed={!pen} onClick={() => setPen(false)}>
+              <MousePointer2 size={15} aria-hidden="true" /> Select
+            </button>
+            <button type="button" aria-pressed={pen} onClick={() => setPen(true)}>
+              <Pencil size={15} aria-hidden="true" /> Draw
+            </button>
+
+            <div className="flow-swatches" role="group" aria-label="Ink color">
+              {INK_COLORS.map((swatch) => {
+                const isSelected = inkColor.id === swatch.id;
+                return (
+                  <button
+                    key={swatch.id}
+                    type="button"
+                    className={`flow-swatch${isSelected ? " is-selected" : ""}`}
+                    aria-label={`${swatch.label} ink`}
+                    aria-pressed={pen && isSelected}
+                    title={`${swatch.label} ink`}
+                    onClick={() => {
+                      setInkColor(swatch);
+                      setPen(true);
+                      setBoardNotice(`${swatch.label} ink ready`);
+                    }}
+                  >
+                    <span style={{ backgroundColor: swatch.hex }} aria-hidden="true" />
+                  </button>
+                );
+              })}
             </div>
-          ))}
+
+            <div className="flow-widths" role="group" aria-label="Brush width">
+              {BRUSH_WIDTHS.map((width) => (
+                <button
+                  key={width.id}
+                  type="button"
+                  className="flow-width-btn"
+                  aria-pressed={brushWidth.id === width.id}
+                  onClick={() => {
+                    setBrushWidth(width);
+                    setPen(true);
+                    setBoardNotice(`${width.label} brush selected`);
+                  }}
+                >
+                  <i
+                    className="flow-width-dot"
+                    style={{ width: `${width.size * 1.8}px`, height: `${width.size * 1.8}px` }}
+                    aria-hidden="true"
+                  />
+                  <span>{width.label}</span>
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              aria-label="Undo last stroke"
+              title="Undo last stroke"
+              onClick={() => {
+                setStrokes((prev) => prev.slice(0, -1));
+                setBoardNotice("Undid last stroke");
+              }}
+              disabled={!strokes.length}
+            >
+              <Undo2 size={15} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label="Clear ink"
+              title="Clear all ink strokes"
+              onClick={() => {
+                setStrokes([]);
+                setBoardNotice("Cleared ink");
+              }}
+              disabled={!strokes.length}
+            >
+              <Trash2 size={15} aria-hidden="true" />
+              <span className="flow-btn-label">Clear</span>
+            </button>
+          </div>
+
+          <div className="flow-node-actions">
+            {hasMovedNodes && (
+              <button
+                type="button"
+                aria-label="Reset node positions"
+                onClick={() => {
+                  setNodeOffsets({
+                    client: { x: 0, y: 0 },
+                    sync: { x: 0, y: 0 },
+                    audio: { x: 0, y: 0 },
+                  });
+                  setBoardNotice("Reset node positions");
+                }}
+              >
+                <RotateCcw size={14} aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setPen(false);
+                setExtraNoteVisible((prev) => {
+                  const next = !prev;
+                  setInspectedNode(next ? "audio" : "client");
+                  setBoardNotice(next ? "Added Voice channel node" : "Reset board nodes");
+                  return next;
+                });
+              }}
+            >
+              <Plus size={14} aria-hidden="true" />
+              {extraNoteVisible ? "Reset nodes" : "Add node"}
+            </button>
+          </div>
         </div>
+
+        <div className="flow-stage">
+          <SketchLayer
+            enabled={pen}
+            strokes={strokes}
+            activeColor={inkColor.hex}
+            activeWidth={brushWidth.size}
+            onFinish={(stroke) => {
+              setStrokes((prev) => [...prev, stroke]);
+              setBoardNotice("");
+            }}
+          />
+          {!extraNoteVisible && !strokes.length && (
+            <span className="flow-prompt" aria-hidden="true" style={{ color: inkColor.hex }}>
+              {pen ? "Sketch here!" : "Try the pen!"}
+              <svg viewBox="0 0 97 61" fill="none">
+                <path d="M94 56C44 53 17 29 9 5M4 31L8 4L32 17" />
+              </svg>
+            </span>
+          )}
+          {nodes.map(({ id, code, title, icon, surface, user }, i) => {
+            const offset = nodeOffsets[id] || { x: 0, y: 0 };
+            const isDragging = draggingNodeId === id;
+            return (
+              <div
+                className={`flow-stop${isDragging ? " is-dragging" : ""}`}
+                key={id}
+                style={{
+                  transform:
+                    offset.x || offset.y
+                      ? `translate3d(${offset.x}px, ${offset.y}px, 0)`
+                      : undefined,
+                }}
+              >
+                {i > 0 && (
+                  <svg className="flow-arrow" viewBox="0 0 154 56" preserveAspectRatio="none" aria-hidden="true">
+                    <path d="M3 37Q60 -4 149 28M131 6L150 28L124 41" />
+                  </svg>
+                )}
+                <button
+                  type="button"
+                  disabled={pen}
+                  className={`flow-node tone-${surface.key}${isDragging ? " is-dragging" : ""}`}
+                  aria-pressed={id === selected.id}
+                  onPointerDown={(e) => handleNodePointerDown(e, id)}
+                  onPointerMove={(e) => handleNodePointerMove(e, id)}
+                  onPointerUp={(e) => handleNodePointerEnd(e, id, title)}
+                  onPointerCancel={(e) => handleNodePointerEnd(e, id, title)}
+                  onLostPointerCapture={(e) => handleNodePointerEnd(e, id, title)}
+                  onClick={() => {
+                    if (suppressClickRef.current) {
+                      suppressClickRef.current = false;
+                      return;
+                    }
+                    setInspectedNode(id);
+                    if (id === "client") setNoteOneIdx((index) => (index + 1) % noteSurfaceCycle.length);
+                    if (id === "sync") setNoteTwoIdx((index) => (index + 1) % noteSurfaceCycle.length);
+                    setBoardNotice("");
+                  }}
+                >
+                  <span className="flow-node-meta">{code}</span>
+                  <span className="flow-node-head">
+                    {icon}
+                    <strong>{title}</strong>
+                  </span>
+                </button>
+                {user && <span aria-hidden="true" className="flow-cursor"><MousePointer2 size={15} />{user}</span>}
+              </div>
+            );
+          })}
+        </div>
+
         <div className="flow-inspector" aria-live="polite">
-          <strong>{selected.title}</strong><span>{selected.detail}</span>
+          <strong>{selected.title}</strong>
+          <span>{boardNotice || selected.detail}</span>
+          <span className="flow-telemetry">
+            {strokes.length > 0
+              ? `${strokes.length} ${strokes.length === 1 ? "stroke" : "strokes"}`
+              : pen
+                ? `${inkColor.label} · ${brushWidth.label}`
+                : "Drag or click nodes"}
+          </span>
           <small>{selected.surface.state}</small>
         </div>
       </div>
@@ -786,9 +1460,12 @@ export default function Home() {
   const { scrollTo } = useSmoothScroll();
 
   const [activeTab, setActiveTab] = useState("board");
-  const [hasOpenedChat, setHasOpenedChat] = useState(false);
   const [muted, setMuted] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [inviteAnnouncement, setInviteAnnouncement] = useState("");
+  const siteRef = useRef(null);
+  const footerRef = useRef(null);
+  const copyTimerRef = useRef(null);
   const [isMobile, setIsMobile] = useState(
     typeof window !== "undefined" ? window.innerWidth < 820 : false
   );
@@ -798,6 +1475,64 @@ export default function Home() {
   }, [user, navigate]);
 
   useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
+    const footer = footerRef.current;
+    if (!footer) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      footer.toggleAttribute("data-visible", entry.isIntersecting);
+    });
+    observer.observe(footer);
+    return () => observer.disconnect();
+  }, []);
+
+  // Subtle progressive scroll-reveal choreography (never hides elements when IO or motion is off)
+  useEffect(() => {
+    const root = siteRef.current;
+    if (!root || typeof IntersectionObserver === "undefined") return undefined;
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) return undefined;
+
+    const targets = Array.from(root.querySelectorAll("[data-reveal]"));
+    if (!targets.length) return undefined;
+
+    root.setAttribute("data-reveal-ready", "true");
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.setAttribute("data-inview", "true");
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { rootMargin: "0px 0px -8% 0px", threshold: 0.08 }
+    );
+
+    targets.forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.top < window.innerHeight * 0.95) {
+        el.setAttribute("data-inview", "true");
+      } else {
+        observer.observe(el);
+      }
+    });
+
+    return () => {
+      observer.disconnect();
+      root.removeAttribute("data-reveal-ready");
+    };
+  }, []);
+
+  useEffect(() => {
     const onResize = () => setIsMobile(window.innerWidth < 820);
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
@@ -805,7 +1540,6 @@ export default function Home() {
 
   const handleTabSelect = (id) => {
     setActiveTab(id);
-    if (id === "chat") setHasOpenedChat(true);
   };
 
   const moveTabFocus = (event, index) => {
@@ -826,13 +1560,19 @@ export default function Home() {
   };
 
   const copyInvite = async () => {
+    const inviteUrl = `${window.location.origin}/signup`;
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}/signup`);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      await navigator.clipboard.writeText(inviteUrl);
     } catch {
       window.location.hash = "room-preview";
     }
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    setCopied(true);
+    setInviteAnnouncement("Room invite link copied to clipboard");
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopied(false);
+      setInviteAnnouncement("");
+    }, 2000);
   };
 
   const selectToolAndScroll = (tabId) => {
@@ -845,6 +1585,7 @@ export default function Home() {
 
   return (
     <div
+      ref={siteRef}
       className="voxa-site"
       style={{
         background: "#FAF4EC",
@@ -852,6 +1593,10 @@ export default function Home() {
         minHeight: "100vh",
       }}
     >
+      <a className="vx-skip-link" href="#the-room">
+        Skip to workbench
+      </a>
+
       {/* Hidden SVG Filter for Authentic Linocut / Stamp Distressed Poster Type */}
       <svg
         width="0"
@@ -901,6 +1646,9 @@ export default function Home() {
       >
         {/* Navigation at top of full-bleed vermilion hero */}
         <header role="banner" style={{ position: "relative", zIndex: 50, width: "100%" }}>
+          <button type="button" className="vx-start-room" onClick={() => navigate("/signup")}>
+            Start a room <ArrowUpRight size={18} aria-hidden="true" />
+          </button>
           <SlideNavigation onSelectTool={selectToolAndScroll} onVermilion={true} />
         </header>
 
@@ -957,7 +1705,7 @@ export default function Home() {
                 display: "inline-flex",
                 flexDirection: "column",
                 alignItems: "flex-end",
-                fontSize: isMobile ? "clamp(88px, 18.5vw, 268px)" : "min(28.5vw, 56vh)",
+                fontSize: isMobile ? "min(32vw, 224px)" : "min(28.5vw, 56vh)",
                 lineHeight: 0.84,
                 marginTop: isMobile ? 0 : "-0.015em",
               }}
@@ -1077,275 +1825,234 @@ export default function Home() {
         </div>
       </section>
 
+      <div className="vx-wave-bridge vx-wave-hero-to-paper" aria-hidden="true">
+        <WaveFrame
+          edge="top"
+          fillColor="#FAF4EC"
+          backgroundColor="#F23B13"
+          topIntensity={76}
+          topSpeed={1.65}
+          topInvert={false}
+        />
+      </div>
+
       <main className="vx-posters">
-        <RoomAnatomy />
+        <RoomAnatomy>
+          <WorkbenchEdge side="bottom" />
+        </RoomAnatomy>
 
         <section className="vx-sheet vx-workbench" id="the-room" aria-labelledby="vx-demo-title">
           <div className="wrap vx-wrap">
-            <div className="vx-heading-row">
-              <h2 className="vx-display" id="vx-demo-title">Workbench<span>.</span></h2>
-              <p>Switch tools, inspect a node, or run the code. This room is yours to try.</p>
-            </div>
-            <div className="room-frame" id="room-preview">
-            <div
-              className="room-toolbar"
-              style={{
-                flexWrap: "wrap",
-                paddingBlock: "10px",
-                gap: "12px",
-                backgroundColor: "#FAF4EC",
-                borderBottom: "1.5px solid #0C0C0E",
-              }}
-            >
-              <div className="room-identity">
-                <Logo iconOnly />
-                <span style={{ fontWeight: 700, color: "#0C0C0E" }}>
-                  architecture-sync
-                </span>
+            <div className="bench-layout" id="room-preview">
+              <div className="bench-menu" data-reveal="">
+                <h2 id="vx-demo-title">Your <em>turn.</em></h2>
+                <p>Pick a tool and play. Everything you try stays in this browser.</p>
+                <div
+                  id="tools"
+                  className="bench-tabs"
+                  role="tablist"
+                  aria-label="Room tools"
+                >
+                  {roomTabs.map((tab, index) => {
+                    const active = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        id={`vx-tab-${tab.id}`}
+                        aria-label={tab.label}
+                        aria-controls="vx-room-panel"
+                        aria-selected={active}
+                        tabIndex={active ? 0 : -1}
+                        onKeyDown={(event) => moveTabFocus(event, index)}
+                        className="bench-tab tool-plate"
+                        onClick={() => handleTabSelect(tab.id)}
+                      >
+                        <small>0{index + 1}</small>
+                        <span>{tab.label}</span>
+                        <ToolSpecimen id={tab.id} />
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              {/* Centered Voice Preview Bar */}
-              <div
-                className="hidden md:flex"
-                style={{
-                  alignItems: "center",
-                  gap: "8px",
-                  padding: "4px 12px 4px 10px",
-                  borderRadius: "999px",
-                  background: "#0C0C0E",
-                  color: "#FAF4EC",
-                  fontSize: "11px",
-                  fontWeight: 700,
-                }}
-              >
-                <AudioLines size={13} color="#F23B13" aria-hidden="true" />
-                <span style={{ paddingInline: "4px", color: "#FAF4EC" }}>
-                  Voice
-                </span>
-                {["Mina", "Lee", "You"].map((name) => (
-                  <span
-                    key={name}
-                    style={{
-                      padding: "2px 8px",
-                      borderRadius: "999px",
-                      background:
-                        name === "You" && !muted
-                          ? "#F23B13"
-                          : "rgba(250, 244, 236, 0.12)",
-                      color: "#FAF4EC",
-                      fontSize: "10.5px",
-                    }}
-                  >
-                    {name}
-                  </span>
-                ))}
-              </div>
+              <div className="room-frame" data-reveal="">
+                <div className="room-toolbar vx-studio-toolbar">
+                  <div className="room-identity">
+                    <Logo iconOnly variant="light" />
+                    <span className="vx-room-name">Voxa Playground</span>
+                  </div>
 
-              <div
-                className="room-toolbar-actions"
-                style={{ display: "flex", alignItems: "center", gap: "10px" }}
-              >
-                <div className="room-people">
-                  <span
-                    className="avatar"
-                    style={{ background: "#F23B13", color: "#FAF4EC" }}
-                  >
-                    M
-                  </span>
-                  <span
-                    className="avatar"
-                    style={{ background: "#0C0C0E", color: "#FAF4EC" }}
-                  >
-                    J
-                  </span>
-                  <span
-                    className="avatar"
-                    style={{ background: "#F2EAE0", color: "#0C0C0E" }}
-                  >
-                    L
-                  </span>
-                  <span className="people-count" style={{ color: "#27272A" }}>
-                    3 collaborators
-                  </span>
+                  <div className="room-toolbar-actions vx-toolbar-actions">
+                    <div className="room-people" aria-label="3 collaborators in room">
+                      <span className="avatar vx-av-red" title="Mina (Active)">M</span>
+                      <span className="avatar vx-av-ash" title="You">J</span>
+                      <span className="avatar vx-av-paper" title="Lee (Active)">L</span>
+                    </div>
+
+                    <button
+                      type="button"
+                      aria-label="Copy room invite link"
+                      onClick={copyInvite}
+                      className={`invite-button vx-invite-btn${copied ? " is-copied" : ""}`}
+                    >
+                      {copied ? (
+                        <Check aria-hidden="true" />
+                      ) : (
+                        <Copy aria-hidden="true" />
+                      )}
+                      <span>{copied ? "Copied" : "Copy invite"}</span>
+                    </button>
+                    <span className="vx-sr-only" role="status" aria-live="polite">
+                      {inviteAnnouncement}
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => navigate("/signup")}
+                      className="launch-room-btn vx-launch-btn"
+                    >
+                      <span>Open live room</span>
+                      <ArrowUpRight aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
 
-                <button
-                  type="button"
-                  aria-label="Copy room invite link"
-                  onClick={copyInvite}
-                  className="invite-button"
-                  style={{
-                    border: "1px solid #0C0C0E",
-                    background: "#FFFFFF",
-                    color: "#0C0C0E",
-                  }}
-                >
-                  {copied ? (
-                    <Check aria-hidden="true" />
-                  ) : (
-                    <Copy aria-hidden="true" />
-                  )}
-                  <span>{copied ? "Copied" : "Copy invite"}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigate("/signup")}
-                  className="launch-room-btn"
-                  style={{
-                    background: "#F23B13",
-                    color: "#FAF4EC",
-                    borderRadius: "6px",
-                  }}
-                >
-                  <span>Open live room</span>
-                  <ArrowUpRight aria-hidden="true" />
-                </button>
-              </div>
-            </div>
+                <div className="room-body">
+                  <RoomPreview activeTab={activeTab} />
+                </div>
 
-            <div className="room-body">
-              <div
-                className="room-tabs"
-                role="tablist"
-                aria-label="Room tools"
-                style={{
-                  background: "#FAF4EC",
-                  borderRight: "1.5px solid #0C0C0E",
-                }}
-              >
-                {roomTabs.map((tab, index) => {
-                  const TabIcon = tab.icon;
-                  const active = activeTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      id={`vx-tab-${tab.id}`}
-                      aria-label={tab.label}
-                      aria-controls="vx-room-panel"
-                      aria-selected={active}
-                      tabIndex={active ? 0 : -1}
-                      onKeyDown={(event) => moveTabFocus(event, index)}
-                      className={`room-tab${active ? " is-active" : ""}`}
-                      onClick={() => handleTabSelect(tab.id)}
-                      style={{
-                        background: active ? "#0C0C0E" : "transparent",
-                        color: active ? "#FAF4EC" : "#27272A",
-                        fontWeight: active ? 700 : 600,
-                      }}
+                <div className="room-bottom-bar vx-studio-foot">
+                  <span className="voice-label">
+                    <AudioLines aria-hidden="true" color={muted ? "#7A736A" : "#F23B13"} />
+                    <span
+                      className={`vx-voice-wave${muted ? " is-paused" : ""}`}
+                      aria-hidden="true"
                     >
-                      <TabIcon aria-hidden="true" />
-                      <span>{tab.label}</span>
-                      {tab.id === "chat" && !hasOpenedChat && (
-                        <span
-                          className="chat-unread"
-                          aria-label="1 new message"
-                          style={{ background: "#F23B13" }}
-                        />
-                      )}
-                    </button>
-                  );
-                })}
-                <div className="room-tool-spacer" />
-                <span
-                  className="room-saved"
-                  style={{ color: "#27272A", fontSize: "11px", fontWeight: 600 }}
-                >
-                  Room saved
-                </span>
+                      <i />
+                      <i />
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                    <span>
+                      {muted
+                        ? "Microphone muted"
+                        : "Voice preview on"}
+                    </span>
+                  </span>
+                  <span className="vx-studio-foot-meta">
+                    {muted ? "Audio paused · No mic access needed" : "3 peers in voice · No mic access needed"}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={muted ? "Unmute microphone" : "Mute microphone"}
+                    aria-pressed={muted}
+                    title={muted ? "Unmute microphone" : "Mute microphone"}
+                    onClick={() => setMuted((value) => !value)}
+                    className={`mute-button vx-mute-btn${muted ? " is-muted" : ""}`}
+                  >
+                    {muted ? (
+                      <MicOff aria-hidden="true" />
+                    ) : (
+                      <Mic aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
               </div>
-
-              <RoomPreview activeTab={activeTab} />
             </div>
-
-            <div
-              className="room-bottom-bar"
-              style={{
-                background: "#FAF4EC",
-                borderTop: "1.5px solid #0C0C0E",
-                color: "#0C0C0E",
-              }}
-            >
-              <span className="voice-label">
-                <AudioLines
-                  aria-hidden="true"
-                  style={{ color: "#F23B13" }}
-                />
-                <span style={{ fontWeight: 700 }}>
-                  {muted
-                    ? "Microphone muted"
-                    : "WebRTC P2P voice channel active"}
-                </span>
-              </span>
-              <span
-                style={{
-                  fontSize: "12px",
-                  color: "#27272A",
-                }}
-              >
-                Peer-to-peer audio
-              </span>
-              <button
-                type="button"
-                aria-label={muted ? "Unmute microphone" : "Mute microphone"}
-                title={muted ? "Unmute microphone" : "Mute microphone"}
-                onClick={() => setMuted((value) => !value)}
-                className={`mute-button${muted ? " is-muted" : ""}`}
-                style={{
-                  border: "1px solid #0C0C0E",
-                  background: muted ? "#FEECE8" : "#FFFFFF",
-                  color: muted ? "#D92F0A" : "#0C0C0E",
-                }}
-              >
-                {muted ? (
-                  <MicOff aria-hidden="true" />
-                ) : (
-                  <Mic aria-hidden="true" />
-                )}
-              </button>
-            </div>
-            </div>
+            <RoomLayers />
           </div>
         </section>
 
-        <ToolTray onSelect={selectToolAndScroll} />
+        <WorkbenchEdge side="top" />
         <SessionNotebook onSelect={selectToolAndScroll} />
+
+        <div className="vx-wave-bridge vx-wave-paper-to-finale" aria-hidden="true">
+          <WaveFrame
+            edge="top"
+            fillColor="#F23B13"
+            backgroundColor="#FAF4EC"
+            topIntensity={72}
+            topSpeed={1.55}
+            topInvert={true}
+          />
+        </div>
 
         <section className="vx-close" id="start" aria-labelledby="vx-close-title">
           <div className="wrap vx-wrap">
-            <div className="room-pass">
+            <div className="room-pass" data-reveal="">
               <div className="pass-face">
-                <BrutalistMark size={52} />
-                <h2 id="vx-close-title">Make room<br /><em>for your team.</em></h2>
-                <p>Bring a rough sketch and the first line of code.</p>
+                <h2 id="vx-close-title">Make room<span>.</span></h2>
               </div>
               <div className="pass-stub">
                 <RunnerPortal
                   to="/signup"
-                  accessibleName="Open a room"
-                  calloutText="Click him to jump in!"
+                  accessibleName="Create a room with Voxa"
+                  calloutText="to start a room!"
                   figureColor="#0C0C0E"
                   wipeColor="#FAF4EC"
                   figureSize={114}
-                  jumpPoint={58}
                 />
               </div>
             </div>
-            <div className="vx-more"><Link to="/docs">Documentation <ArrowUpRight size={15}/></Link><Link to="/changelog">Changelog <ArrowUpRight size={15}/></Link></div>
           </div>
         </section>
       </main>
 
-      <footer className="vx-footer">
-        <div className="wrap vx-wrap">
+      <footer className="vx-footer" ref={footerRef}>
+        <div className="vx-wrap">
           <div className="vx-footer-grid">
-            <a className="vx-footer-brand" href="#home" aria-label="Voxa home"><BrutalistMark size={36} /><span>Voxa.</span></a>
-            <nav aria-label="Product"><strong>Product</strong><a href="#why-voxa">Why Voxa</a><a href="#the-room">Workbench</a><a href="#tools">Room tools</a><a href="#how-it-works">How it works</a></nav>
-            <nav aria-label="Resources"><strong>Resources</strong><Link to="/docs">Documentation</Link><Link to="/changelog">Changelog</Link><a href="https://github.com/KaranParmar19/Voxa">GitHub</a></nav>
-            <nav aria-label="Workspace"><strong>Workspace</strong><Link to="/login">Sign in</Link><Link to="/signup">Create account</Link><Link to="/dashboard">Dashboard</Link><Link to="/settings">Preferences</Link></nav>
+            <a className="vx-footer-brand" href="#home" aria-label="Voxa home">
+              <Logo interactive />
+            </a>
+            <div className="vx-index">
+              <nav aria-label="Product">
+                <strong>Product</strong>
+                <a href="#why-voxa">Why Voxa</a>
+                <a href="#the-room">Workbench</a>
+                <a href="#tools">Room tools</a>
+                <a href="#how-it-works">How it works</a>
+              </nav>
+              <nav aria-label="Resources">
+                <strong>Resources</strong>
+                <Link to="/docs">Documentation</Link>
+                <Link to="/changelog">Changelog</Link>
+                <a
+                  href="https://github.com/KaranParmar19/Voxa"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  GitHub <ArrowUpRight aria-hidden="true" size={16} />
+                </a>
+              </nav>
+              <nav aria-label="Workspace">
+                <strong>Workspace</strong>
+                <Link to="/login">Sign in</Link>
+                <Link to="/signup">Create account</Link>
+                <Link to="/dashboard">Dashboard</Link>
+                <Link to="/settings">Preferences</Link>
+              </nav>
+            </div>
+            <a className="vx-to-top" href="#home" aria-label="Back to top">
+              <svg viewBox="0 0 240 164" fill="none" aria-hidden="true">
+                <path className="vx-flight" d="M8 119C6 75 84 79 70 105C56 131 1 62 91 29"
+                  stroke="currentColor" strokeWidth="2" strokeDasharray="6 6" strokeLinecap="round" />
+                <path d="M75 25L94 27L87 44" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                <path fill="#F23B13" d="M23 12Q26 35 43 36Q25 37 23 57Q21 38 4 36Q21 34 23 12Z" />
+                <path fill="currentColor" d="M198 4Q200 17 211 18Q200 19 198 32Q196 19 185 18Q196 17 198 4Z" />
+              </svg>
+              <img src={footerPilot} width="1280" height="1280" alt="" loading="lazy" />
+              <span>Back to top!</span>
+            </a>
           </div>
-          <div className="vx-footer-base"><span>© 2026 Voxa</span><Link to="/privacy">Privacy policy</Link><Link to="/terms">Terms of service</Link></div>
+          <div className="vx-footer-base">
+            <span>© 2026 Voxa</span>
+            <Link to="/privacy">Privacy policy</Link>
+            <Link to="/terms">Terms of service</Link>
+          </div>
         </div>
       </footer>
     </div>

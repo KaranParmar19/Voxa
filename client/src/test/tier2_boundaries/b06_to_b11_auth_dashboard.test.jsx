@@ -340,6 +340,15 @@ describe('Tier 2: Boundary & Corner Cases B06 to B11 (Auth & Dashboard)', () => 
       });
     });
 
+    it('T2.09.6: a pasted room link submits just its code', async () => {
+      const joinSpy = vi.spyOn(apiModule, 'joinRoom').mockResolvedValue({ roomId: 'XYZ789' });
+      renderWithProviders(<Dashboard />, { route: '/dashboard', user: mockUser });
+      const input = await screen.findByPlaceholderText(/ENTER CODE/i);
+      fireEvent.change(input, { target: { value: 'https://example.com/room/xyz789?from=team' } });
+      fireEvent.click(screen.getByRole('button', { name: /Join room/i }));
+      expect(joinSpy).toHaveBeenCalledWith('XYZ789');
+    });
+
     it('T2.09.3: handles room code creation server failure (500) gracefully', async () => {
       vi.spyOn(apiModule, 'createRoom').mockRejectedValue(new Error('Server error'));
 
@@ -492,6 +501,8 @@ describe('Tier 2: Boundary & Corner Cases B06 to B11 (Auth & Dashboard)', () => 
 
       const clearAllBtn = screen.getByRole('button', { name: /Clear all rooms/i });
       fireEvent.click(clearAllBtn);
+      expect(deleteAllSpy).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Leave all rooms' }));
 
       await waitFor(() => {
         expect(deleteAllSpy).toHaveBeenCalled();
@@ -516,6 +527,7 @@ describe('Tier 2: Boundary & Corner Cases B06 to B11 (Auth & Dashboard)', () => 
 
       const deleteBtn = screen.getByTitle(/Remove room/i);
       fireEvent.click(deleteBtn);
+      fireEvent.click(screen.getByRole('button', { name: 'Leave room' }));
 
       await waitFor(() => {
         expect(screen.queryByText(/ROOM-REMOVE/i)).toBeNull();

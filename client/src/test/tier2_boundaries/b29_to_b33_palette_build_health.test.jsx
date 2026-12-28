@@ -188,14 +188,14 @@ describe('Tier 2: Boundary & Corner Cases B29 to B33 (Palette, Fullscreen & Heal
   // ══════════════════════════════════════════════════════════════
   describe('B31: Production Build Boundaries', () => {
     it('T2.31.1: verifies client package.json declares valid test and build scripts', () => {
-      const pkgPath = path.resolve(process.cwd(), 'client/package.json');
+      const pkgPath = path.resolve(process.cwd(), 'package.json');
       const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
       expect(pkg.scripts.build).toBeDefined();
       expect(pkg.scripts.test).toBeDefined();
     });
 
     it('T2.31.2: verifies index.html specifies root element and viewport meta', () => {
-      const indexPath = path.resolve(process.cwd(), 'client/index.html');
+      const indexPath = path.resolve(process.cwd(), 'index.html');
       const html = fs.readFileSync(indexPath, 'utf8');
       expect(html).toContain('id="root"');
       expect(html).toContain('viewport');
@@ -216,7 +216,7 @@ describe('Tier 2: Boundary & Corner Cases B29 to B33 (Palette, Fullscreen & Heal
     });
 
     it('T2.31.5: verifies vite.config.js declares clean plugins and resolve alias', () => {
-      const configPath = path.resolve(process.cwd(), 'client/vite.config.js');
+      const configPath = path.resolve(process.cwd(), 'vite.config.js');
       const config = fs.readFileSync(configPath, 'utf8');
       expect(config).toContain('plugins');
     });

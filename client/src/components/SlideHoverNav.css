@@ -1,4 +1,4 @@
-/* SlideHoverNav — Ported from Framer SlideHoverNav (opens left on desktop, down on mobile) */
+/* SlideHoverNav: Ported from Framer SlideHoverNav (opens left on desktop, down on mobile) */
 .shn-root {
   width: max-content;
   overflow: visible;

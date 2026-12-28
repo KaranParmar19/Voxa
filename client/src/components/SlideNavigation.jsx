@@ -1,5 +1,6 @@
 import React from "react";
 import { Link } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 import Logo from "./Logo";
 import SlideHoverNav from "./SlideHoverNav";
 
@@ -8,16 +9,28 @@ export default function SlideNavigation({
   onVermilion = true,
   navigationSurface = "#0C0C0E",
 }) {
+  const { user } = useAuth();
+
   const navItems = [
-    {
-      label: "Workbench",
-      href: onVermilion ? "#the-room" : "/#the-room",
-      onClick: onSelectTool ? () => onSelectTool("board") : undefined,
-    },
-    {
-      label: "Tools",
-      href: onVermilion ? "#tools" : "/#tools",
-    },
+    onVermilion
+      ? {
+          label: "Workbench",
+          href: "#the-room",
+          onClick: onSelectTool ? () => onSelectTool("board") : undefined,
+        }
+      : {
+          label: "Workbench",
+          to: "/#the-room",
+        },
+    onVermilion
+      ? {
+          label: "Tools",
+          href: "#tools",
+        }
+      : {
+          label: "Tools",
+          to: "/#tools",
+        },
     {
       label: "Docs",
       to: "/docs",
@@ -26,10 +39,15 @@ export default function SlideNavigation({
       label: "Changelog",
       to: "/changelog",
     },
-    {
-      label: "Sign in",
-      to: "/login",
-    },
+    user
+      ? {
+          label: "Dashboard",
+          to: "/dashboard",
+        }
+      : {
+          label: "Sign in",
+          to: "/login",
+        },
   ];
 
   return (

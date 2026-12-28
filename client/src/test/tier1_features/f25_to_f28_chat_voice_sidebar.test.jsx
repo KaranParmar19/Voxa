@@ -54,6 +54,7 @@ describe('Tier 1: Features F25 to F28 (Chat, Voice, Presence & Sidebar)', () => 
   // F25: Synchronized Room Chat
   // ══════════════════════════════════════════════════════════════
   describe('F25: Synchronized Room Chat', () => {
+    beforeEach(() => mockSocket.connect());
     it('T1.25.1: loads and displays message history from getMessages API', async () => {
       const messages = [
         { _id: 'msg-1', text: 'Hello everyone!', user: { name: 'Alice' }, createdAt: new Date().toISOString() },

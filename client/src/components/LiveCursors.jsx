@@ -9,15 +9,18 @@ import { MousePointer2 } from 'lucide-react';
    to the Fabric.js canvas coordinate system.
 */
 
-export default function LiveCursors({ roomId, viewport }) {
+export default function LiveCursors({ roomId, viewport, onJump }) {
     const [cursors, setCursors] = useState({});
     const timeoutsRef = useRef({});
 
     useEffect(() => {
         if (!socket) return;
 
+        const timers = timeoutsRef.current;
         const handleCursorMove = (data) => {
-            const { socketId, x, y, user, color } = data;
+            const { socketId, x, y } = data;
+            const user = { name: data.user?.name || data.name || data.user || 'Teammate' };
+            const color = data.color || data.user?.color;
 
             setCursors((prev) => ({
                 ...prev,
@@ -25,10 +28,10 @@ export default function LiveCursors({ roomId, viewport }) {
             }));
 
             // Auto-remove cursor after 3 seconds of inactivity
-            if (timeoutsRef.current[socketId]) {
-                clearTimeout(timeoutsRef.current[socketId]);
+            if (timers[socketId]) {
+                clearTimeout(timers[socketId]);
             }
-            timeoutsRef.current[socketId] = setTimeout(() => {
+            timers[socketId] = setTimeout(() => {
                 setCursors((prev) => {
                     const newCursors = { ...prev };
                     delete newCursors[socketId];
@@ -53,13 +56,13 @@ export default function LiveCursors({ roomId, viewport }) {
         return () => {
             socket.off('cursor-move', handleCursorMove);
             socket.off('user-left', handleUserLeft);
-            Object.values(timeoutsRef.current).forEach(clearTimeout);
+            Object.values(timers).forEach(clearTimeout);
         };
-    }, []);
+    }, [roomId]);
 
     return (
         <div style={{
-            position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 10, overflow: 'hidden'
+            position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 31, overflow: 'hidden'
         }}>
             {Object.entries(cursors).map(([socketId, cursor]) => {
                 if (cursor.x == null || cursor.y == null) return null;
@@ -83,7 +86,8 @@ export default function LiveCursors({ roomId, viewport }) {
                     const nameInitial = cursor.user?.name ? cursor.user.name.charAt(0).toUpperCase() : '?';
 
                     return (
-                        <div
+                        <button type="button"
+                            onClick={() => onJump?.(cursor.x, cursor.y)}
                             key={socketId}
                             style={{
                                 position: 'absolute',
@@ -95,19 +99,18 @@ export default function LiveCursors({ roomId, viewport }) {
                                 justifyContent: 'center',
                                 width: '32px', height: '32px',
                                 borderRadius: '50%',
-                                backgroundColor: cursor.color || 'var(--color-accent)',
-                                color: 'var(--color-ink)',
-                                fontSize: '14px', fontWeight: 600,
-                                boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
-                                border: '2px solid rgba(255,255,255,0.8)',
-                                pointerEvents: 'auto',
-                                cursor: 'pointer',
+                                backgroundColor: cursor.color || '#F23B13',
+                                color: '#FFFFFF',
+                                fontSize: '13px', fontWeight: 700,
+                                boxShadow: '2px 2px 0 #0C0C0E',
+                                border: '1.5px solid #0C0C0E',
+                                pointerEvents: 'auto', cursor: 'pointer',
                                 zIndex: 5
                             }}
                             title={`Jump to ${cursor.user?.name}`}
                         >
                             {nameInitial}
-                        </div>
+                        </button>
                     );
                 }
 
@@ -127,27 +130,28 @@ export default function LiveCursors({ roomId, viewport }) {
                         {/* Cursor Icon */}
                         <MousePointer2
                             size={18}
-                            fill={cursor.color || 'var(--color-accent)'}
-                            color="#ffffff"
-                            strokeWidth={1.5}
+                            fill={cursor.color || '#F23B13'}
+                            color="#0C0C0E"
+                            strokeWidth={1.75}
                             style={{
                                 transform: 'rotate(-15deg)',
-                                filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.3))'
+                                filter: 'drop-shadow(1px 2px 0 rgba(12,12,14,0.35))'
                             }}
                         />
                         {/* Name Badge */}
                         <div style={{
                             marginTop: '2px', marginLeft: '12px',
-                            backgroundColor: cursor.color || 'var(--color-accent)',
-                            color: 'var(--color-ink)',
+                            backgroundColor: cursor.color || '#F23B13',
+                            color: '#FFFFFF',
                             padding: '2px 8px',
-                            borderRadius: '12px',
+                            borderRadius: '8px',
                             borderTopLeftRadius: '2px',
+                            border: '1px solid #0C0C0E',
                             fontSize: '11px',
-                            fontWeight: 600,
-                            boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+                            fontWeight: 700,
+                            fontFamily: 'var(--font-mono)',
+                            boxShadow: '2px 2px 0 #0C0C0E',
                             whiteSpace: 'nowrap',
-                            opacity: 0.9,
                         }}>
                             {cursor.user?.name || 'Anonymous'}
                         </div>

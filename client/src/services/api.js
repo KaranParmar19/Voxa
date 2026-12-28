@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-export const    SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:5001';
+export const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:5001';
 export const API_URL = `${SERVER_URL}/api`;
 export const GOOGLE_AUTH_URL = `${API_URL}/auth/google`;
 
@@ -31,6 +31,7 @@ export const authAPI = {
     signup: (data) => api.post('/auth/signup', data),
     login: (data) => api.post('/auth/login', data),
     getMe: () => api.get('/auth/me'),
+    updateProfile: (data) => api.put('/auth/me', data),
     exchangeCode: (data) => api.post('/auth/exchange-code', data),
     googleToken: (data) => api.post('/auth/google/token', data),
 };
@@ -56,6 +57,11 @@ export const getMyRooms = async () => {
     return response.data;
 };
 
+export const renameRoom = async (roomId, name) => {
+    const response = await api.patch(`/rooms/${encodeURIComponent(roomId)}`, { name });
+    return response.data;
+};
+
 export const deleteRoomApi = async (roomId) => {
     const response = await api.delete(`/rooms/${roomId}`);
     return response.data;
@@ -72,6 +78,17 @@ export const getMessages = async (roomId, before) => {
     return response.data;
 };
 
+export const roomAPI = {
+    create: createRoom,
+    join: joinRoom,
+    get: getRoom,
+    getMyRooms,
+    rename: renameRoom,
+    delete: deleteRoomApi,
+    deleteAll: deleteAllRoomsApi,
+    getMessages,
+};
+
 export const uploadFile = async (file) => {
     const formData = new FormData();
     formData.append('file', file);
@@ -80,12 +97,6 @@ export const uploadFile = async (file) => {
             'Content-Type': 'multipart/form-data',
         },
     });
-    return response.data;
-};
-
-// AI services
-export const generateDiagram = async (prompt, currentMermaid) => {
-    const response = await api.post('/ai/generate', { prompt, currentMermaid });
     return response.data;
 };
 

@@ -8,6 +8,9 @@ export const setupWandboxMock = (scenario = 'success', customData = {}) => {
       const body = options?.body ? JSON.parse(options.body) : {};
 
       switch (scenario) {
+        case 'stderr_warn':
+        case 'signal_kill':
+        case 'huge_out':
         case 'success':
           return {
             ok: true,

@@ -19,7 +19,7 @@ export const socketAuthMiddleware = async (socket, next) => {
 
     socket.data.user = user;
     return next();
-  } catch (error) {
+  } catch {
     return next(new Error('Unauthorized: Invalid token'));
   }
 };

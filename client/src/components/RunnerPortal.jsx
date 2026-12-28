@@ -131,23 +131,24 @@ function Figure({ pose, color, stroke, outlineHead, animate }) {
 export default function RunnerPortal({
   to = "/signup",
   accessibleName = "Open a room",
-  calloutText = "Click him to jump in!",
+  calloutText = "to start a room!",
   figureColor = "#0C0C0E",
   strokeWidth = 3.2,
   outlineHead = true,
-  figureSize = 112,
+  figureSize: maxSize = 112,
   duration = 1.9,
-  jumpPoint = 60,
   wipeColor = "#FAF4EC",
 }) {
   const navigate = useNavigate();
   const reduceMotion = useReducedMotion();
   const figureRef = useRef(null);
+  const stageRef = useRef(null);
   const timers = useRef([]);
   const [active, setActive] = useState(false);
   const [pose, setPose] = useState("run");
   const [trip, setTrip] = useState(null);
 
+  const figureSize = trip?.size ?? maxSize;
   const fw = figureSize * 0.6;
   const D = Math.max(0.5, duration);
 
@@ -187,19 +188,20 @@ export default function RunnerPortal({
     }
     if (trip) return;
 
-    const vw = window.innerWidth;
     const vh = window.innerHeight;
     const x = r.left + r.width / 2;
-    const target = (vw * jumpPoint) / 100;
-    const dir = target >= x ? 1 : -1;
-    const dx = target - x;
+    // The track ends at the center of the portal. Reserve the last part for the leap.
+    const end = stageRef.current.getBoundingClientRect().right;
+    const distance = Math.max(0, end - x);
+    const leap = Math.min(distance * 0.35, r.height * 1.5);
 
     setTrip({
       x,
       y: r.bottom,
-      dx,
-      dir,
-      fall: vh - r.bottom + figureSize * 1.4,
+      dx: distance - leap,
+      leap,
+      size: r.height,
+      fall: vh - r.bottom + r.height * 1.4,
       vh,
     });
     setPose("run");
@@ -210,36 +212,8 @@ export default function RunnerPortal({
     timers.current.push(setTimeout(() => navigate(to), ms + 40));
   };
 
-  const spring = { type: "spring", stiffness: 420, damping: 26 };
-
   return (
-    <div className="runner-portal-stage">
-      {/* Hand-drawn curved arrow + handwritten prompt pointing to the standing figure */}
-      <div className="runner-callout" aria-hidden="true">
-        <span className="runner-callout-text">{calloutText}</span>
-        <svg
-          className="runner-callout-arrow"
-          viewBox="0 0 92 64"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <path
-            d="M84 8C64 6 38 16 18 46"
-            stroke={figureColor}
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
-          <path
-            d="M14 33L16 48L31 44"
-            stroke={figureColor}
-            strokeWidth="2.4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </div>
-
-      {/* Bare figure link — no button chrome or box */}
+    <div ref={stageRef} className="runner-portal-stage" data-running={!!trip}>
       <motion.a
         href={to}
         onClick={handleClick}
@@ -248,26 +222,52 @@ export default function RunnerPortal({
         onHoverEnd={() => setActive(false)}
         onFocus={() => setActive(true)}
         onBlur={() => setActive(false)}
-        whileTap={{ scale: 0.94 }}
-        transition={spring}
         className="runner-figure-link"
-        style={{ color: figureColor }}
+        style={{ color: figureColor, "--runner-height": `${maxSize}px` }}
       >
-        <motion.span
-          ref={figureRef}
-          animate={{ y: active && !trip ? -4 : 0, opacity: trip ? 0 : 1 }}
-          transition={spring}
-          style={{ display: "block", width: fw, height: figureSize }}
-        >
+        <span ref={figureRef} className="runner-body">
           <Figure
             pose={active ? "ready" : "stand"}
             color={figureColor}
             stroke={strokeWidth}
             outlineHead={outlineHead}
-            animate={true}
+            animate={!reduceMotion}
           />
-        </motion.span>
+        </span>
+        {/* Hand-drawn curved arrow + handwritten prompt pointing to the standing figure */}
+        <span className="runner-callout" aria-hidden="true">
+          <span className="runner-callout-text"><strong>Click me</strong> {calloutText}</span>
+          <svg
+            className="runner-callout-arrow"
+            viewBox="0 0 92 64"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              d="M84 8C64 6 38 16 18 46"
+              stroke={figureColor}
+              strokeWidth="2.4"
+              strokeLinecap="round"
+            />
+            <path
+              d="M14 33L16 48L31 44"
+              stroke={figureColor}
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </span>
       </motion.a>
+      <svg className="runner-hole" viewBox="0 0 150 86" aria-hidden="true">
+        <ellipse cx="75" cy="71" rx="74" ry="14" fill={figureColor} />
+        <path d="M18 71Q62 55 132 69Q72 59 18 71" fill="#FAF4EC" />
+        <g fill="#FFE600">
+          <path d="M86 1Q88 27 106 29Q88 30 86 53Q84 31 66 29Q84 26 86 1Z" />
+          <path d="M48 24Q50 37 60 38Q50 39 48 51Q47 39 36 38Q47 36 48 24Z" />
+        </g>
+        <path d="M116 17v17m-8-9h16" stroke={figureColor} strokeWidth="3" />
+      </svg>
 
       {trip &&
         typeof document !== "undefined" &&
@@ -310,17 +310,18 @@ export default function RunnerPortal({
             />
 
             <motion.div
+              className="runner-flight"
               initial={{ x: 0, y: 0, rotate: 0 }}
               animate={{
-                x: [0, trip.dx, trip.dx + trip.dir * 60, trip.dx + trip.dir * 110],
+                x: [0, trip.dx, trip.dx + trip.leap * 0.9, trip.dx + trip.leap],
                 y: [0, 0, -figureSize * 0.55, trip.fall],
-                rotate: [0, 0, trip.dir * -6, trip.dir * 18],
+                rotate: [0, 0, -6, 18],
               }}
               transition={{
                 duration: D,
                 times: [0, 0.55, 0.7, 1],
                 ease: [
-                  [0.45, 0, 0.55, 1],
+                  [0.3, 0.12, 0.7, 0.85],
                   [0.2, 0.7, 0.4, 1],
                   [0.55, 0, 0.9, 0.6],
                 ],
@@ -333,7 +334,6 @@ export default function RunnerPortal({
                 height: figureSize,
                 marginLeft: -fw / 2,
                 marginTop: -figureSize,
-                scaleX: trip.dir,
               }}
             >
               <Figure

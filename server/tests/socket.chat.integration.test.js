@@ -3,6 +3,11 @@ import { Server } from 'socket.io';
 import { io as Client } from 'socket.io-client';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
+import * as Y from 'yjs';
+import { createInvite, joinViaInvite, revokeInvite, updateAccess } from '../src/controllers/inviteController.js';
+import { joinRoom } from '../src/controllers/roomController.js';
+import { getMessages } from '../src/controllers/roomController.js';
+import Message from '../src/models/Message.js';
 import Room from '../src/models/Room.js';
 import socketHandler from '../src/socket/socketHandler.js';
 
@@ -62,7 +67,7 @@ afterAll(async () => {
   if (clientB?.connected) clientB.disconnect();
 
   await mongoose.disconnect();
-  await mongo.stop();
+  await mongo?.stop();
   await new Promise((resolve) => io.close(resolve));
   await new Promise((resolve) => httpServer.close(resolve));
 });
@@ -90,16 +95,178 @@ test('chat messages broadcast to the room', async () => {
     clientB.once('chat-message', resolve);
   });
 
-  const payload = { user: 'Alice', text: 'hello team', ts: Date.now() };
+  const payload = { user: 'Wrong', isSystem: true, text: 'hello team', ts: Date.now() };
   clientA.emit('chat-message', { roomId: 'ABC123', message: payload });
 
   const message = await incomingForB;
   expect(message.text).toBe('hello team');
-  await waitFor(async () => {
-    const room = await Room.findOne({ roomId: 'ABC123' }).select('chatMessages');
-    return room?.chatMessages?.length > 0;
-  }, 3000);
-
+  expect(message.user).toBe('Alice');
+  expect(message.isSystem).toBe(false);
+  const saved = await Message.findById(message._id);
+  expect(saved.text).toBe(message.text);
+  expect(String(saved.senderId)).toBe(String(userA));
   clientA.disconnect();
   clientB.disconnect();
 }, 15000);
+
+
+const connect = async (userId) => {
+  const client = new Client(baseUrl, { transports: ['websocket'], auth: { testUserId: String(userId) } });
+  await new Promise(resolve => client.once('connect', resolve));
+  return client;
+};
+
+test('the online roster excludes absent members and keeps a teammate until their last tab leaves', async () => {
+  const roomId = 'TABS01';
+  await Room.create({ roomId, name: 'Tabs', host: userA, participants: [userA, userB] });
+  const join = client => new Promise(resolve => {
+    client.once('room-ready', resolve);
+    client.emit('join-room', { roomId });
+  });
+  const clientA = await connect(userA);
+  const clientB = await connect(userB);
+  const extra = await connect(userB);
+  try {
+    expect((await join(clientA)).online.map(u => u.name)).toEqual(['Alice']);
+    await join(clientB);
+    expect((await join(extra)).online).toHaveLength(2);
+    const left = () => new Promise(resolve => clientA.once('user-left', resolve));
+    const first = left();
+    extra.disconnect();
+    expect((await first).stillOnline).toBe(true);
+    const last = left();
+    clientB.emit('leave-room', { roomId });
+    expect((await last).stillOnline).toBe(false);
+  } finally { extra.disconnect(); clientA.disconnect(); clientB.disconnect(); }
+});
+
+test('concurrent editors share one durable seed, preserve clears and respect changed roles', async () => {
+  const roomId = 'ABC123';
+  clientA = await connect(userA);
+  clientB = await connect(userB);
+  const sync = client => new Promise(resolve => {
+    client.once('yjs-sync', state => {
+      const doc = new Y.Doc();
+      Y.applyUpdate(doc, new Uint8Array(state));
+      resolve(doc);
+    });
+    client.emit('yjs-join', { roomId });
+  });
+  const [a, b] = await Promise.all([sync(clientA), sync(clientB)]);
+  expect(Y.encodeStateVector(a)).toEqual(Y.encodeStateVector(b));
+  const text = a.getText('monaco');
+  text.delete(0, text.length);
+  const send = (client, doc) => client.timeout(3000).emitWithAck('yjs-update', {
+    roomId, update: Y.encodeStateAsUpdate(doc),
+  });
+  expect(await send(clientA, a)).toEqual({ saved: true });
+  expect((await sync(clientB)).getText('monaco').toString()).toBe('');
+  const field = 'participantRoles.' + userB;
+  await Room.updateOne({ roomId }, { $set: { [field]: 'viewer' } });
+  b.getText('monaco').insert(0, 'blocked');
+  expect(await send(clientB, b)).toEqual({ saved: false });
+  expect((await Room.findOne({ roomId })).codeData).toBe('');
+  await Room.updateOne({ roomId }, { $set: { [field]: 'editor' } });
+  expect(await send(clientB, b)).toEqual({ saved: true });
+  expect((await Room.findOne({ roomId })).codeData).toBe('blocked');
+  clientA.disconnect();
+  clientB.disconnect();
+});
+
+test('a nonparticipant cannot load editor content', async () => {
+  clientA = await connect(new mongoose.Types.ObjectId());
+  const result = new Promise(resolve => {
+    clientA.once('error-message', resolve);
+    clientA.once('yjs-sync', () => resolve(null));
+  });
+  clientA.emit('yjs-join', { roomId: 'ABC123' });
+  expect(await result).toMatchObject({ code: 'ROOM_FORBIDDEN' });
+  clientA.disconnect();
+});
+
+test('whiteboard draw, move, delete and clear reach peers in durable order', async () => {
+  const roomId = 'ABC123';
+  clientA = await connect(userA);
+  clientB = await connect(userB);
+  for (const c of [clientA, clientB]) c.emit('join-room', { roomId });
+  await waitFor(() => io.sockets.adapter.rooms.get(roomId)?.size === 2);
+  const seen = [];
+  clientB.on('draw-data', data => seen.push(data.left));
+  clientB.on('delete-object', id => seen.push(id));
+  clientB.on('clear-canvas', () => seen.push('clear'));
+  for (const left of [10, 20, 30]) {
+    clientA.emit('draw-data', { roomId, data: { id: 'shape', type: 'Rect', left } });
+  }
+  clientA.emit('delete-object', { roomId, objectId: 'shape' });
+  clientA.emit('draw-data', { roomId, data: { id: 'other', type: 'Circle', left: 60 } });
+  clientA.emit('clear-canvas', { roomId });
+  await waitFor(() => seen.length === 6);
+  expect(seen).toEqual([10, 20, 30, 'shape', 60, 'clear']);
+  const room = await Room.findOne({ roomId });
+  expect(room.whiteboardObjects).toHaveLength(0);
+  clientA.disconnect();
+  clientB.disconnect();
+});
+
+test('history is member-only and paginates messages with the exact same timestamp', async () => {
+  const roomId = 'PAGE12';
+  const createdAt = new Date();
+  await Room.create({ roomId, host: userA, participants: [userA] });
+  await Message.insertMany(['first', 'second', 'third', 'fourth'].map(text => ({
+    roomId, user: 'Alice', text, createdAt,
+  })));
+  const page = async (id, before) => {
+    const response = { status(n) { this.code = n; return this; }, json(value) { this.value = value; } };
+    await getMessages({ user: { _id: id }, params: { roomId }, query: { before, limit: 2 } }, response);
+    return response;
+  };
+  expect((await page(userB)).code).toBe(403);
+  expect((await page(userA, 'invalid')).code).toBe(400);
+  const latest = (await page(userA)).value;
+  expect(latest.hasMore).toBe(true);
+  const anchor = latest.messages[0];
+  const older = (await page(userA, anchor.createdAt.toISOString() + '|' + anchor._id)).value;
+  expect(older.hasMore).toBe(false);
+  expect([...older.messages, ...latest.messages].map(m => m.text)).toEqual(['first', 'second', 'third', 'fourth']);
+});
+
+test('restricted rooms require a valid invite, cap simultaneous uses, and honor revocation', async () => {
+  const roomId = 'LOCK12';
+  const userC = new mongoose.Types.ObjectId();
+  await Room.create({ roomId, host: userA, participants: [userA] });
+  const call = async (action, _id, body) => {
+    const res = { code: 200, status(n) { this.code = n; return this; }, json(data) { this.data = data; } };
+    await action({ body: { roomId, ...body }, params: body, user: { _id }, app: { get: () => io } }, res);
+    return res;
+  };
+  expect((await call(updateAccess, userB, { inviteOnly: true })).code).toBe(403);
+  expect((await call(updateAccess, userA, { inviteOnly: true })).code).toBe(200);
+  expect((await call(joinRoom, userB, {})).code).toBe(404);
+  const invite = await call(createInvite, userA, { role: 'viewer', maxUses: 1 });
+  expect(invite.code).toBe(201);
+  const { token } = invite.data;
+  const attempts = await Promise.all([userB, userC].map(id => call(joinViaInvite, id, { token })));
+  expect(attempts.map(r => r.code).sort()).toEqual([200, 410]);
+  const accepted = attempts[0].code === 200 ? userB : userC;
+  expect((await call(joinViaInvite, accepted, { token })).data.role).toBe('viewer');
+  const room = await Room.findOne({ roomId });
+  expect(room.participants).toHaveLength(2);
+  expect(room.participantRoles.get(String(accepted))).toBe('viewer');
+  expect((await call(revokeInvite, userA, { token })).code).toBe(200);
+  expect((await call(joinViaInvite, userC, { token })).code).toBe(404);
+});
+
+test('retries acknowledge one durable chat message and reconnects replay the current board', async () => {
+  const roomId = 'CHAT12';
+  await Room.create({ roomId, host: userA, participants: [userA], whiteboardObjects: [{ id: 'first', type: 'Rect' }] });
+  clientA = await connect(userA);
+  const snapshot = new Promise(resolve => clientA.once('board-sync', resolve));
+  clientA.emit('join-room', { roomId, version: null });
+  expect(await snapshot).toEqual([{ id: 'first', type: 'Rect' }]);
+  const payload = { roomId, message: { clientId: 'same-id', text: 'Once' } };
+  const first = await clientA.timeout(3000).emitWithAck('chat-message', payload);
+  const repeat = await clientA.timeout(3000).emitWithAck('chat-message', payload);
+  expect(first.message._id).toBe(repeat.message._id);
+  expect(await Message.countDocuments({ roomId })).toBe(1);
+  clientA.disconnect();
+});

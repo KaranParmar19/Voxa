@@ -4,6 +4,7 @@ import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '../utils/renderWithProviders';
 import { mockSocket } from '../mocks/mockSocket';
 import { assertNoDarkModeRemnants } from '../utils/cssTokenVerifier';
+import api from '../../services/api';
 import Room from '../../pages/Room';
 import Whiteboard from '../../components/Whiteboard';
 
@@ -67,7 +68,12 @@ describe('Tier 1: Features F12 to F15 (Room Shell & Whiteboard Base)', () => {
       });
 
       const inviteBtn = screen.getByRole('button', { name: /Invite/i });
+      const get = vi.spyOn(api, 'get').mockImplementation(async path => ({
+        data: path.startsWith('/invites/') ? [] : mockRoom,
+      }));
       fireEvent.click(inviteBtn);
+      get.mockRestore();
+      fireEvent.click(await screen.findByRole('button', { name: /Copy room link/i }));
 
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
         expect.stringContaining('ROOM-101')
@@ -140,10 +146,7 @@ describe('Tier 1: Features F12 to F15 (Room Shell & Whiteboard Base)', () => {
 
       fireEvent.click(screen.getByRole('button', { name: /Code/i }));
 
-      await waitFor(() => {
-        const editorContainer = screen.getByTestId('monaco-editor-container');
-        expect(editorContainer).toBeInTheDocument();
-      });
+      expect(await screen.findByTestId('monaco-editor-container', {}, { timeout: 4000 })).toBeVisible();
     });
 
     it('T1.13.3: persistent DOM mounting preserves both containers without unmounting', async () => {
@@ -184,7 +187,7 @@ describe('Tier 1: Features F12 to F15 (Room Shell & Whiteboard Base)', () => {
       expect(viewEmits.length).toBeGreaterThanOrEqual(1);
     });
 
-    it('T1.13.5: remote view-change event updates local active view', async () => {
+    it('T1.13.5: remote view changes only switch the workspace when following that peer', async () => {
       renderWithProviders(<Room />, {
         route: '/room/ROOM-101',
         path: '/room/:roomId',
@@ -196,7 +199,12 @@ describe('Tier 1: Features F12 to F15 (Room Shell & Whiteboard Base)', () => {
         expect(screen.getByText('Sprint Planning Room')).toBeInTheDocument();
       });
 
-      mockSocket.simulateServerEvent('view-changed', { view: 'code', user: 'Remote Peer' });
+      mockSocket.simulateServerEvent('user-joined', { _id: 'remote', name: 'Remote Peer' });
+      const peer = await screen.findByAltText('Remote Peer');
+      mockSocket.simulateServerEvent('view-change', { view: 'code', userId: 'remote' });
+      expect(screen.getByRole('button', { name: /Whiteboard/i })).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(peer);
+      mockSocket.simulateServerEvent('view-change', { view: 'code', userId: 'remote' });
       await waitFor(() => {
         expect(screen.getByTestId('monaco-editor-container')).toBeInTheDocument();
       });
@@ -276,16 +284,17 @@ describe('Tier 1: Features F12 to F15 (Room Shell & Whiteboard Base)', () => {
       expect(toolButtons.length).toBeGreaterThan(0);
     });
 
-    it('T1.15.4: canvas clear command dispatches draw-data with action clear', async () => {
+    it('T1.15.4: clear command honors cancellation and sends one shared clear', async () => {
       renderWithProviders(<Whiteboard roomId="ROOM-101" user={mockUser} />);
-
-      window.dispatchEvent(
-        new CustomEvent('voxa-command', { detail: { commandId: 'action-clear' } })
-      );
-
-      const clearEmits = mockSocket.getEmitted('draw-data');
-      expect(clearEmits.length).toBeGreaterThanOrEqual(1);
-      expect(clearEmits[0].data.action).toBe('clear');
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+      const clear = () => window.dispatchEvent(new CustomEvent('voxa-command', { detail: { commandId: 'action-clear' } }));
+      clear();
+      expect(mockSocket.getEmitted('clear-canvas')).toHaveLength(0);
+      expect(mockSocket.getEmitted('draw-data')).toHaveLength(0);
+      clear();
+      expect(mockSocket.getEmitted('clear-canvas')).toEqual([{ roomId: 'ROOM-101' }]);
+      expect(confirm).toHaveBeenCalledTimes(2);
+      confirm.mockRestore();
     });
 
     it('T1.15.5: obsolete dark toggle is removed from dock', () => {

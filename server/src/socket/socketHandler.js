@@ -9,55 +9,14 @@ import {
     socketEventsTotal,
     updateRoomGauge,
 } from '../lib/metrics.js';
-import * as Y from 'yjs';
+import { syncCode } from '../services/codeService.js';
+import { inOrder } from '../services/roomWrites.js';
 
 // ── Socket-to-User mapping for ghost participant cleanup ──
 const socketUserMap = new Map(); // socketId → { userId, rooms: Set<roomId> }
 
 // ── Presence tracking ──
 const userPresence = new Map(); // `${roomId}:${userId}` → { view, lastActivity, speaking }
-
-// ── Role cache for viewer enforcement ──
-const userRoleCache = new Map(); // `${roomId}:${userId}` → 'editor' | 'viewer'
-
-// ── Yjs documents per room (server-side relay) ──
-const yjsDocs = new Map(); // roomId → Y.Doc
-
-/** Get or create the Yjs document for a room */
-const getYjsDoc = async (roomId) => {
-    if (yjsDocs.has(roomId)) return yjsDocs.get(roomId);
-
-    const doc = new Y.Doc();
-
-    // Try to load persisted state from MongoDB
-    try {
-        const room = await Room.findOne({ roomId }).select('codeData');
-        if (room?.codeData) {
-            const ytext = doc.getText('monaco');
-            if (ytext.length === 0) {
-                ytext.insert(0, room.codeData);
-            }
-        }
-    } catch (err) {
-        // Non-fatal: start with empty doc
-    }
-
-    yjsDocs.set(roomId, doc);
-    return doc;
-};
-
-// Periodically persist Yjs state to MongoDB (every 30 seconds)
-setInterval(async () => {
-    for (const [roomId, doc] of yjsDocs) {
-        try {
-            const ytext = doc.getText('monaco');
-            const code = ytext.toString();
-            await Room.updateOne({ roomId }, { $set: { codeData: code } });
-        } catch (err) {
-            // Silently fail — next interval will retry
-        }
-    }
-}, 30_000);
 
 export default (io) => {
     io.on('connection', (socket) => {
@@ -82,24 +41,10 @@ export default (io) => {
          */
         const withEditorGuard = async (roomId, fn) => {
             const userId = user?._id?.toString?.();
-            const cacheKey = `${roomId}:${userId}`;
-            let role = userRoleCache.get(cacheKey);
-
-            if (!role) {
-                // Fetch from DB and cache
-                const room = await Room.findOne({ roomId }).select('participantRoles host');
-                if (room) {
-                    // Host is always an editor
-                    if (room.host.toString() === userId) {
-                        role = 'editor';
-                    } else {
-                        role = room.participantRoles?.get(userId) || 'editor'; // Default to editor for backward compatibility
-                    }
-                    userRoleCache.set(cacheKey, role);
-                }
-            }
-
-            if (role === 'viewer') {
+            const room = await Room.findOne({ roomId, participants: user._id, isActive: true })
+                .select('participantRoles host');
+            if (!room) throw new Error('Room unavailable');
+            if (room.host.toString() !== userId && room.participantRoles?.get(userId) === 'viewer') {
                 socket.emit('error-message', {
                     code: 'VIEWER_READONLY',
                     message: 'You have view-only access to this room.',
@@ -107,7 +52,7 @@ export default (io) => {
                 return;
             }
 
-            await fn();
+            return fn();
         };
 
         const withGuard = async (roomId, fn) => {
@@ -118,7 +63,7 @@ export default (io) => {
                 log.warn({ err: error, roomId }, 'room_guard_blocked_event');
                 socket.emit('error-message', {
                     code: error.code || 'ROOM_AUTH_FAILED',
-                    message: error.message,
+                    message: error.code === 'ROOM_FORBIDDEN' ? 'Room access denied.' : 'Room sync failed. Please reconnect.',
                 });
             }
         };
@@ -139,18 +84,57 @@ export default (io) => {
             }
         };
 
-        // Join Room
-        socket.on('join-room', async ({ roomId }) => {
-            try {
-                await ensureRoomMember(socket, roomId);
-            } catch (error) {
-                return socket.emit('error-message', {
-                    code: error.code || 'ROOM_JOIN_FORBIDDEN',
-                    message: error.message,
-                });
+        // Only joined sockets can send ephemeral signals. Persistent operations
+        // verify membership separately, including during initial connection.
+        const persistent = new Set(['join-room', 'yjs-join', 'yjs-update', 'chat-message',
+            'draw-data', 'delete-object', 'clear-canvas', 'code-change']);
+        socket.use(([event, payload], next) => {
+            if (!payload || typeof payload !== 'object') return;
+            if (event === 'sending-signal' || event === 'returning-signal') {
+                const target = io.sockets.sockets.get(event === 'sending-signal' ? payload.userToSignal : payload.callerId);
+                if (target && [...socket.rooms].some(id => id !== socket.id && target.rooms.has(id))) next();
+                return;
             }
+            const id = payload.roomId;
+            if (typeof id !== 'string' || !id || id.length > 100) return;
+            if (persistent.has(event) || socket.rooms.has(id)) next();
+        });
 
+        // A member may have several tabs. Keep a single entry in the people strip.
+        const onlineMembers = roomId => {
+            const people = new Map();
+            for (const id of io.sockets.adapter.rooms.get(roomId) ?? []) {
+                if (id === socket.id) continue;
+                const member = io.sockets.sockets.get(id)?.data.user;
+                if (!member) continue;
+                const key = member._id.toString();
+                people.set(key, { _id: key, name: member.name, avatar: member.avatar });
+            }
+            return people;
+        };
+
+        socket.on('join-room', async ({ roomId, version }) => {
+            let access;
+            try {
+                access = await Room.findOne({ roomId, participants: user._id, isActive: true })
+                    .select('participantRoles inviteOnly').lean();
+            } catch {
+                return socket.emit('error-message', { code: 'ROOM_JOIN_FAILED', message: 'Could not join room. Please reconnect.' });
+            }
+            if (!access) return socket.emit('error-message', { code: 'ROOM_FORBIDDEN', message: 'Room access denied.' });
+            if (!socket.connected || socket.rooms.has(roomId)) return;
             socket.join(roomId);
+            const online = onlineMembers(roomId);
+            const self = { _id: user._id.toString(), name: user.name, avatar: user.avatar };
+            const alreadyOnline = online.has(self._id);
+            online.set(self._id, self);
+            socket.emit('room-ready', { roomId, ...access, online: [...online.values()] });
+            // Close the REST-to-socket gap, and replay a fresh board on reconnect.
+            inOrder('board:' + roomId, () => withGuard(roomId, async () => {
+                const snapshot = await Room.findOne({ roomId, version: { $ne: version ?? null } })
+                    .select('whiteboardObjects').lean();
+                if (snapshot && socket.rooms.has(roomId)) socket.emit('board-sync', snapshot.whiteboardObjects);
+            }));
 
             // Track membership for ghost cleanup
             const mapping = socketUserMap.get(socket.id);
@@ -161,13 +145,7 @@ export default (io) => {
             log.info({ roomId, name: user?.name }, 'room_joined');
 
             // Notify others in room
-            socket.to(roomId).emit('user-joined', {
-                _id: user?._id?.toString?.(),
-                name: user?.name,
-                email: user?.email,
-                avatar: user?.avatar,
-                socketId: socket.id,
-            });
+            if (!alreadyOnline) socket.to(roomId).emit('user-joined', { ...self, socketId: socket.id });
 
             // Send current presence state to the joining user
             const roomPresence = [];
@@ -179,55 +157,35 @@ export default (io) => {
             socket.emit('presence-sync', roomPresence);
         });
 
-        // Leave Room - Manual
+        const notifyDeparture = roomId => {
+            const userId = user._id.toString();
+            const stillOnline = onlineMembers(roomId).has(userId);
+            // Voice needs the individual socket ID even if another tab remains.
+            socket.to(roomId).emit('user-left', {
+                _id: userId, name: user.name, socketId: socket.id, stillOnline,
+            });
+            if (stillOnline) return;
+            userPresence.delete(roomId + ':' + userId);
+            socket.to(roomId).emit('presence-update', { userId, status: 'offline' });
+        };
+
         socket.on('leave-room', ({ roomId }) => {
             socket.leave(roomId);
-            const mapping = socketUserMap.get(socket.id);
-            if (mapping) mapping.rooms.delete(roomId);
-
-            // Clean up presence
-            const presenceKey = `${roomId}:${user?._id?.toString?.()}`;
-            userPresence.delete(presenceKey);
-
+            socket.data.voiceRoom = null;
+            socketUserMap.get(socket.id)?.rooms.delete(roomId);
+            evictRoomMember(roomId, user._id);
             updateRoomGauge(io);
-            log.info({ roomId, name: user?.name }, 'room_left');
-            socket.to(roomId).emit('user-left', {
-                _id: user?._id?.toString?.(),
-                name: user?.name,
-                socketId: socket.id,
-            });
-
-            // Broadcast presence removal
-            socket.to(roomId).emit('presence-update', {
-                userId: user?._id?.toString?.(),
-                status: 'offline',
-            });
+            notifyDeparture(roomId);
         });
 
-        // Handle Disconnect (Tab Close)
         socket.on('disconnecting', () => {
-            const rooms = [...socket.rooms];
-            rooms.forEach(roomId => {
-                if (roomId === socket.id) return;
-                socket.to(roomId).emit('user-left', {
-                    _id: user?._id?.toString?.(),
-                    name: user?.name,
-                    socketId: socket.id,
-                });
-
-                // Clean up presence
-                const presenceKey = `${roomId}:${user?._id?.toString?.()}`;
-                userPresence.delete(presenceKey);
-
-                socket.to(roomId).emit('presence-update', {
-                    userId: user?._id?.toString?.(),
-                    status: 'offline',
-                });
-            });
+            for (const roomId of socket.rooms) {
+                if (roomId !== socket.id) notifyDeparture(roomId);
+            }
         });
 
         // ── Presence Updates ──
-        socket.on('presence-update', ({ roomId, view, speaking }) => {
+        socket.on('presence-update', ({ roomId, view, speaking, idle }) => {
             const userId = user?._id?.toString?.();
             if (!userId || !roomId) return;
 
@@ -237,7 +195,8 @@ export default (io) => {
                 name: user?.name,
                 avatar: user?.avatar,
                 view: view || 'whiteboard',
-                speaking: speaking || false,
+                speaking: Boolean(speaking),
+                idle: Boolean(idle),
                 lastActivity: Date.now(),
                 socketId: socket.id,
             };
@@ -245,71 +204,62 @@ export default (io) => {
             socket.to(roomId).volatile.emit('presence-update', data);
         });
 
-        // Handle Drawing (editors only)
-        socket.on('draw-data', async ({ roomId, data }) => {
-            socketEventsTotal.inc({ event: 'draw-data' });
-            await withRateLimit('draw', roomId, async () =>
-                withGuard(roomId, async () =>
-                    withEditorGuard(roomId, async () => {
-                        socket.to(roomId).emit('draw-data', data);
-                        await saveWhiteboardMutation({ roomId, mutation: data });
-                    })
-                )
-            );
-        });
+        function boardWrite(roomId, mutation, event, payload) {
+            socketEventsTotal.inc({ event });
+            return inOrder('board:' + roomId, () => withRateLimit('draw', roomId, () =>
+                withGuard(roomId, () => withEditorGuard(roomId, async () => {
+                    await saveWhiteboardMutation({ roomId, mutation });
+                    socket.to(roomId).emit(event, payload);
+                }))
+            ));
+        }
 
-        // Handle Object Deletion (editors only)
-        socket.on('delete-object', async ({ roomId, objectId }) => {
-            socketEventsTotal.inc({ event: 'delete-object' });
-            await withGuard(roomId, async () =>
-                withEditorGuard(roomId, async () => {
-                    socket.to(roomId).emit('delete-object', objectId);
-                    await saveWhiteboardMutation({ roomId, mutation: { action: 'delete', id: objectId } });
-                })
-            );
+        socket.on('draw-data', ({ roomId, data }) => {
+            if (data?.action === 'clear') return boardWrite(roomId, data, 'clear-canvas');
+            if (!data?.id || !data.type) return;
+            return boardWrite(roomId, data, 'draw-data', data);
         });
-
-        // Handle Clear Canvas (editors only)
-        socket.on('clear-canvas', async ({ roomId }) => {
-            socketEventsTotal.inc({ event: 'clear-canvas' });
-            await withGuard(roomId, async () =>
-                withEditorGuard(roomId, async () => {
-                    socket.to(roomId).emit('clear-canvas');
-                    await saveWhiteboardMutation({ roomId, mutation: { action: 'clear' } });
-                })
-            );
+        socket.on('delete-object', ({ roomId, objectId }) => {
+            if (objectId) return boardWrite(roomId, { action: 'delete', id: objectId }, 'delete-object', objectId);
         });
+        socket.on('clear-canvas', ({ roomId }) => boardWrite(roomId, { action: 'clear' }, 'clear-canvas'));
 
         // Handle Theme Toggle
         socket.on('toggle-theme', ({ roomId, darkMode }) => {
             socket.to(roomId).emit('toggle-theme', darkMode);
         });
 
-        // Handle Chat Message — now saves to separate Message collection
-        socket.on('chat-message', async ({ roomId, message }) => {
+        socket.on('chat-message', async ({ roomId, message }, ack) => {
             socketEventsTotal.inc({ event: 'chat-message' });
-            await withRateLimit('chat', roomId, async () =>
-                withGuard(roomId, async () => {
-                    socket.to(roomId).emit('chat-message', message);
-                    // Save to dedicated Message collection (not Room document)
-                    try {
-                        await Message.create({
-                            roomId,
-                            senderId: user?._id,
-                            user: message.user || user?.name || 'Anonymous',
-                            text: message.text,
-                            isSystem: message.isSystem || false,
-                        });
-                    } catch (err) {
-                        log.error({ err, roomId }, 'chat_message_save_error');
-                    }
-                })
-            );
+            const respond = typeof ack === 'function' ? ack : () => {};
+            const text = typeof message?.text === 'string' ? message.text.trim() : '';
+            if (!text || text.length > 5000) return respond({ error: 'Enter 1 to 5000 characters.' });
+            try {
+                await consumeSocketRateLimit('chat', socket.id + ':' + roomId);
+                await ensureRoomMember(socket, roomId);
+                const identity = { roomId, senderId: user._id };
+                if (typeof message.clientId === 'string' && /^[a-z0-9-]{1,64}$/i.test(message.clientId)) {
+                    identity.clientId = message.clientId;
+                }
+                let saved;
+                try {
+                    saved = await Message.create({ ...identity, user: user.name || 'Anonymous', text });
+                } catch (err) {
+                    if (err.code !== 11000 || !identity.clientId) throw err;
+                    return respond({ message: await Message.findOne(identity) });
+                }
+                socket.to(roomId).emit('chat-message', saved);
+                respond({ message: saved });
+            } catch (error) {
+                if (error.msBeforeNext) return respond({ error: 'Slow down and try again.' });
+                log.error({ err: error, roomId }, 'chat_message_save_error');
+                respond({ error: 'Message could not be saved.' });
+            }
         });
 
         // Sync whiteboard zoom/pan across users
         socket.on('viewport-change', ({ roomId, viewport }) => {
-            socket.to(roomId).emit('viewport-change', viewport);
+            socket.to(roomId).emit('viewport-change', { ...viewport, userId: user._id.toString() });
         });
 
         // Sync code editor content across users (editors only)
@@ -319,7 +269,8 @@ export default (io) => {
                 withGuard(roomId, async () =>
                     withEditorGuard(roomId, async () => {
                         socket.to(roomId).emit('code-change', { code, userName });
-                        await Room.updateOne({ roomId }, { $set: { codeData: code } });
+                        const state = await inOrder('code:' + roomId, () => syncCode(roomId, null, code));
+                        socket.to(roomId).emit('yjs-update', state, roomId);
                     })
                 )
             );
@@ -337,18 +288,25 @@ export default (io) => {
 
         // Sync active view (whiteboard/code) across users
         socket.on('view-change', ({ roomId, view }) => {
-            socket.to(roomId).emit('view-change', { view });
+            socket.to(roomId).emit('view-change', { view, userId: user._id.toString() });
         });
 
         // --- WebRTC Signaling ---
+
+        // Wait until the recipient has installed its signaling listeners.
+        socket.on('voice-ready', ({ roomId }) => {
+            if (socket.data.voiceRoom === roomId) return;
+            socket.data.voiceRoom = roomId;
+            socket.to(roomId).emit('voice-ready', { socketId: socket.id });
+        });
 
         // A peer wants to signal another peer (handshake)
         socket.on("sending-signal", payload => {
             // payload: { userToSignal, callerId, signal }
             io.to(payload.userToSignal).emit('user-joined-signal', {
                 signal: payload.signal,
-                callerId: payload.callerId,
-                user: payload.user // pass caller info
+                callerId: socket.id,
+                user: { _id: user._id, name: user.name, avatar: user.avatar }
             });
         });
 
@@ -380,35 +338,34 @@ export default (io) => {
         });
 
         // Sync live cursors (high-frequency)
-        socket.on('cursor-move', ({ roomId, data }) => {
+        socket.on('cursor-move', ({ roomId, data, x, y, color }) => {
             // data: { x, y, user, color }
-            socket.to(roomId).volatile.emit('cursor-move', { ...data, socketId: socket.id });
+            socket.to(roomId).volatile.emit('cursor-move', {
+                x: data?.x ?? x, y: data?.y ?? y, color: data?.color ?? color,
+                name: user.name, user: user.name, userId: user._id.toString(), socketId: socket.id,
+            });
         });
 
         // ── Yjs CRDT Relay ──
 
-        // Client joins a Yjs room — send the full document state
-        socket.on('yjs-join', async ({ roomId }) => {
-            try {
-                const doc = await getYjsDoc(roomId);
-                const state = Y.encodeStateAsUpdate(doc);
-                socket.emit('yjs-sync', Array.from(state));
-            } catch (err) {
-                log.error({ err, roomId }, 'yjs_join_error');
-            }
-        });
+        socket.on('yjs-join', ({ roomId }) => inOrder('code:' + roomId, () =>
+            withGuard(roomId, async () => {
+                const state = await syncCode(roomId);
+                socket.emit('yjs-sync', state, roomId);
+            })
+        ));
 
-        // Relay incremental Yjs updates to other clients in the room
-        socket.on('yjs-update', async ({ roomId, update }) => {
-            try {
-                const doc = await getYjsDoc(roomId);
-                const uint8Update = new Uint8Array(update);
-                Y.applyUpdate(doc, uint8Update);
-                socket.to(roomId).emit('yjs-update', update);
-            } catch (err) {
-                log.error({ err, roomId }, 'yjs_update_error');
-            }
-        });
+        socket.on('yjs-update', ({ roomId, update }, ack) => inOrder('code:' + roomId, async () => {
+            let saved = false;
+            await withGuard(roomId, () => withEditorGuard(roomId, async () => {
+                if (!Array.isArray(update) && !(update instanceof Uint8Array)) throw new Error('Invalid update');
+                const bytes = new Uint8Array(update);
+                await syncCode(roomId, bytes);
+                socket.to(roomId).emit('yjs-update', bytes, roomId);
+                saved = true;
+            }));
+            if (typeof ack === 'function') ack({ saved });
+        }));
 
         // Relay Yjs awareness updates (cursor positions, selections, user names)
         socket.on('yjs-awareness', ({ roomId, update }) => {
@@ -422,10 +379,8 @@ export default (io) => {
             // Ghost cleanup: remove socket mapping
             const mapping = socketUserMap.get(socket.id);
             if (mapping) {
-                // Clean up presence for all rooms this socket was in
+                // Drop cached access for this socket’s rooms
                 for (const roomId of mapping.rooms) {
-                    const presenceKey = `${roomId}:${mapping.userId}`;
-                    userPresence.delete(presenceKey);
                     if (mapping.userId) {
                         evictRoomMember(roomId, mapping.userId);
                     }

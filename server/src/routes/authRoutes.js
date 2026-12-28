@@ -1,8 +1,8 @@
 import express from 'express';
 import passport from 'passport';
-import { signup, login, getMe, getUserCount, googleCallback, exchangeCode, googleTokenAuth } from '../controllers/authController.js';
+import { signup, login, getMe, updateMe, getUserCount, googleCallback, exchangeCode, googleTokenAuth } from '../controllers/authController.js';
 import { protect } from '../middleware/authMiddleware.js';
-import { validateAuthInput } from '../middleware/validationMiddleware.js';
+import { validateAuthInput, validateProfileUpdateInput } from '../middleware/validationMiddleware.js';
 import { rateLimitLogin, rateLimitSignup } from '../middleware/rateLimitHttpMiddleware.js';
 
 const router = express.Router();
@@ -24,5 +24,6 @@ router.get(
 
 // Protected routes
 router.get('/me', protect, getMe);
+router.put('/me', protect, validateProfileUpdateInput, updateMe);
 
 export default router;

@@ -1,6 +1,6 @@
 import { RateLimiterMemory } from 'rate-limiter-flexible';
 
-const drawLimiter = new RateLimiterMemory({ points: 10, duration: 1 });
+const drawLimiter = new RateLimiterMemory({ points: 100, duration: 1 });
 const chatLimiter = new RateLimiterMemory({ points: 5, duration: 1 });
 const codeLimiter = new RateLimiterMemory({ points: 15, duration: 1 });
 

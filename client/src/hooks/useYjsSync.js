@@ -2,26 +2,15 @@ import { useEffect, useRef, useCallback, useState } from 'react';
 import * as Y from 'yjs';
 import { MonacoBinding } from 'y-monaco';
 import * as awarenessProtocol from 'y-protocols/awareness';
-import * as encoding from 'lib0/encoding';
-import * as decoding from 'lib0/decoding';
-
-/**
- * Custom hook for CRDT-based collaborative code editing using Yjs + Monaco.
- * Replaces the old full-document-sync with efficient delta-based sync.
- *
- * @param {Object} options
- * @param {Object} options.socket - Socket.IO instance
- * @param {string} options.roomId - Current room ID
- * @param {Object} options.user - Current user object { _id, name }
- * @param {string} options.initialCode - Initial code to seed the document with
- * @returns {Object} { ydoc, provider, awareness, bindEditor, isReady }
- */
-const useYjsSync = ({ socket, roomId, user, initialCode = '' }) => {
+const useYjsSync = ({ socket, roomId, user, readOnly }) => {
     const ydocRef = useRef(null);
     const awarenessRef = useRef(null);
     const bindingRef = useRef(null);
     const [isReady, setIsReady] = useState(false);
-    const initializedRef = useRef(false);
+    const [saveState, setSaveState] = useState('');
+    const [peerCount, setPeerCount] = useState(1);
+    const userId = user?._id;
+    const name = user?.name;
 
     // User color for cursor (deterministic from user ID)
     const getUserColor = useCallback((userId) => {
@@ -39,8 +28,8 @@ const useYjsSync = ({ socket, roomId, user, initialCode = '' }) => {
 
     // Initialize Yjs document and awareness
     useEffect(() => {
-        if (!socket || !roomId || initializedRef.current) return;
-        initializedRef.current = true;
+        if (!socket || !roomId) return;
+
 
         const ydoc = new Y.Doc();
         ydocRef.current = ydoc;
@@ -50,18 +39,19 @@ const useYjsSync = ({ socket, roomId, user, initialCode = '' }) => {
 
         // Set local awareness state (cursor color + user name)
         awareness.setLocalStateField('user', {
-            name: user?.name || 'Anonymous',
-            color: getUserColor(user?._id),
-            colorLight: getUserColor(user?._id) + '33', // 20% opacity
+            name: name || 'Anonymous',
+            color: getUserColor(userId),
+            colorLight: getUserColor(userId) + '33', // 20% opacity
         });
 
         // ── Socket.IO → Yjs sync transport ──
 
         // When we receive a Yjs update from the server, apply it to our doc
-        const handleYjsUpdate = (data) => {
+        const handleYjsUpdate = (data, source) => {
+            if (source && source !== roomId) return;
             try {
                 const update = new Uint8Array(data);
-                Y.applyUpdate(ydoc, update);
+                Y.applyUpdate(ydoc, update, 'remote');
             } catch (err) {
                 console.error('Failed to apply Yjs update:', err);
             }
@@ -71,29 +61,65 @@ const useYjsSync = ({ socket, roomId, user, initialCode = '' }) => {
         const handleAwarenessUpdate = (data) => {
             try {
                 const update = new Uint8Array(data);
-                awarenessProtocol.applyAwarenessUpdate(awareness, update, null);
+                awarenessProtocol.applyAwarenessUpdate(awareness, update, 'remote');
             } catch (err) {
                 console.error('Failed to apply awareness update:', err);
             }
         };
 
-        // When the server sends the initial document state
-        const handleYjsSync = (data) => {
+        // Retain unacknowledged updates until MongoDB confirms the write.
+        // Retrying the same Yjs structs after a dropped ack is idempotent.
+        let pending = [];
+        let timer;
+        let sending = false;
+        let disposed = false;
+        let synced = false;
+        function flush() {
+            if (disposed || !synced || sending || !pending.length) return;
+            const count = pending.length;
+            const update = Y.mergeUpdates(pending);
+            sending = true;
+            socket.timeout(10000).emit('yjs-update', { roomId, update }, (error, result) => {
+                if (disposed) return;
+                sending = false;
+                if (!error && result?.saved) pending.splice(0, count);
+                if (!pending.length) return setSaveState('');
+                setSaveState(error || !result?.saved ? 'Unsaved · retrying' : 'Saving…');
+                timer = setTimeout(flush, error || !result?.saved ? 3000 : 120);
+            });
+        }
+
+        const handleYjsSync = (data, source) => {
+            if (source && source !== roomId) return;
             try {
-                const stateVector = new Uint8Array(data);
-                Y.applyUpdate(ydoc, stateVector);
-
-                // If the doc is empty and we have initial code, seed it
-                const ytext = ydoc.getText('monaco');
-                if (ytext.length === 0 && initialCode) {
-                    ytext.insert(0, initialCode);
-                }
-
+                Y.applyUpdate(ydoc, new Uint8Array(data), 'remote');
+                synced = true;
                 setIsReady(true);
-            } catch (err) {
-                console.error('Failed to sync Yjs state:', err);
+                flush();
+            } catch {
+                setSaveState('Sync failed');
             }
         };
+        const requestSync = () => socket.emit('yjs-join', { roomId });
+        const offline = () => {
+            synced = false;
+            setIsReady(false);
+        };
+        const beforeUnload = event => {
+            if (!pending.length) return;
+            flush();
+            event.preventDefault();
+            event.returnValue = true;
+        };
+        window.addEventListener('beforeunload', beforeUnload);
+        function flushOnExit() {
+            if (pending.length && socket.connected) {
+                socket.emit('yjs-update', { roomId, update: Y.mergeUpdates(pending) });
+            }
+        }
+        window.addEventListener('voxa-flush', flushOnExit);
+        socket.on('room-ready', requestSync);
+        socket.on('disconnect', offline);
 
         // Listen for server events
         socket.on('yjs-update', handleYjsUpdate);
@@ -102,16 +128,17 @@ const useYjsSync = ({ socket, roomId, user, initialCode = '' }) => {
 
         // When our local doc changes, send the update to the server
         const onDocUpdate = (update, origin) => {
-            if (origin === 'remote') return; // Don't echo back remote updates
-            socket.emit('yjs-update', {
-                roomId,
-                update: Array.from(update), // Convert Uint8Array to regular array for Socket.IO
-            });
+            if (origin === 'remote' || readOnly) return;
+            pending.push(update);
+            setSaveState('Saving…');
+            if (pending.length === 1) timer = setTimeout(flush, 120);
         };
         ydoc.on('update', onDocUpdate);
 
         // When awareness changes, broadcast
-        const onAwarenessChange = ({ added, updated, removed }) => {
+        const onAwarenessChange = ({ added, updated, removed }, origin) => {
+            setPeerCount(Math.max(1, awareness.getStates().size));
+            if (origin === 'remote' || !socket.connected) return;
             const changedClients = added.concat(updated).concat(removed);
             const update = awarenessProtocol.encodeAwarenessUpdate(awareness, changedClients);
             socket.emit('yjs-awareness', {
@@ -119,34 +146,40 @@ const useYjsSync = ({ socket, roomId, user, initialCode = '' }) => {
                 update: Array.from(update),
             });
         };
-        awareness.on('change', onAwarenessChange);
+        awareness.on('update', onAwarenessChange);
 
-        // Request initial sync from server
-        socket.emit('yjs-join', { roomId });
+        if (socket.connected) requestSync();
 
         // Cleanup
         return () => {
+            flushOnExit();
+            disposed = true;
+            clearTimeout(timer);
+            window.removeEventListener('beforeunload', beforeUnload);
+            window.removeEventListener('voxa-flush', flushOnExit);
+            socket.off('room-ready', requestSync);
+            socket.off('disconnect', offline);
             socket.off('yjs-update', handleYjsUpdate);
             socket.off('yjs-awareness', handleAwarenessUpdate);
             socket.off('yjs-sync', handleYjsSync);
             ydoc.off('update', onDocUpdate);
-            awareness.off('change', onAwarenessChange);
+            awareness.off('update', onAwarenessChange);
             awareness.destroy();
             ydoc.destroy();
             bindingRef.current?.destroy();
             ydocRef.current = null;
             awarenessRef.current = null;
             bindingRef.current = null;
-            initializedRef.current = false;
+            setSaveState('');
             setIsReady(false);
         };
-    }, [socket, roomId, user, initialCode, getUserColor]);
+    }, [socket, roomId, name, userId, readOnly, getUserColor]);
 
     /**
      * Bind the Yjs document to a Monaco editor instance.
      * Call this from the editor's onMount callback.
      */
-    const bindEditor = useCallback((editor, monacoInstance) => {
+    const bindEditor = useCallback((editor) => {
         if (!ydocRef.current || !awarenessRef.current) return;
 
         // Destroy previous binding if any
@@ -165,10 +198,10 @@ const useYjsSync = ({ socket, roomId, user, initialCode = '' }) => {
     }, []);
 
     return {
-        ydoc: ydocRef.current,
-        awareness: awarenessRef.current,
         bindEditor,
         isReady,
+        saveState,
+        peerCount,
     };
 };
 

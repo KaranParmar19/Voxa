@@ -1,15 +1,22 @@
-import { useEffect, useState, useRef, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { getRoom } from '../services/api';
+import { lazy, Suspense, useEffect, useState, useRef, useCallback } from 'react';
+import RoomSharing from '../components/RoomSharing';
+import { useLocation, useParams, useNavigate } from 'react-router-dom';
+
+import api, { getRoom, joinRoom } from '../services/api';
 import socket, { connectSocket } from '../services/socket';
 import { useAuth } from '../context/AuthContext';
 import Whiteboard from '../components/Whiteboard';
-import CodeEditor from '../components/CodeEditor';
+
 import Chat from '../components/Chat';
 import CommandPalette from '../components/CommandPalette';
 import useVoiceChat from '../hooks/useVoiceChat';
-import { Mic, MicOff, Copy, Check, LogOut, Users, Crown, Sparkles, PenLine, Code2, Maximize2, Minimize2, PanelRightClose, PanelRightOpen, Share2, Eye, EyeOff, Headphones, AudioLines, Volume2 } from 'lucide-react';
+import {
+    Mic, MicOff, Copy, Check, LogOut, Sparkles, PenLine, Code2,
+    Columns2, Maximize2, Minimize2, PanelRightClose, PanelRightOpen,
+    EyeOff, Headphones, AudioLines, Command, Keyboard, X, Edit3
+} from 'lucide-react';
+import { BrutalistMark } from '../components/Logo';
+import './workspace.css';
 
 /* ──────────────────────────────────────────────
    DESIGN TOKENS
@@ -32,17 +39,94 @@ const getTokens = (isDark) => ({
     panelShadow: '0 4px 16px rgba(12, 12, 14, 0.08), 0 1px 3px rgba(12, 12, 14, 0.05)',
 });
 
+const SHORTCUT_GROUPS = [
+    {
+        title: 'Whiteboard Tools',
+        items: [
+            { keys: ['V'], label: 'Select tool' },
+            { keys: ['P'], label: 'Pencil draw' },
+            { keys: ['E'], label: 'Object eraser' },
+            { keys: ['H'], label: 'Pan canvas (or Space)' },
+            { keys: ['R'], label: 'Rectangle' },
+            { keys: ['O'], label: 'Circle' },
+            { keys: ['T'], label: 'Text' },
+            { keys: ['S'], label: 'Sticky note' },
+            { keys: ['F'], label: 'Flowchart node' },
+            { keys: ['W'], label: 'Wireframe stencil' },
+            { keys: ['M'], label: 'Comment pin' },
+        ],
+    },
+    {
+        title: 'Canvas & History',
+        items: [
+            { keys: ['Ctrl', 'Z'], label: 'Undo' },
+            { keys: ['Ctrl', 'Y'], label: 'Redo' },
+            { keys: ['G'], label: 'Cycle grid (Plain / Dot / Blueprint)' },
+            { keys: ['Shift', '1'], label: 'Fit content to screen' },
+            { keys: ['Shift', '0'], label: 'Reset zoom to 100%' },
+            { keys: ['Shift', 'P'], label: 'Presentation mode' },
+            { keys: ['Shift', 'T'], label: 'Load sprint template' },
+            { keys: ['Del'], label: 'Delete selected' },
+        ],
+    },
+    {
+        title: 'Studio Shell & Audio',
+        items: [
+            { keys: ['Ctrl', 'K'], label: 'Open Command Palette' },
+            { keys: ['Alt', '1'], label: 'Whiteboard view' },
+            { keys: ['Alt', '2'], label: 'Split view (Board + Code)' },
+            { keys: ['Alt', '3'], label: 'Code editor view' },
+            { keys: ['Shift', 'M'], label: 'Mute / unmute microphone' },
+            { keys: ['?'], label: 'Toggle keyboard shortcuts' },
+        ],
+    },
+];
+
 /* ──────────────────────────────────────────────
    MAIN ROOM COMPONENT
    ────────────────────────────────────────────── */
+const CodeEditor = lazy(() => import('../components/CodeEditor'));
+
 const Room = () => {
-    const { roomId } = useParams();
+    const roomId = useParams().roomId?.toUpperCase();
     const navigate = useNavigate();
     const { user } = useAuth();
+    const location = useLocation();
+    const [sharing, setSharing] = useState(false);
     const [room, setRoom] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
-    const [activeView, setActiveView] = useState('whiteboard');
+    const [activeView, setView] = useState(() => {
+        try {
+            const raw = localStorage.getItem('voxa:studio-prefs');
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (['whiteboard', 'split', 'code'].includes(parsed?.defaultView)) {
+                    return parsed.defaultView;
+                }
+            }
+        } catch {
+            // Ignore storage errors
+        }
+        return 'whiteboard';
+    });
+    const [editorOpened, setEditorOpened] = useState(() => activeView === 'code' || activeView === 'split');
+    const [splitRatio, setSplitRatio] = useState(() => {
+        const saved = localStorage.getItem(`room-split-ratio-${roomId}`);
+        const parsed = saved ? parseFloat(saved) : 50;
+        return Number.isFinite(parsed) ? Math.max(25, Math.min(75, parsed)) : 50;
+    });
+    const [isDraggingSplit, setIsDraggingSplit] = useState(false);
+    const [isEditingTitle, setIsEditingTitle] = useState(false);
+    const [customTitle, setCustomTitle] = useState('');
+    const [copiedCodePill, setCopiedCodePill] = useState(false);
+    const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+
+    const setActiveView = useCallback(view => {
+        if (view === 'code' || view === 'split') setEditorOpened(true);
+        setView(view);
+    }, []);
+
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [toasts, setToasts] = useState([]);
     const [connectionStatus, setConnectionStatus] = useState('connecting');
@@ -50,17 +134,19 @@ const Room = () => {
     const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
     const [isDarkMode, setIsDarkMode] = useState(false);
 
-    // ── Presence Awareness ──
-    const [presenceMap, setPresenceMap] = useState({}); // userId → { view, speaking, lastActivity }
+    // Presence Awareness
+    const [presenceMap, setPresenceMap] = useState({});
     const idleTimerRef = useRef(null);
-    const IDLE_TIMEOUT_MS = 2 * 60 * 1000; // 2 minutes
 
     const t = getTokens(isDarkMode);
 
     const mainPanelRef = useRef(null);
+    const workspacePaneRef = useRef(null);
     const notifiedUsersRef = useRef(new Set());
 
-    const { peers, isMuted, toggleMute, loopbackActive, toggleLoopback } = useVoiceChat(roomId, user, socket);
+    const {
+        peers, voiceError, isMuted, toggleMute, loopbackActive, toggleLoopback, isSpeaking, audioLevel
+    } = useVoiceChat(room ? roomId : null, user, socket);
 
     const [sidebarWidth, setSidebarWidth] = useState(() => {
         const saved = localStorage.getItem(`room-sidebar-width-${roomId}`);
@@ -68,22 +154,39 @@ const Room = () => {
     });
     const [isSidebarOpen, setIsSidebarOpen] = useState(() => {
         const saved = localStorage.getItem(`room-sidebar-open-${roomId}`);
-        return saved !== 'false';
+        return !isMobile && saved !== 'false';
     });
+    const draft = useRef('');
+    const [unread, setUnread] = useState(0);
+
+    useEffect(() => {
+        const count = () => setUnread(n => n + 1);
+        if (isFullscreen || !isSidebarOpen) socket.on('chat-message', count);
+        return () => socket.off('chat-message', count);
+    }, [isSidebarOpen, isFullscreen]);
+
     const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
 
     const addToast = useCallback((message, type = 'info') => {
         const id = Date.now() + Math.random();
         setToasts(prev => [...prev, { id, message, type }]);
-        setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 4000);
+        setTimeout(() => setToasts(prev => prev.filter(item => item.id !== id)), 4000);
     }, []);
 
+    useEffect(() => {
+        if (voiceError) addToast(voiceError, 'error');
+    }, [voiceError, addToast]);
+
     const toggleFullscreen = () => {
+        if (!mainPanelRef.current?.requestFullscreen) {
+            addToast('Fullscreen is unavailable in this browser.', 'warning');
+            return;
+        }
         if (!mainPanelRef.current) return;
         if (!document.fullscreenElement) {
-            mainPanelRef.current.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => { });
+            mainPanelRef.current.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => addToast('Fullscreen request failed.', 'error'));
         } else {
-            document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => { });
+            document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => addToast('Fullscreen request failed.', 'error'));
         }
     };
 
@@ -94,40 +197,128 @@ const Room = () => {
     }, []);
 
     useEffect(() => {
-        const onResize = () => setIsMobile(window.innerWidth < 768);
+        const onResize = () => {
+            const narrow = window.innerWidth < 768;
+            if (narrow !== isMobile) {
+                setIsMobile(narrow);
+                setIsSidebarOpen(!narrow && localStorage.getItem(`room-sidebar-open-${roomId}`) !== 'false');
+            }
+        };
         window.addEventListener('resize', onResize);
         return () => window.removeEventListener('resize', onResize);
-    }, []);
+    }, [isMobile, roomId]);
 
     useEffect(() => {
         localStorage.setItem(`room-sidebar-width-${roomId}`, sidebarWidth);
-        localStorage.setItem(`room-sidebar-open-${roomId}`, isSidebarOpen);
-    }, [sidebarWidth, isSidebarOpen, roomId]);
+        if (!isMobile) localStorage.setItem(`room-sidebar-open-${roomId}`, isSidebarOpen);
+    }, [sidebarWidth, isSidebarOpen, roomId, isMobile]);
 
-    // Command Palette Keyboard Shortcut
+    useEffect(() => {
+        if (roomId) localStorage.setItem(`room-split-ratio-${roomId}`, String(Math.round(splitRatio)));
+    }, [splitRatio, roomId]);
+
+    const switchView = useCallback((view) => {
+        setFollowingId(null);
+        setActiveView(view);
+        socket.emit('view-change', { roomId, view: view === 'split' ? 'code' : view });
+    }, [roomId, setActiveView]);
+
+    const copyQuickInvite = useCallback(async () => {
+        if (room?.inviteOnly) {
+            addToast('Ask the host for a new invitation.');
+            return;
+        }
+        try {
+            await navigator.clipboard.writeText(`${window.location.origin}/room/${roomId}`);
+            setCopiedCodePill(true);
+            addToast('Invite link copied!');
+            setTimeout(() => setCopiedCodePill(false), 1800);
+        } catch {
+            addToast('Copy the room URL from your address bar.', 'error');
+        }
+    }, [room?.inviteOnly, roomId, addToast]);
+
+    // Global Keyboard Shortcuts (Command Palette, Shortcuts ?, Mic Shift+M, Views Alt+1/2/3)
     useEffect(() => {
         const down = (e) => {
-            if (e.key === 'k' && (e.metaKey || e.ctrlKey)) {
+            if (document.querySelector('.studio-sharing[open]')) return;
+            if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) {
                 e.preventDefault();
+                setIsShortcutsOpen(false);
                 setIsCommandPaletteOpen((open) => !open);
+                return;
+            }
+            if (e.key === 'Escape' && isShortcutsOpen) {
+                e.preventDefault();
+                setIsShortcutsOpen(false);
+                return;
+            }
+            const inInput = e.target?.closest?.('input, textarea, select, [contenteditable], .monaco-editor');
+            if (inInput) return;
+
+            if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                e.preventDefault();
+                setIsCommandPaletteOpen(false);
+                setIsShortcutsOpen(prev => !prev);
+                return;
+            }
+            if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'm') {
+                e.preventDefault();
+                toggleMute();
+                return;
+            }
+            if (e.altKey && !e.ctrlKey && !e.metaKey) {
+                if (e.key === '1') { e.preventDefault(); switchView('whiteboard'); }
+                else if (e.key === '2') { e.preventDefault(); switchView('split'); }
+                else if (e.key === '3') { e.preventDefault(); switchView('code'); }
             }
         };
-        document.addEventListener('keydown', down);
-        return () => document.removeEventListener('keydown', down);
-    }, []);
+        window.addEventListener('keydown', down);
+        return () => window.removeEventListener('keydown', down);
+    }, [isShortcutsOpen, toggleMute, switchView]);
 
     const handleExecuteCommand = (commandId) => {
-        // We broadcast an event on the window object so that child components
-        // like Whiteboard can listen for specific command intents natively.
+        const canvasCommands = [
+            'tool-', 'view-zoom-', 'view-grid-', 'action-clear',
+            'action-export', 'action-template', 'action-present'
+        ];
+        const needsCanvas = canvasCommands.some(prefix => commandId.startsWith(prefix));
+        if (needsCanvas && activeView === 'code') {
+            setActiveView('whiteboard');
+            setFollowingId(null);
+        }
+
         window.dispatchEvent(new CustomEvent('voxa-command', { detail: { commandId } }));
 
-        // Handle generic/global commands here
         switch (commandId) {
+            case 'view-board':
+                switchView('whiteboard');
+                break;
+            case 'view-split':
+                switchView(activeView === 'split' ? 'whiteboard' : 'split');
+                break;
+            case 'view-code':
+                switchView('code');
+                break;
+            case 'action-mic':
+                toggleMute();
+                break;
+            case 'action-copy-invite':
+                copyQuickInvite();
+                break;
+            case 'action-shortcuts':
+                setIsShortcutsOpen(true);
+                break;
             case 'action-sidebar':
+                setUnread(0);
                 setIsSidebarOpen(prev => !prev);
                 break;
+            case 'nav-dashboard':
             case 'action-leave':
                 navigate('/dashboard');
+                break;
+            case 'nav-settings':
+                navigate('/settings');
                 break;
             default:
                 break;
@@ -136,16 +327,43 @@ const Room = () => {
 
     /* ── Room data & socket logic ── */
     useEffect(() => {
+        let cancelled = false;
+        setError(null);
+        setLoading(true);
         const fetchRoom = async () => {
-            try { const data = await getRoom(roomId); setRoom(data); }
-            catch (err) { setError(err.response?.data?.message || 'Failed to fetch room'); }
-            finally { setLoading(false); }
+            try {
+                if (location.pathname.startsWith('/join/')) {
+                    const token = new URLSearchParams(location.search).get('invite');
+                    const { data } = await api.post('/invites/join', { token, roomId });
+                    if (!cancelled) navigate('/room/' + data.roomId, { replace: true });
+                    return;
+                }
+                const data = await getRoom(roomId).catch(async err => {
+                    if (cancelled || err.response?.data?.code !== 'JOIN_REQUIRED') throw err;
+                    await joinRoom(roomId);
+                    return getRoom(roomId);
+                });
+                if (!cancelled) {
+                    setRoom(data);
+                    setCustomTitle(data?.name || '');
+                }
+            } catch (err) {
+                if (!cancelled) {
+                    setError(err.response?.data?.message || 'Failed to fetch room');
+                    setLoading(false);
+                }
+            } finally {
+                if (!cancelled && !location.pathname.startsWith('/join/')) setLoading(false);
+            }
         };
         if (roomId) fetchRoom();
-    }, [roomId]);
+        return () => { cancelled = true; };
+    }, [roomId, location.pathname, location.search, navigate]);
 
+    const loadedRoom = room?.roomId;
+    const boardVersion = room?.version;
     useEffect(() => {
-        if (!user || !room) return;
+        if (!user || loadedRoom !== roomId) return;
         const onUserJoined = (newUser) => {
             if (!notifiedUsersRef.current.has(newUser._id)) {
                 notifiedUsersRef.current.add(newUser._id);
@@ -158,35 +376,62 @@ const Room = () => {
             });
         };
         const onUserLeft = (data) => {
-            setRoom(prev => {
-                if (!prev) return prev;
-                const p = prev.participants.find(part => part._id === data._id || (data.socketId && part.socketId === data.socketId));
-                if (p) {
-                    if (notifiedUsersRef.current.has(p._id)) {
-                        notifiedUsersRef.current.delete(p._id);
-                        addToast(`${p.name} left the room`);
-                    }
-                } else if (data.name && notifiedUsersRef.current.has(data._id)) {
-                    notifiedUsersRef.current.delete(data._id);
-                    addToast(`${data.name} left the room`);
-                }
-                return { ...prev, participants: prev.participants.filter(part => part._id !== data._id && part.socketId !== data.socketId) };
-            });
+            if (data.stillOnline) return;
+            setFollowingId(id => id === data._id ? null : id);
+            if (data.name && notifiedUsersRef.current.delete(data._id)) addToast(`${data.name} left the room`);
+            setRoom(prev => prev && ({
+                ...prev, participants: prev.participants.filter(part =>
+                    part._id !== data._id && (!data.socketId || part.socketId !== data.socketId)),
+            }));
         };
+        let joined = false;
         const handleConnect = () => {
-            setConnectionStatus('connected');
-            socket.emit('join-room', { roomId });
+            setConnectionStatus('connecting');
+            socket.emit('join-room', { roomId, version: joined ? null : boardVersion });
+            joined = true;
         };
+        const handleReady = ({ participantRoles, inviteOnly, online } = {}) => {
+            setConnectionStatus('connected');
+            if (online) {
+                notifiedUsersRef.current = new Set(online.map(person => person._id));
+                setFollowingId(id => notifiedUsersRef.current.has(id) ? id : null);
+                setRoom(prev => prev && ({ ...prev, participants: online, participantRoles, inviteOnly }));
+            }
+        };
+        const reconnect = () => setConnectionStatus('reconnecting');
         const handleDisconnect = () => setConnectionStatus('offline');
         const handleSocketError = (payload) => {
-            if (payload?.message) addToast(payload.message, 'error');
+            if (payload?.code === 'ROOM_FORBIDDEN') {
+                setError('You no longer have access to this room.');
+                setRoom(null);
+            } else if (payload?.message) addToast(payload.message, 'error');
         };
         const handleRateLimited = (payload) => {
+            if (payload?.event === 'draw') addToast('Drawing too fast. Some changes were not saved.', 'warning');
             if (payload?.event === 'chat') addToast('Too many chat messages. Slow down.', 'warning');
         };
 
-        connectSocket();
-        if (socket.connected) handleConnect();
+        const onAccess = ({ inviteOnly }) => setRoom(prev => ({ ...prev, inviteOnly }));
+        const onRole = ({ userId, role }) => {
+            setRoom(prev => ({ ...prev, participantRoles: { ...prev.participantRoles, [userId]: role } }));
+            if (user._id === userId) addToast(role === 'viewer' ? 'You now have view-only access.' : 'You can now edit.');
+        };
+        const onRemoved = () => {
+            setError('The host removed you from this room.');
+            setRoom(null);
+        };
+        const onRoomRenamed = ({ name } = {}) => {
+            if (typeof name === 'string' && name.trim()) {
+                setRoom(prev => prev && ({ ...prev, name }));
+                setCustomTitle(name);
+            }
+        };
+        socket.on('access-changed', onAccess);
+        socket.on('role-changed', onRole);
+        socket.on('removed-from-room', onRemoved);
+        socket.on('room-renamed', onRoomRenamed);
+        socket.on('room-ready', handleReady);
+        socket.on('connect_error', handleDisconnect);
 
         socket.on('connect', handleConnect);
         socket.on('disconnect', handleDisconnect);
@@ -194,10 +439,20 @@ const Room = () => {
         socket.on('user-left', onUserLeft);
         socket.on('error-message', handleSocketError);
         socket.on('rate-limited', handleRateLimited);
-        socket.io?.on('reconnect_attempt', () => setConnectionStatus('reconnecting'));
+        socket.io?.on('reconnect_attempt', reconnect);
+        if (socket.connected) handleConnect();
+        else connectSocket();
 
         return () => {
-            socket.emit('leave-room', { roomId });
+            window.dispatchEvent(new Event('voxa-flush'));
+            if (socket.connected) socket.emit('leave-room', { roomId });
+            socket.io?.off('reconnect_attempt', reconnect);
+            socket.off('connect_error', handleDisconnect);
+            socket.off('access-changed', onAccess);
+            socket.off('role-changed', onRole);
+            socket.off('removed-from-room', onRemoved);
+            socket.off('room-renamed', onRoomRenamed);
+            socket.off('room-ready', handleReady);
             socket.off('connect', handleConnect);
             socket.off('disconnect', handleDisconnect);
             socket.off('user-joined', onUserJoined);
@@ -206,21 +461,19 @@ const Room = () => {
             socket.off('rate-limited', handleRateLimited);
             socket.disconnect();
         };
-    }, [roomId, user, room?._id]);
+    }, [roomId, user, loadedRoom, boardVersion, addToast]);
 
     useEffect(() => {
-        const handler = (data) => setActiveView(data.view);
+        const handler = (data) => {
+            if (followingId && data.userId === followingId && ['code', 'whiteboard'].includes(data.view)) {
+                setActiveView(data.view);
+            }
+        };
         socket.on('view-change', handler);
         return () => socket.off('view-change', handler);
-    }, []);
+    }, [followingId, setActiveView]);
 
-    useEffect(() => {
-        const onThemeToggle = (darkMode) => setIsDarkMode(darkMode);
-        socket.on('toggle-theme', onThemeToggle);
-        return () => socket.off('toggle-theme', onThemeToggle);
-    }, []);
-
-    // ── Presence: listen for updates from other users ──
+    // Presence: listen for updates from other users
     useEffect(() => {
         const handlePresenceUpdate = (data) => {
             if (data.status === 'offline') {
@@ -240,7 +493,7 @@ const Room = () => {
             const map = {};
             const arr = Array.isArray(presenceArray) ? presenceArray : (presenceArray && typeof presenceArray === 'object' ? Object.values(presenceArray) : []);
             arr.forEach(p => { if (p && p.userId) map[p.userId] = p; });
-            setPresenceMap(prev => ({ ...prev, ...map }));
+            setPresenceMap(map);
         };
         socket.on('presence-update', handlePresenceUpdate);
         socket.on('presence-sync', handlePresenceSync);
@@ -250,59 +503,95 @@ const Room = () => {
         };
     }, []);
 
-    // ── Presence: broadcast own state + idle detection ──
+    // Presence: broadcast own state + idle detection
     const broadcastPresence = useCallback((overrides = {}) => {
         socket.emit('presence-update', {
             roomId,
-            view: activeView,
-            speaking: !isMuted,
+            view: activeView === 'split' ? 'code' : activeView,
+            speaking: !isMuted && isSpeaking,
             ...overrides,
         });
-    }, [roomId, activeView, isMuted]);
+    }, [roomId, activeView, isMuted, isSpeaking]);
 
-    // Reset idle timer on user activity
+    const idle = useRef(false);
     const resetIdleTimer = useCallback(() => {
         if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
-        broadcastPresence({ idle: false });
+        if (idle.current) broadcastPresence({ idle: false });
+        idle.current = false;
         idleTimerRef.current = setTimeout(() => {
+            idle.current = true;
             broadcastPresence({ idle: true });
-        }, IDLE_TIMEOUT_MS);
+        }, 120_000);
     }, [broadcastPresence]);
 
     useEffect(() => {
         const events = ['mousemove', 'keydown', 'mousedown', 'touchstart'];
         events.forEach(ev => window.addEventListener(ev, resetIdleTimer, { passive: true }));
-        resetIdleTimer(); // Start timer
+        resetIdleTimer();
         return () => {
             events.forEach(ev => window.removeEventListener(ev, resetIdleTimer));
             if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
         };
     }, [resetIdleTimer]);
 
-    // Broadcast presence when view or mute changes
     useEffect(() => {
-        broadcastPresence();
-    }, [activeView, isMuted, broadcastPresence]);
+        if (connectionStatus === 'connected' || socket.connected) broadcastPresence();
+    }, [activeView, isMuted, isSpeaking, broadcastPresence, connectionStatus]);
 
     const toggleTheme = () => {
-        const newMode = !isDarkMode;
-        setIsDarkMode(newMode);
-        socket.emit('toggle-theme', { roomId, darkMode: newMode });
+        setIsDarkMode(prev => !prev);
     };
 
-    const switchView = (view) => {
-        setActiveView(view);
-        socket.emit('view-change', { roomId, view });
-    };
-
-    // ── Presence helper: get ring color and tooltip for a participant ──
     const getPresenceInfo = (participantId) => {
+        const isSelf = participantId === user?._id;
         const p = presenceMap[participantId];
-        if (!p) return { ring: 'var(--border)', tooltip: 'Offline', glow: 'none' };
-        if (p.idle) return { ring: 'var(--voxa-yellow)', tooltip: 'Idle', glow: 'none' };
-        if (p.speaking) return { ring: 'var(--voxa-coral)', tooltip: `Speaking • ${p.view === 'code' ? 'Code Editor' : 'Whiteboard'}`, glow: 'none' };
-        if (p.view === 'code') return { ring: 'var(--voxa-blue)', tooltip: 'Code Editor', glow: 'none' };
-        return { ring: 'var(--voxa-green)', tooltip: 'Whiteboard', glow: 'none' };
+        if (isSelf && !isMuted && isSpeaking) {
+            return { ring: '#F23B13', tooltip: 'Speaking · Active', speaking: true };
+        }
+        if (!p) return { ring: 'var(--border)', tooltip: isSelf ? 'Online' : 'Connected', speaking: false };
+        if (p.idle) return { ring: '#D97706', tooltip: 'Idle', speaking: false };
+        if (p.speaking) return { ring: '#F23B13', tooltip: `Speaking · ${p.view === 'code' ? 'Code Editor' : 'Whiteboard'}`, speaking: true };
+        if (p.view === 'code') return { ring: '#0C0C0E', tooltip: 'Code Editor', speaking: false };
+        return { ring: '#059669', tooltip: 'Whiteboard', speaking: false };
+    };
+
+    const commitRoomTitle = useCallback(async () => {
+        setIsEditingTitle(false);
+        const trimmed = customTitle.trim();
+        if (!trimmed || trimmed === room?.name) {
+            setCustomTitle(room?.name || '');
+            return;
+        }
+        try {
+            const { data } = await api.patch(`/rooms/${roomId}`, { name: trimmed });
+            const nextName = data?.room?.name || trimmed;
+            setRoom(prev => prev && ({ ...prev, name: nextName }));
+            setCustomTitle(nextName);
+            addToast('Room title updated.');
+        } catch (err) {
+            setCustomTitle(room?.name || '');
+            addToast(err.response?.data?.message || 'Could not rename room.', 'error');
+        }
+    }, [customTitle, room?.name, roomId, addToast]);
+
+    const handleSplitMouseDown = (e) => {
+        e.preventDefault();
+        const container = workspacePaneRef.current;
+        if (!container) return;
+        const rect = container.getBoundingClientRect();
+        setIsDraggingSplit(true);
+
+        const onMouseMove = (moveEvent) => {
+            const pct = ((moveEvent.clientX - rect.left) / Math.max(1, rect.width)) * 100;
+            setSplitRatio(Math.max(25, Math.min(75, pct)));
+        };
+        const onMouseUp = () => {
+            setIsDraggingSplit(false);
+            document.removeEventListener('mousemove', onMouseMove);
+            document.removeEventListener('mouseup', onMouseUp);
+        };
+        document.addEventListener('mousemove', onMouseMove);
+        document.addEventListener('mouseup', onMouseUp);
     };
 
     /* ═══ LOADING ═══ */
@@ -310,10 +599,10 @@ const Room = () => {
         return (
             <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: t.bg }}>
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px' }}>
-                    <div style={{ width: '44px', height: '44px', borderRadius: '50%', background: 'var(--voxa-coral-soft)', color: 'var(--voxa-coral)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <div style={{ width: '44px', height: '44px', borderRadius: '50%', background: 'var(--voxa-coral-soft)', color: 'var(--voxa-coral)', border: '1.5px solid #0C0C0E', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                         <Sparkles size={20} />
                     </div>
-                    <p style={{ fontSize: '13px', color: t.text3 }}>Opening room…</p>
+                    <p style={{ fontSize: '13px', fontFamily: 'var(--font-mono)', color: t.text3 }}>Opening studio room…</p>
                 </div>
             </div>
         );
@@ -323,15 +612,15 @@ const Room = () => {
     if (error) {
         return (
             <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: t.bg }}>
-                <div style={{ maxWidth: '380px', textAlign: 'center', padding: '40px', borderRadius: '8px', border: `1px solid ${t.border}`, backgroundColor: t.surface }}>
-                    <div style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: 'var(--color-bad-soft)', border: '1px solid var(--color-bad)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px', color: 'var(--color-bad)' }}>
+                <div style={{ maxWidth: '380px', textAlign: 'center', padding: '40px', borderRadius: '14px', border: '2px solid #0C0C0E', boxShadow: '5px 5px 0 #0C0C0E', backgroundColor: t.surface }}>
+                    <div style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: 'var(--color-bad-soft)', border: '1.5px solid var(--color-bad)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px', color: 'var(--color-bad)' }}>
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                         </svg>
                     </div>
-                    <h2 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--color-bad)', marginBottom: '8px' }}>Room unavailable</h2>
+                    <h2 style={{ fontSize: '24px', fontFamily: 'var(--font-poster)', textTransform: 'uppercase', color: '#0C0C0E', marginBottom: '8px' }}>Room unavailable</h2>
                     <p style={{ fontSize: '14px', color: t.text3, marginBottom: '24px' }}>{error}</p>
-                    <button onClick={() => navigate('/dashboard')} className="primary-action" style={{ padding: '12px 24px', borderRadius: t.r10, border: 'none', background: t.gradient, color: 'white', fontWeight: 600, fontSize: '14px', cursor: 'pointer' }}>
+                    <button onClick={() => navigate('/dashboard')} className="primary-action" style={{ padding: '12px 24px', borderRadius: '999px', border: '1.5px solid #0C0C0E', background: '#F23B13', color: '#FAF4EC', fontWeight: 700, fontSize: '14px', cursor: 'pointer' }}>
                         Back to Dashboard
                     </button>
                 </div>
@@ -339,371 +628,313 @@ const Room = () => {
         );
     }
 
+    const host = room?.host?._id === user?._id && Boolean(user?._id);
+    const readOnly = room?.host?._id !== user?._id && room?.participantRoles?.[user?._id] === 'viewer';
+    const displayRoomName = customTitle || room?.name || 'Untitled Room';
+    const isSplit = activeView === 'split';
+
     /* ═══ MAIN ROOM ═══ */
     return (
         <div
             ref={mainPanelRef}
+            className="voxa-studio"
+            data-dark={isDarkMode}
             data-lenis-prevent
             style={{ position: 'fixed', inset: 0, overflow: 'hidden', color: t.text1, display: 'flex', backgroundColor: t.bg }}
         >
 
-            {/* ═══════════════ CANVAS LAYER (Z-INDEX 0) ═══════════════ */}
+            {/* ═══════════════ WORKSPACE CANVAS & CODE LAYER (Z-INDEX 0) ═══════════════ */}
             <div
+                ref={workspacePaneRef}
+                className={`studio-workspace ${isSplit ? 'is-split' : ''}`}
                 style={{
-                    position: 'absolute', inset: 0, zIndex: 0,
-                    right: isSidebarOpen && !isFullscreen && !isMobile ? `${sidebarWidth}px` : 0,
-                    transition: 'right 0.3s cubic-bezier(0.16,1,0.3,1)',
+                    position: 'absolute',
+                    inset: 'var(--head) 0 0',
+                    zIndex: 0,
+                    right: isSidebarOpen && !isFullscreen && !isMobile ? `min(${sidebarWidth}px, 44vw)` : 0,
+                    display: 'flex',
+                    flexDirection: 'row',
+                    transition: isDraggingSplit ? 'none' : 'right 0.3s cubic-bezier(0.16,1,0.3,1)',
                 }}
             >
-                <div style={{ display: activeView === 'whiteboard' ? 'block' : 'none', width: '100%', height: '100%' }}>
-                    <Whiteboard roomId={roomId} followingId={followingId} initialData={room} isDarkMode={isDarkMode} onToggleTheme={toggleTheme} />
+                <div
+                    style={{
+                        display: (activeView === 'whiteboard' || isSplit) ? 'block' : 'none',
+                        position: 'relative',
+                        width: isSplit ? `${splitRatio}%` : '100%',
+                        height: '100%',
+                        minWidth: 0,
+                        flexShrink: 0,
+                    }}
+                >
+                    <Whiteboard
+                        readOnly={readOnly}
+                        onError={message => addToast(message, 'error')}
+                        active={activeView === 'whiteboard' || isSplit}
+                        roomId={roomId}
+                        followingId={followingId}
+                        initialData={room}
+                        isDarkMode={isDarkMode}
+                        onToggleTheme={toggleTheme}
+                        onOpenShortcuts={() => setIsShortcutsOpen(true)}
+                    />
                 </div>
-                <div style={{ display: activeView === 'code' ? 'block' : 'none', width: '100%', height: '100%', padding: '60px 16px 16px 16px', boxSizing: 'border-box' }}>
-                    <div style={{ width: '100%', height: '100%', borderRadius: t.r12, overflow: 'hidden', border: `1px solid ${t.border}` }}>
-                        <CodeEditor roomId={roomId} userName={user?.name} initialData={room} user={user} />
+
+                {isSplit && (
+                    <div
+                        role="separator"
+                        aria-orientation="vertical"
+                        aria-label="Resize whiteboard and code panels"
+                        data-testid="split-pane-divider"
+                        data-dragging={isDraggingSplit}
+                        title="Drag to resize · Double click to reset 50/50"
+                        className="studio-split-divider"
+                        onMouseDown={handleSplitMouseDown}
+                        onDoubleClick={() => setSplitRatio(50)}
+                    >
+                        <span className="studio-split-grip" />
+                    </div>
+                )}
+
+                <div
+                    style={{
+                        display: (activeView === 'code' || isSplit) ? 'block' : 'none',
+                        flex: 1,
+                        width: isSplit ? `${100 - splitRatio}%` : '100%',
+                        height: '100%',
+                        minWidth: 0,
+                        padding: 0,
+                        boxSizing: 'border-box',
+                    }}
+                >
+                    <div style={{ width: '100%', height: '100%', overflow: 'hidden' }}>
+                        {editorOpened && (
+                            <Suspense fallback={<p role="status" style={{ padding: 24, fontFamily: 'var(--font-mono)', fontSize: 13 }}>Opening editor…</p>}>
+                                <CodeEditor
+                                    key={readOnly ? 'viewer' : 'editor'}
+                                    readOnly={readOnly}
+                                    roomId={roomId}
+                                    userName={user?.name}
+                                    initialData={room}
+                                    user={user}
+                                    isDarkMode={isDarkMode}
+                                />
+                            </Suspense>
+                        )}
                     </div>
                 </div>
             </div>
 
             {/* ═══════════════ TOP NAVIGATION APP SHELL (Z-INDEX 10) ═══════════════ */}
-            <header
-                style={{
-                    position: 'absolute', top: 0, left: 0, right: isSidebarOpen && !isFullscreen && !isMobile ? `${sidebarWidth}px` : 0,
-                    height: '56px', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                    padding: '0 16px', pointerEvents: 'none', zIndex: 10,
-                    transition: 'right 0.3s cubic-bezier(0.16,1,0.3,1)',
-                }}
-            >
-                {/* Left: Project Info & Views - Slid in from Left */}
-                <div
-                    style={{ display: 'flex', alignItems: 'center', gap: '16px', pointerEvents: 'auto' }}
-                >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '6px 12px', backgroundColor: t.surface, backdropFilter: 'blur(12px)', borderRadius: t.r10, border: `1px solid ${t.borderHover}`, boxShadow: t.panelShadow }}>
-                        <div style={{ width: '28px', height: '28px', borderRadius: '6px', background: t.gradient, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                            <Sparkles size={14} color="white" />
+            <header className="studio-head">
+                <div className="studio-id">
+                    <BrutalistMark size={36} color="#f23b13" />
+                    <div className="studio-id-meta">
+                        <div className="studio-title-row">
+                            {isEditingTitle && host ? (
+                                <input
+                                    autoFocus
+                                    aria-label="Room title"
+                                    className="studio-title-input"
+                                    value={customTitle}
+                                    maxLength={80}
+                                    onChange={(e) => setCustomTitle(e.target.value)}
+                                    onBlur={commitRoomTitle}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            commitRoomTitle();
+                                        } else if (e.key === 'Escape') {
+                                            setCustomTitle(room?.name || '');
+                                            setIsEditingTitle(false);
+                                        }
+                                    }}
+                                />
+                            ) : (
+                                <>
+                                    <h1
+                                        title={displayRoomName}
+                                        onDoubleClick={() => host && setIsEditingTitle(true)}
+                                    >
+                                        {displayRoomName}
+                                    </h1>
+                                    {host && (
+                                        <button
+                                            type="button"
+                                            className="studio-title-edit-btn"
+                                            title="Rename room title"
+                                            aria-label="Rename room title"
+                                            onClick={() => setIsEditingTitle(true)}
+                                        >
+                                            <Edit3 size={12} />
+                                        </button>
+                                    )}
+                                </>
+                            )}
                         </div>
-                        <div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                <h1 style={{ fontSize: '13px', fontWeight: 600, color: t.text1, lineHeight: 1.2 }}>{room?.name}</h1>
-                                <div title={`Status: ${connectionStatus}`} style={{
-                                    width: '8px', height: '8px', borderRadius: '50%',
-                                    backgroundColor: connectionStatus === 'connected' ? 'var(--color-ok)' : connectionStatus === 'reconnecting' ? 'var(--color-accent)' : 'var(--color-bad)',
-                                    boxShadow: 'none'
-                                }} />
-                            </div>
-                            <div style={{ fontSize: '11px', color: t.text3 }}>Room: {room?.roomId}</div>
-                        </div>
-                    </div>
-
-                    {/* View Switcher inline */}
-                    <div style={{ display: 'flex', gap: '2px', backgroundColor: t.surface, backdropFilter: 'blur(12px)', padding: '4px', borderRadius: t.r10, border: `1px solid ${t.borderHover}`, boxShadow: t.panelShadow }}>
-                        {[
-                            { id: 'whiteboard', label: 'Whiteboard', icon: PenLine, activeColor: t.accent, activeBg: t.accentDim },
-                            { id: 'code', label: 'Code', icon: Code2, activeColor: isDarkMode ? '#34D399' : '#047857', activeBg: isDarkMode ? 'rgba(52,211,153,0.14)' : 'rgba(4,120,87,0.1)' },
-                        ].map(tab => (
-                            <button key={tab.id} onClick={() => switchView(tab.id)} style={{
-                                display: 'flex', alignItems: 'center', gap: '6px',
-                                padding: '6px 12px', borderRadius: '6px', border: 'none', cursor: 'pointer',
-                                fontSize: '12px', fontWeight: 500, transition: 'all 0.15s',
-                                backgroundColor: activeView === tab.id ? tab.activeBg : 'transparent',
-                                color: activeView === tab.id ? tab.activeColor : t.text3,
-                            }}>
-                                <tab.icon size={13} />
-                                {tab.label}
-                            </button>
-                        ))}
-                    </div>
-                </div>
-                {/* ═══════════════ CENTER: TOP FLOATING P2P VOICE ISLAND (MOCKUP VISION) ═══════════════ */}
-                <div
-                    style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        gap: '2px',
-                        pointerEvents: 'auto',
-                    }}
-                >
-                    <div
-                        style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '8px',
-                            padding: '4px 12px 4px 10px',
-                            backgroundColor: '#0F172A',
-                            borderRadius: '24px',
-                            border: '1px solid rgba(255, 255, 255, 0.12)',
-                            boxShadow: '0 8px 24px rgba(15, 23, 42, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.08)',
-                            backdropFilter: 'blur(16px)',
-                            color: '#FFFFFF',
-                        }}
-                    >
-                        {/* Status Icon */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', paddingRight: '4px', borderRight: '1px solid rgba(255, 255, 255, 0.12)' }}>
-                            <span style={{
-                                width: '6px', height: '6px', borderRadius: '50%',
-                                backgroundColor: isMuted ? '#EF4444' : '#10B981',
-                                boxShadow: isMuted ? 'none' : '0 0 8px #10B981',
-                            }} />
-                            <AudioLines size={14} color={isMuted ? '#94A3B8' : '#34D399'} />
-                        </div>
-
-                        {/* Participant Voice Chips */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            {/* You */}
-                            <div
-                                onClick={toggleMute}
-                                title={isMuted ? "You are muted, click to unmute" : "You are speaking live, click to mute"}
-                                style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '5px',
-                                    padding: '3px 8px',
-                                    borderRadius: '16px',
-                                    backgroundColor: isMuted ? 'rgba(239, 68, 68, 0.18)' : 'rgba(16, 185, 129, 0.22)',
-                                    border: `1px solid ${isMuted ? 'rgba(239, 68, 68, 0.35)' : 'rgba(16, 185, 129, 0.4)'}`,
-                                    cursor: 'pointer',
-                                    fontSize: '11px',
-                                    fontWeight: 600,
-                                    color: isMuted ? '#FCA5A5' : '#6EE7B7',
-                                    transition: 'all 0.15s ease',
-                                }}
+                        <div className="studio-status-row">
+                            <button
+                                type="button"
+                                className="studio-code-pill"
+                                title="Copy room invite link"
+                                onClick={copyQuickInvite}
                             >
-                                {isMuted ? <MicOff size={11} /> : <Volume2 size={11} />}
-                                <span>You</span>
-                            </div>
-
-                            {/* Other peers in the room */}
-                            {room?.participants?.filter(p => p._id !== user?._id).slice(0, 3).map((p) => {
-                                const presence = presenceMap[p._id];
-                                const isSpeaking = presence?.speaking && !presence?.idle;
-                                return (
-                                    <div
-                                        key={p._id}
-                                        style={{
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            gap: '5px',
-                                            padding: '3px 8px',
-                                            borderRadius: '16px',
-                                            backgroundColor: isSpeaking ? 'rgba(56, 189, 248, 0.2)' : 'rgba(255, 255, 255, 0.06)',
-                                            border: `1px solid ${isSpeaking ? 'rgba(56, 189, 248, 0.4)' : 'rgba(255, 255, 255, 0.08)'}`,
-                                            fontSize: '11px',
-                                            fontWeight: 500,
-                                            color: isSpeaking ? '#7DD3FC' : 'rgba(255, 255, 255, 0.75)',
-                                            transition: 'all 0.2s ease',
-                                        }}
-                                    >
-                                        {isSpeaking ? (
-                                            <Volume2 size={11} style={{ animation: 'pulse 1s infinite' }} />
-                                        ) : (
-                                            <span style={{ width: '5px', height: '5px', borderRadius: '50%', backgroundColor: presence?.idle ? '#F59E0B' : '#10B981' }} />
-                                        )}
-                                        <span>{p.name?.split(' ')[0] || 'Peer'}</span>
-                                    </div>
-                                );
-                            })}
-
-                            {/* Extra peers counter if > 3 */}
-                            {room?.participants?.filter(p => p._id !== user?._id).length > 3 && (
-                                <span style={{ fontSize: '10px', color: 'rgba(255, 255, 255, 0.45)', paddingLeft: '2px' }}>
-                                    +{room.participants.filter(p => p._id !== user?._id).length - 3}
-                                </span>
-                            )}
+                                {copiedCodePill ? <Check size={11} /> : <Copy size={11} />}
+                                <span>{room?.roomId}</span>
+                            </button>
+                            <span
+                                className="studio-sync-status"
+                                title={`Status: ${connectionStatus}`}
+                                aria-label={`Status: ${connectionStatus}`}
+                                data-status={connectionStatus}
+                            >
+                                {connectionStatus}{readOnly && ' · View only'}
+                            </span>
                         </div>
-
-                        {/* Loopback Test quick button */}
-                        <button
-                            onClick={toggleLoopback}
-                            title={loopbackActive ? "Stop loopback mic test" : "Test microphone (Loopback)"}
-                            style={{
-                                background: 'none',
-                                border: 'none',
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                padding: '3px',
-                                color: loopbackActive ? '#38BDF8' : 'rgba(255, 255, 255, 0.4)',
-                                transition: 'color 0.15s ease',
-                            }}
-                        >
-                            <Headphones size={13} />
-                        </button>
                     </div>
-
-                    {/* Sublabel matching the mockup */}
-                    <span
-                        style={{
-                            fontSize: '9.5px',
-                            fontWeight: 700,
-                            letterSpacing: '0.08em',
-                            textTransform: 'uppercase',
-                            color: 'var(--text-muted)',
-                            fontFamily: 'monospace',
-                            opacity: 0.85,
-                        }}
-                    >
-                        P2P voice
-                    </span>
                 </div>
 
-                {/* Right: Collaboration & Actions - Slid in from Right */}
-                <div
-                    style={{ display: 'flex', alignItems: 'center', gap: '8px', pointerEvents: 'auto' }}
-                >
-
-                    {/* Participants Stack with Presence Rings */}
-                    <div style={{ display: 'flex', alignItems: 'center', padding: '4px', backgroundColor: t.surface, backdropFilter: 'blur(12px)', borderRadius: '24px', border: `1px solid ${t.borderHover}`, boxShadow: t.panelShadow }}>
-                        <div style={{ display: 'flex', alignItems: 'center', paddingLeft: '4px' }}>
-                            {room?.participants?.slice(0, 4).map((p, idx) => {
-                                const presence = getPresenceInfo(p._id);
-                                return (
-                                    <div
-                                        key={p._id}
-                                        style={{ position: 'relative', marginLeft: idx === 0 ? 0 : '-8px', zIndex: 10 - idx, cursor: 'pointer' }}
-                                        title={`${p.name} • ${presence.tooltip}`}
-                                        onClick={() => p._id !== user?._id && setFollowingId(prev => prev === p._id ? null : p._id)}
-                                    >
-                                        {/* Presence Ring */}
-                                        <div style={{
-                                            width: '34px', height: '34px', borderRadius: '50%',
-                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                            background: `conic-gradient(${presence.ring} 0deg, ${presence.ring} 360deg)`,
-                                            boxShadow: presence.glow,
-                                            transition: 'all 0.3s ease',
-                                        }}>
-                                            <img
-                                                src={p.avatar || `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28"><rect width="28" height="28" rx="14" fill="%2321242c"/><text x="14" y="18" font-family="monospace" font-size="12" fill="%23f3f4f6" text-anchor="middle" font-weight="bold">${encodeURIComponent((p.name || 'U')[0].toUpperCase())}</text></svg>`}
-                                                alt={p.name}
-                                                style={{
-                                                    width: '28px', height: '28px', borderRadius: '50%',
-                                                    border: `2px solid ${t.bg}`,
-                                                    boxShadow: '0 2px 4px rgba(0,0,0,0.1)',
-                                                }}
-                                            />
-                                        </div>
-                                        {/* Speaking indicator pulse */}
-                                        {presenceMap[p._id]?.speaking && !presenceMap[p._id]?.idle && (
-                                            <div style={{
-                                                position: 'absolute', bottom: '-1px', right: '-1px',
-                                                width: '10px', height: '10px', borderRadius: '50%',
-                                                backgroundColor: 'var(--color-accent)', border: `2px solid ${t.bg}`,
-                                                animation: 'presence-pulse 1.5s ease-in-out infinite',
-                                            }} />
-                                        )}
-                                    </div>
-                                );
-                            })}
-                            {room?.participants?.length > 4 && (
-                                <div style={{
-                                    width: '34px', height: '34px', borderRadius: '50%',
-                                    backgroundColor: t.surfaceHover, border: `2px solid ${t.bg}`,
-                                    marginLeft: '-8px', position: 'relative', zIndex: 5,
-                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                    fontSize: '11px', fontWeight: 600, color: t.text2
-                                }}>
-                                    +{room.participants.length - 4}
-                                </div>
-                            )}
-                        </div>
-                        <div style={{ width: '1px', height: '16px', backgroundColor: t.border, margin: '0 8px' }} />
-                        <button onClick={() => {
-                            const link = `${window.location.origin}/room/${roomId}`;
-                            navigator.clipboard.writeText(link);
-                            addToast('Invite link copied!');
-                        }} style={{
-                            display: 'flex', alignItems: 'center', gap: '6px',
-                            padding: '6px 14px', borderRadius: '20px', border: 'none', cursor: 'pointer',
-                            backgroundColor: 'var(--accent-primary, #2563eb)', color: '#ffffff', fontWeight: 600, fontSize: '12px',
-                            boxShadow: '0 2px 8px rgba(37,99,235,0.25)', transition: 'background-color 0.15s',
-                        }} className="invite-btn">
-                            <Copy size={13} />
-                            Invite
+                {/* Panel Mode Switcher: Whiteboard / Split / Code */}
+                <div className="studio-views" role="group" aria-label="Workspace view">
+                    <button type="button" aria-pressed={activeView === 'whiteboard'} onClick={() => switchView('whiteboard')}>
+                        <PenLine size={15} /> Whiteboard
+                    </button>
+                    {!isMobile && (
+                        <button type="button" aria-pressed={activeView === 'split'} onClick={() => switchView('split')} title="Split view (Alt+2)">
+                            <Columns2 size={15} /> Split
                         </button>
+                    )}
+                    <button type="button" aria-pressed={activeView === 'code'} onClick={() => switchView('code')}>
+                        <Code2 size={16} /> Code
+                    </button>
+                </div>
+
+                {/* Live Collaborator Stack + Invite */}
+                <div className="studio-team">
+                    <div className="studio-peers">
+                        {room?.participants?.slice(0, 4).map(p => {
+                            const presence = getPresenceInfo(p._id);
+                            return (
+                                <button
+                                    type="button"
+                                    key={p._id}
+                                    data-speaking={presence.speaking}
+                                    style={{ borderColor: presence.ring }}
+                                    title={`${p.name} · ${presence.tooltip}`}
+                                    aria-pressed={followingId === p._id}
+                                    onClick={() => {
+                                        if (p._id === user?._id) return;
+                                        if (followingId !== p._id) setActiveView(presenceMap[p._id]?.view === 'code' ? 'code' : 'whiteboard');
+                                        setFollowingId(prev => prev === p._id ? null : p._id);
+                                    }}
+                                >
+                                    <img
+                                        alt={p.name}
+                                        src={p.avatar || `data:image/svg+xml,${encodeURIComponent(
+                                            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><text x="16" y="21" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="bold">' +
+                                            (p.name || '?').charAt(0).toUpperCase().replace(/[<>&]/g, '?') + '</text></svg>'
+                                        )}`}
+                                    />
+                                    {presence.speaking && <AudioLines size={14} />}
+                                </button>
+                            );
+                        })}
+                        {room?.participants?.length > 4 && <small>+{room.participants.length - 4}</small>}
                     </div>
+                    <button
+                        type="button"
+                        className="studio-invite"
+                        onClick={async () => {
+                            if (host) return setSharing(true);
+                            await copyQuickInvite();
+                        }}
+                    >
+                        <Copy size={14} /> Invite
+                    </button>
+                </div>
 
-                    {/* Window Controls */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', backgroundColor: t.surface, backdropFilter: 'blur(12px)', padding: '4px', borderRadius: t.r10, border: `1px solid ${t.borderHover}`, boxShadow: t.panelShadow }}>
-                        {/* Mic */}
-                        <button onClick={toggleMute} className={`icon-btn ${isMuted ? 'mic-muted' : 'mic-live'}`} title={isMuted ? "Unmute" : "Mute"}
-                            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '32px', height: '32px', borderRadius: t.r8, cursor: 'pointer', border: 'none', transition: 'all 0.15s' }}>
-                            {isMuted ? <MicOff size={14} /> : <Mic size={14} />}
-                        </button>
-
-                        {/* Loopback Test */}
-                        <button
-                            onClick={toggleLoopback}
-                            className="icon-btn"
-                            title={loopbackActive ? 'Stop Mic Test (Loopback)' : 'Test Mic (Loopback)'}
-                            style={{
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                width: '32px', height: '32px', borderRadius: t.r8,
-                                cursor: 'pointer', border: 'none', transition: 'all 0.15s',
-                                backgroundColor: loopbackActive ? 'var(--color-accent-soft)' : 'transparent',
-                                color: loopbackActive ? 'var(--color-accent)' : t.text3,
-                                boxShadow: 'none',
-                            }}
-                        >
-                            <Headphones size={14} />
-                        </button>
-
-                        <div style={{ width: '1px', height: '16px', backgroundColor: t.border, margin: '0 2px' }} />
-
-                        {/* Fullscreen toggle */}
-                        <button onClick={toggleFullscreen} className="icon-btn" title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-                            style={{ width: '32px', height: '32px', borderRadius: t.r8, border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent', color: t.text3, transition: 'all 0.15s' }}>
-                            {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-                        </button>
-
-                        <div style={{ width: '1px', height: '16px', backgroundColor: t.border, margin: '0 2px' }} />
-
-                        {/* Toggle Sidebar */}
-                        <button onClick={() => setIsSidebarOpen(!isSidebarOpen)} className="icon-btn" title={isSidebarOpen ? "Hide Sidebar" : "Show Sidebar"}
-                            style={{ width: '32px', height: '32px', borderRadius: t.r8, border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: isSidebarOpen ? t.surfaceHover : 'transparent', color: isSidebarOpen ? t.text1 : t.text3, transition: 'all 0.15s' }}>
-                            {isSidebarOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
-                        </button>
-
-                        {followingId && (
-                            <>
-                                <div style={{ width: '1px', height: '16px', backgroundColor: t.border, margin: '0 2px' }} />
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 12px', borderRadius: t.r10, backgroundColor: 'var(--color-cool-soft)', border: '1px solid var(--color-rule-2)' }}>
-                                    <div style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--color-cool)', animation: 'pulse 2s infinite' }} />
-                                    <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--color-cool)' }}>
-                                        Following {room?.participants?.find(p => p._id === followingId)?.name}
-                                    </span>
-                                    <button onClick={() => setFollowingId(null)} title="Stop Following" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-muted)', padding: 0, marginLeft: '4px', display: 'flex', alignItems: 'center' }}>
-                                        <EyeOff size={12} />
-                                    </button>
-                                </div>
-                            </>
+                {/* Studio Actions */}
+                <div className="studio-actions">
+                    <button type="button" title="Commands (Ctrl+K)" onClick={() => setIsCommandPaletteOpen(true)}>
+                        <Command size={16} /><kbd>K</kbd>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={toggleMute}
+                        title={voiceError || (isMuted ? 'Unmute (Shift+M)' : 'Mute (Shift+M)')}
+                        className={`studio-mic-btn ${isMuted ? 'sound-off' : 'sound-on'}`}
+                        data-speaking={!isMuted && isSpeaking}
+                        style={{ '--mic-level': Math.round(audioLevel * 100) + '%' }}
+                    >
+                        {isMuted ? <MicOff /> : <Mic />}
+                        {!isMuted && (
+                            <span
+                                className="studio-mic-meter"
+                                aria-hidden="true"
+                                style={{ transform: `scaleY(${Math.max(0.2, audioLevel)})` }}
+                            />
                         )}
-
-                        <div style={{ width: '1px', height: '16px', backgroundColor: t.border, margin: '0 2px' }} />
-
-                        {/* Leave */}
-                        <button onClick={() => navigate('/dashboard')} className="leave-btn" title="Leave Room"
-                            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '32px', height: '32px', borderRadius: t.r8, cursor: 'pointer', border: 'none', color: t.text3, backgroundColor: 'transparent', transition: 'all 0.15s' }}>
-                            <LogOut size={14} />
+                        {peers.length > 0 && <small className="studio-voice-peers" title={`${peers.length} voice peer(s)`}>{peers.length}</small>}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={toggleLoopback}
+                        aria-pressed={loopbackActive}
+                        title={loopbackActive ? 'Stop Mic Test (Loopback)' : 'Test Mic (Loopback)'}
+                    >
+                        <Headphones />
+                    </button>
+                    <button
+                        type="button"
+                        className="studio-desktop-only"
+                        onClick={() => setIsShortcutsOpen(prev => !prev)}
+                        aria-pressed={isShortcutsOpen}
+                        title="Keyboard Shortcuts (?)"
+                    >
+                        <Keyboard />
+                    </button>
+                    <button type="button" className="studio-desktop-only" onClick={toggleFullscreen} title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}>
+                        {isFullscreen ? <Minimize2 /> : <Maximize2 />}
+                    </button>
+                    {!isFullscreen && (
+                        <button
+                            type="button"
+                            className="studio-chat-toggle"
+                            onClick={() => { setUnread(0); setIsSidebarOpen(!isSidebarOpen); }}
+                            aria-expanded={isSidebarOpen}
+                            title={isSidebarOpen ? 'Hide Sidebar' : 'Show Sidebar'}
+                        >
+                            {isSidebarOpen ? <PanelRightClose /> : <PanelRightOpen />}
+                            {!isSidebarOpen && unread > 0 && (
+                                <small aria-label={`${unread} unread messages`}>{unread > 99 ? '99+' : unread}</small>
+                            )}
                         </button>
-                    </div>
+                    )}
+                    <button type="button" onClick={() => navigate('/dashboard')} className="studio-exit" title="Leave Room">
+                        <LogOut />
+                    </button>
                 </div>
             </header>
 
+            {followingId && (
+                <button type="button" className="studio-follow" onClick={() => setFollowingId(null)} title="Stop Following">
+                    Following {room?.participants?.find(p => p._id === followingId)?.name} <EyeOff size={15} />
+                </button>
+            )}
 
             {/* ═══════════════ RESIZABLE SIDEBAR (Z-INDEX 20/40) ═══════════════ */}
-            {(!isFullscreen) && (
+            {!isFullscreen && (
                 <>
-                    {/* Mobile backdrop overlay */}
                     {isMobile && isSidebarOpen && (
                         <div
-                            style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 35, backdropFilter: 'blur(2px)' }}
+                            style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(12,12,14,0.5)', zIndex: 35, backdropFilter: 'blur(2px)' }}
                             onClick={() => setIsSidebarOpen(false)}
                         />
                     )}
                     <div
                         style={{
-                            position: isMobile ? 'fixed' : 'absolute', top: 0, right: 0, bottom: 0,
-                            width: isSidebarOpen ? (isMobile ? '85%' : `${sidebarWidth}px`) : '0px',
+                            position: isMobile ? 'fixed' : 'absolute', top: isMobile ? 0 : 'var(--head)', right: 0, bottom: 0,
+                            width: isSidebarOpen ? (isMobile ? '90%' : `min(${sidebarWidth}px, 44vw)`) : '0px',
                             maxWidth: isMobile ? '400px' : 'none',
                             borderLeft: isSidebarOpen ? `1px solid ${t.border}` : 'none',
                             backgroundColor: t.bg, zIndex: isMobile ? 40 : 20,
@@ -715,7 +946,6 @@ const Room = () => {
                     >
                         {isSidebarOpen && (
                             <>
-                                {/* Resize handle (only on desktop) */}
                                 {!isMobile && (
                                     <div
                                         data-testid="sidebar-resize-handle"
@@ -740,9 +970,8 @@ const Room = () => {
                                     />
                                 )}
 
-                                {/* ── CHAT PANEL ── */}
                                 <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                                    <Chat roomId={roomId} user={user} isDarkMode={isDarkMode} t={t} />
+                                    <Chat draft={draft} onClose={() => setIsSidebarOpen(false)} roomId={roomId} user={user} isDarkMode={isDarkMode} t={t} />
                                 </div>
                             </>
                         )}
@@ -750,23 +979,58 @@ const Room = () => {
                 </>
             )}
 
+            {/* ═══════════════ KEYBOARD SHORTCUTS OVERLAY ═══════════════ */}
+            {isShortcutsOpen && (
+                <div
+                    className="studio-shortcuts-backdrop"
+                    onClick={(e) => { if (e.target === e.currentTarget) setIsShortcutsOpen(false); }}
+                >
+                    <div className="studio-shortcuts-modal" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
+                        <div className="studio-shortcuts-head">
+                            <div>
+                                <span className="sharing-kicker">STUDIO HOTKEYS</span>
+                                <h2 id="shortcuts-title">Keyboard <em>shortcuts.</em></h2>
+                            </div>
+                            <button
+                                type="button"
+                                className="sharing-close"
+                                aria-label="Close keyboard shortcuts"
+                                onClick={() => setIsShortcutsOpen(false)}
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
+                        <div className="studio-shortcuts-grid">
+                            {SHORTCUT_GROUPS.map(group => (
+                                <div key={group.title} className="studio-shortcuts-col">
+                                    <h3>{group.title}</h3>
+                                    <ul>
+                                        {group.items.map(item => (
+                                            <li key={item.label}>
+                                                <span>{item.label}</span>
+                                                <div className="studio-shortcuts-keys">
+                                                    {item.keys.map((k, idx) => <kbd key={idx}>{k}</kbd>)}
+                                                </div>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* ═══════════════ TOAST NOTIFICATIONS (Z-INDEX 50) ═══════════════ */}
-            <div style={{
-                position: 'fixed', bottom: '24px', left: '24px', zIndex: 50,
-                display: 'flex', flexDirection: 'column', gap: '8px', pointerEvents: 'none'
-            }}>
+            <div className="studio-toasts" aria-live="polite">
                 {toasts.map(toast => (
-                    <div key={toast.id} style={{
-                        padding: '10px 16px', borderRadius: t.r10, backgroundColor: t.surface,
-                        border: `1px solid ${t.borderHover}`, boxShadow: '0 8px 32px rgba(0,0,0,0.3)',
-                        backdropFilter: 'blur(24px)', color: t.text1, fontSize: '13px', fontWeight: 500,
-                        animation: 'toast-slide 0.3s cubic-bezier(0.16,1,0.3,1)', pointerEvents: 'auto',
-                    }}>
+                    <div key={toast.id} className="studio-toast" data-type={toast.type}>
                         {toast.message}
                     </div>
                 ))}
             </div>
 
+            {sharing && host && <RoomSharing room={room} onClose={() => setSharing(false)} />}
             <CommandPalette
                 isOpen={isCommandPaletteOpen}
                 onClose={() => setIsCommandPaletteOpen(false)}
@@ -774,45 +1038,20 @@ const Room = () => {
             />
 
             {/* Audio Streams */}
-            {
-                peers.map((peerObj) => (
-                    <Audio key={peerObj.peerID} peer={peerObj.peer} />
-                ))
-            }
-
-            {/* ═══ CSS ═══ */}
-            <style>{`
-                @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.5} }
-                @keyframes fadeIn { from{opacity:0;transform:translateY(-4px)} to{opacity:1;transform:translateY(0)} }
-                @keyframes toast-slide { from { opacity: 0; transform: translateY(16px) scale(0.95); } to { opacity: 1; transform: translateY(0) scale(1); } }
-                @keyframes presence-pulse { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.3); opacity: 0.6; } }
-                button:focus-visible { outline: 2px solid var(--accent-primary, #2563eb); outline-offset: 2px; }
-                .mic-muted { color: #ef4444 !important; }
-                .mic-muted:hover { background-color: rgba(239,68,68,0.08) !important; }
-                .mic-live { color: #059669 !important; }
-                .mic-live:hover { background-color: rgba(5,150,105,0.08) !important; }
-                .icon-btn:hover { background-color: ${t.surfaceHover} !important; color: ${t.text1} !important; }
-                .leave-btn:hover { color: #dc2626 !important; background-color: rgba(220,38,38,0.08) !important; }
-                .btn-primary:hover { box-shadow: 0 4px 16px rgba(37,99,235,0.25) !important; transform: translateY(-1px); }
-            `}</style>
+            {peers.map((peerObj) => (
+                <Audio key={peerObj.peerID} stream={peerObj.remoteStream} />
+            ))}
         </div>
     );
 };
 
-const Audio = ({ peer }) => {
+const Audio = ({ stream }) => {
     const audioRef = useRef();
     useEffect(() => {
-        // Fix: stream event may fire before this component mounts.
-        // Check peer.streams[0] synchronously first, then listen for future events.
-        if (peer.streams && peer.streams[0]) {
-            if (audioRef.current) audioRef.current.srcObject = peer.streams[0];
-        }
-        const onStream = (stream) => {
-            if (audioRef.current) audioRef.current.srcObject = stream;
-        };
-        peer.on("stream", onStream);
-        return () => peer.off("stream", onStream);
-    }, [peer]);
+        const audio = audioRef.current;
+        audio.srcObject = stream ?? null;
+        return () => { audio.srcObject = null; };
+    }, [stream]);
     return <audio ref={audioRef} autoPlay playsInline />;
 };
 

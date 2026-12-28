@@ -1,8 +1,9 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { authAPI } from '../services/api';
 
 const AuthContext = createContext();
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => {
     const context = useContext(AuthContext);
     if (!context) {
@@ -105,10 +106,48 @@ export const AuthProvider = ({ children }) => {
         }
     };
 
-    const logout = () => {
+    const logout = useCallback(() => {
         localStorage.removeItem('voxaToken');
         setUser(null);
-    };
+    }, []);
+
+    const updateUser = useCallback((updates) => {
+        setUser((prev) => {
+            if (typeof updates === 'function') {
+                return updates(prev);
+            }
+            if (!updates) return prev;
+            return prev ? { ...prev, ...updates } : updates;
+        });
+    }, []);
+
+    const updateProfile = useCallback(async ({ name }) => {
+        try {
+            setError(null);
+            const { data } = await authAPI.updateProfile({ name });
+            if (data?.user) {
+                setUser((prev) => (prev ? { ...prev, ...data.user } : data.user));
+                return { success: true, user: data.user };
+            }
+            return { success: false, error: 'Profile update failed' };
+        } catch (err) {
+            const message = err.response?.data?.message || err.message || 'Profile update failed';
+            setError(message);
+            return { success: false, error: message };
+        }
+    }, []);
+
+    const refreshUser = useCallback(async () => {
+        const token = localStorage.getItem('voxaToken');
+        if (!token) return null;
+        try {
+            const { data } = await authAPI.getMe();
+            setUser(data);
+            return data;
+        } catch {
+            return null;
+        }
+    }, []);
 
     const value = {
         user,
@@ -118,6 +157,9 @@ export const AuthProvider = ({ children }) => {
         login,
         googleAuth,
         logout,
+        updateUser,
+        updateProfile,
+        refreshUser,
     };
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

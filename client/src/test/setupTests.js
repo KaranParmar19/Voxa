@@ -4,11 +4,17 @@ import mockSocket from './mocks/mockSocket';
 import MockMonacoEditor from './mocks/mockMonaco';
 import MockSimplePeer from './mocks/mockSimplePeer';
 
+// jsdom has no native modal implementation.
+HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+HTMLDialogElement.prototype.close ??= function () { this.open = false; };
+
 // ── 0. Mock External Libraries (Socket.IO, Monaco, WebRTC, Yjs) ──
 vi.mock('socket.io-client', () => ({
   default: vi.fn(() => mockSocket),
   io: vi.fn(() => mockSocket),
 }));
+
+vi.mock('../services/localMonaco', () => ({}));
 
 vi.mock('@monaco-editor/react', () => ({
   default: MockMonacoEditor,
@@ -204,6 +210,12 @@ if (!navigator.clipboard) {
 } else {
   navigator.clipboard.writeText = vi.fn().mockResolvedValue(undefined);
 }
+
+window.matchMedia ??= query => ({
+  matches: false, media: query, onchange: null,
+  addListener: vi.fn(), removeListener: vi.fn(),
+  addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn(),
+});
 
 beforeEach(() => {
   localStorage.clear();

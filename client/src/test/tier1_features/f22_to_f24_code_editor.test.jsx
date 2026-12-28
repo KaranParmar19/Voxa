@@ -128,6 +128,9 @@ describe('Tier 1: Features F22 to F24 (Collaborative Code Editor & Execution)', 
       );
 
       const resetBtn = screen.getByTitle(/Reset to template/i);
+      expect(resetBtn).toBeDisabled();
+      simulateYjsInitialSync(mockSocket, 'old code');
+      await waitFor(() => expect(resetBtn).toBeEnabled());
       fireEvent.click(resetBtn);
 
       const textarea = screen.getByTestId('monaco-textarea');

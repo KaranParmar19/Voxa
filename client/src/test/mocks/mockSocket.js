@@ -46,6 +46,13 @@ export class MockSocket {
     return this;
   }
 
+  timeout() {
+    return { emit: (event, payload, callback) => {
+      this.emit(event, payload);
+      callback?.(null, { saved: true, message: payload.message });
+    } };
+  }
+
   emit(event, payload, callback) {
     this.emittedEvents.push({ event, payload, timestamp: Date.now() });
     if (callback) callback();

@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, screen, fireEvent, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '../utils/renderWithProviders';
 import { mockSocket } from '../mocks/mockSocket';
 import { assertNoDarkModeRemnants } from '../utils/cssTokenVerifier';
@@ -142,7 +142,7 @@ describe('Tier 2: Boundary & Corner Cases B12 to B15 (Room Shell & Whiteboard)',
       });
 
       fireEvent.click(screen.getByRole('button', { name: /Code/i }));
-      expect(screen.getByTestId('monaco-editor-container')).toBeInTheDocument();
+      expect(await screen.findByTestId('monaco-editor-container', {}, { timeout: 4000 })).toBeInTheDocument();
     });
 
     it('T2.13.3: switching to Whiteboard view while Code is mounted keeps editor text intact', async () => {
@@ -156,7 +156,7 @@ describe('Tier 2: Boundary & Corner Cases B12 to B15 (Room Shell & Whiteboard)',
       const codeBtn = await screen.findByRole('button', { name: /Code/i });
       fireEvent.click(codeBtn);
 
-      const textarea = screen.getByTestId('monaco-textarea');
+      const textarea = await screen.findByTestId('monaco-textarea', {}, { timeout: 4000 });
       fireEvent.change(textarea, { target: { value: 'int x = 100;' } });
 
       const boardBtn = screen.getByRole('button', { name: /Whiteboard/i });
@@ -174,11 +174,10 @@ describe('Tier 2: Boundary & Corner Cases B12 to B15 (Room Shell & Whiteboard)',
         roomData: mockRoom,
       });
 
-      mockSocket.simulateServerEvent('view-changed', { view: 'code' });
-
-      await waitFor(() => {
-        expect(screen.getByTestId('monaco-editor-container')).toBeInTheDocument();
-      });
+      await screen.findByText('Boundary Room Shell');
+      act(() => mockSocket.simulateServerEvent('view-changed', { view: 'code', userId: 'someone' }));
+      expect(screen.queryByTestId('monaco-editor-container')).toBeNull();
+      expect(screen.getByRole('button', { name: /Code/i })).toBeEnabled();
     });
 
     it('T2.13.5: rapid view change broadcasts multiple view-change socket events cleanly', async () => {

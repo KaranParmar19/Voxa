@@ -145,6 +145,45 @@ export const getMe = async (req, res) => {
     }
 };
 
+// @desc    Update current user profile (name)
+// @route   PUT /api/auth/me
+// @access  Private
+export const updateMe = async (req, res) => {
+    try {
+        const rawName = req.body?.name;
+        if (typeof rawName !== 'string') {
+            return res.status(400).json({ message: 'Name must be a string between 1 and 60 characters' });
+        }
+        const trimmedName = rawName.trim();
+        if (trimmedName.length < 1 || trimmedName.length > 60) {
+            return res.status(400).json({ message: 'Name must be between 1 and 60 characters' });
+        }
+
+        const user = await User.findByIdAndUpdate(
+            req.user._id,
+            { name: trimmedName },
+            { new: true }
+        ).select('-password');
+
+        if (!user) {
+            return res.status(404).json({ message: 'User not found' });
+        }
+
+        logger.info({ userId: user._id.toString() }, 'user_profile_updated');
+        res.json({
+            user: {
+                _id: user._id,
+                name: user.name,
+                email: user.email,
+                avatar: user.avatar,
+            },
+        });
+    } catch (error) {
+        logger.error({ err: error, userId: req.user?._id?.toString?.() }, 'update_me_error');
+        res.status(500).json({ message: 'Server error updating profile' });
+    }
+};
+
 // @desc    Get total user count
 // @route   GET /api/auth/user-count
 // @access  Public

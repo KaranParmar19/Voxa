@@ -36,6 +36,7 @@ const roomSchema = new mongoose.Schema(
             },
             default: {},
         },
+        inviteOnly: { type: Boolean, default: false },
         isActive: {
             type: Boolean,
             default: true,
@@ -46,9 +47,12 @@ const roomSchema = new mongoose.Schema(
         },
         // chatMessages moved to separate Message collection
         // to avoid hitting MongoDB's 16MB document limit
+        // Preserve CRDT identities across reconnects. Never include the binary snapshot in REST responses.
+        codeRevision: { type: Number, select: false },
+        codeState: { type: Buffer, select: false },
         codeData: {
             type: String,
-            default: '// Start coding here...',
+            default: '#include <iostream>\n\nint main() {\n    std::cout << "Hello, VOXA!" << std::endl;\n    return 0;\n}\n',
         },
         version: {
             type: Number,

@@ -5,7 +5,7 @@ const sanitizeString = (str) => {
     if (typeof str !== 'string') return str;
     return str
         .trim()
-        .replace(/[<>\"']/g, (match) => {
+        .replace(/[<>"']/g, (match) => {
             const escaped = { '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;' };
             return escaped[match];
         });
@@ -91,6 +91,52 @@ export const validateRoomInput = (req, res, next) => {
         next();
     } catch (error) {
         logger.warn({ err: error }, 'room_validation_error');
+        res.status(400).json({ message: 'Invalid request data' });
+    }
+};
+
+// Middleware to validate room rename input (1..80 chars trimmed)
+export const validateRoomRenameInput = (req, res, next) => {
+    try {
+        const rawName = req.body?.name;
+        if (typeof rawName !== 'string') {
+            return res.status(400).json({
+                message: 'Room name must be a string between 1 and 80 characters',
+            });
+        }
+        const trimmed = rawName.trim();
+        if (trimmed.length < 1 || trimmed.length > 80) {
+            return res.status(400).json({
+                message: 'Room name must be between 1 and 80 characters',
+            });
+        }
+        req.body.name = trimmed;
+        next();
+    } catch (error) {
+        logger.warn({ err: error }, 'room_rename_validation_error');
+        res.status(400).json({ message: 'Invalid request data' });
+    }
+};
+
+// Middleware to validate profile update input (name 1..60 chars trimmed)
+export const validateProfileUpdateInput = (req, res, next) => {
+    try {
+        const rawName = req.body?.name;
+        if (typeof rawName !== 'string') {
+            return res.status(400).json({
+                message: 'Name must be a string between 1 and 60 characters',
+            });
+        }
+        const trimmed = rawName.trim();
+        if (trimmed.length < 1 || trimmed.length > 60) {
+            return res.status(400).json({
+                message: 'Name must be between 1 and 60 characters',
+            });
+        }
+        req.body.name = trimmed;
+        next();
+    } catch (error) {
+        logger.warn({ err: error }, 'profile_update_validation_error');
         res.status(400).json({ message: 'Invalid request data' });
     }
 };

@@ -52,6 +52,7 @@ describe('Tier 2: Boundary & Corner Cases B25 to B28 (Chat, Voice & Workspace)',
   // B25: Chat Boundaries
   // ══════════════════════════════════════════════════════════════
   describe('B25: Chat Boundaries', () => {
+    beforeEach(() => mockSocket.connect());
     it('T2.25.1: handles 2000 character maximum length chat message', async () => {
       renderWithProviders(
         <Chat roomId="ROOM-B25" user={mockUser} isDarkMode={false} t={mockTokens} />
@@ -135,7 +136,7 @@ describe('Tier 2: Boundary & Corner Cases B25 to B28 (Chat, Voice & Workspace)',
   // ══════════════════════════════════════════════════════════════
   describe('B26: Voice Boundaries', () => {
     it('T2.26.1: handles user media permission rejection without unhandled crash', async () => {
-      navigator.mediaDevices.getUserMedia = vi.fn().mockRejectedValue(new Error('Permission denied'));
+      navigator.mediaDevices.getUserMedia.mockRejectedValueOnce(new Error('Permission denied'));
 
       renderWithProviders(<VoiceBoundaryTestComponent roomId="ROOM-B25" user={mockUser} />);
       expect(screen.getByTestId('b-mute-status')).toBeInTheDocument();
@@ -239,7 +240,10 @@ describe('Tier 2: Boundary & Corner Cases B25 to B28 (Chat, Voice & Workspace)',
         roomData: mockRoom,
       });
 
+      await screen.findByText('Boundary Room Shell');
+      const before = mockSocket.getEmitted('presence-update').length;
       fireEvent.mouseMove(document.body);
+      expect(mockSocket.getEmitted('presence-update')).toHaveLength(before);
       expect(screen.getByText('Boundary Room Shell')).toBeInTheDocument();
     });
 
@@ -264,7 +268,11 @@ describe('Tier 2: Boundary & Corner Cases B25 to B28 (Chat, Voice & Workspace)',
         roomData: mockRoom,
       });
 
-      mockSocket.simulateServerEvent('user-left', { socketId: 'sock-1', user: { name: 'Departed' } });
+      await screen.findByText('Boundary Room Shell');
+      mockSocket.simulateServerEvent('user-joined', { _id: 'peer', socketId: 'sock-1', name: 'Departed' });
+      await screen.findByAltText('Departed');
+      mockSocket.simulateServerEvent('user-left', { _id: 'peer', socketId: 'sock-1', name: 'Departed' });
+      await waitFor(() => expect(screen.queryByAltText('Departed')).toBeNull());
       expect(screen.getByText('Boundary Room Shell')).toBeInTheDocument();
     });
   });

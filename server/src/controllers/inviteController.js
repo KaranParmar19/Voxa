@@ -1,7 +1,19 @@
+import { evictRoomMember } from '../socket/roomGuard.js';
 import crypto from 'crypto';
 import Invite from '../models/Invite.js';
 import Room from '../models/Room.js';
 import logger from '../lib/logger.js';
+
+export const updateAccess = async (req, res) => {
+    const { roomId, inviteOnly } = req.body;
+    if (typeof roomId !== 'string' || typeof inviteOnly !== 'boolean') {
+        return res.status(400).json({ message: 'Invalid room access setting' });
+    }
+    const result = await Room.updateOne({ roomId, host: req.user._id, isActive: true }, { $set: { inviteOnly } });
+    if (!result.matchedCount) return res.status(403).json({ message: 'Only the host can change access' });
+    req.app.get('io')?.to(roomId).emit('access-changed', { inviteOnly });
+    res.json({ inviteOnly });
+};
 
 // @desc    Create an invite link for a room
 // @route   POST /api/invites/create
@@ -9,6 +21,12 @@ import logger from '../lib/logger.js';
 export const createInvite = async (req, res) => {
     try {
         const { roomId, role = 'editor', expiresInHours = 24, maxUses = 0 } = req.body;
+
+        if (typeof roomId !== 'string' || !['viewer', 'editor'].includes(role)
+            || !Number.isInteger(maxUses) || maxUses < 0
+            || !Number.isFinite(expiresInHours) || expiresInHours <= 0 || expiresInHours > 8760) {
+            return res.status(400).json({ message: 'Invalid invite settings' });
+        }
 
         // Verify room exists and user is the host
         const room = await Room.findOne({ roomId });
@@ -31,7 +49,7 @@ export const createInvite = async (req, res) => {
             createdBy: req.user._id,
         });
 
-        logger.info({ roomId, role, token: token.slice(0, 8) + '...' }, 'invite_created');
+        logger.info({ roomId, role, inviteId: invite.id }, 'invite_created');
 
         res.status(201).json({
             token: invite.token,
@@ -53,12 +71,12 @@ export const joinViaInvite = async (req, res) => {
     try {
         const { token } = req.body;
 
-        if (!token) {
+        if (typeof token !== 'string' || !token) {
             return res.status(400).json({ message: 'Invite token is required' });
         }
 
         const invite = await Invite.findOne({ token });
-        if (!invite) {
+        if (!invite || (req.body.roomId && invite.roomId !== req.body.roomId)) {
             return res.status(404).json({ message: 'Invite link is invalid or has expired' });
         }
 
@@ -68,28 +86,28 @@ export const joinViaInvite = async (req, res) => {
             return res.status(410).json({ message: 'This invite link has expired' });
         }
 
-        // Check usage limit
-        if (invite.maxUses > 0 && invite.usedBy.length >= invite.maxUses) {
-            return res.status(410).json({ message: 'This invite link has reached its usage limit' });
-        }
-
-        const room = await Room.findOne({ roomId: invite.roomId });
-        if (!room || !room.isActive) {
-            return res.status(404).json({ message: 'Room not found or no longer active' });
-        }
-
-        // Add user to room if not already a participant
+        const room = await Room.findOne({ roomId: invite.roomId, isActive: true });
+        if (!room) return res.status(404).json({ message: 'Room not found or no longer active' });
         const userId = req.user._id;
-        const isParticipant = room.participants.some(p => p.toString() === userId.toString());
-
-        if (!isParticipant) {
-            room.participants.push(userId);
-            room.participantRoles.set(userId.toString(), invite.role);
-            await room.save();
-
-            // Track usage
-            invite.usedBy.push(userId);
-            await invite.save();
+        if (!room.participants.includes(userId)) {
+            // Reserve capacity with a single conditional write. A repeated request
+            // by the same recipient must never consume a second slot.
+            const reserved = await Invite.findOneAndUpdate({
+                token, expiresAt: { $gt: new Date() },
+                $or: [{ maxUses: 0 }, { usedBy: userId }, { $expr: { $lt: [{ $size: '$usedBy' }, '$maxUses'] } }],
+            }, { $addToSet: { usedBy: userId } });
+            if (!reserved) return res.status(410).json({ message: 'This invite expired, was revoked or is full.' });
+            try {
+                await Room.updateOne(
+                    { _id: room._id, isActive: true, participants: { $ne: userId } },
+                    { $addToSet: { participants: userId }, $set: { ['participantRoles.' + userId]: invite.role } }
+                );
+            } catch (err) {
+                if (!reserved.usedBy.includes(userId)) {
+                    await Invite.updateOne({ token }, { $pull: { usedBy: userId } });
+                }
+                throw err;
+            }
         }
 
         logger.info({ roomId: invite.roomId, userId: userId.toString(), role: invite.role }, 'invite_join_success');
@@ -97,7 +115,8 @@ export const joinViaInvite = async (req, res) => {
         res.json({
             roomId: room.roomId,
             name: room.name,
-            role: invite.role,
+            role: room.participants.includes(userId)
+                ? (room.participantRoles.get(String(userId)) || 'editor') : invite.role,
         });
     } catch (error) {
         logger.error({ err: error }, 'join_via_invite_error');
@@ -149,7 +168,7 @@ export const revokeInvite = async (req, res) => {
         }
 
         await Invite.deleteOne({ _id: invite._id });
-        logger.info({ roomId: invite.roomId, token: token.slice(0, 8) + '...' }, 'invite_revoked');
+        logger.info({ roomId: invite.roomId, inviteId: invite.id }, 'invite_revoked');
         res.json({ message: 'Invite revoked' });
     } catch (error) {
         logger.error({ err: error }, 'revoke_invite_error');
@@ -177,9 +196,13 @@ export const updateParticipantRole = async (req, res) => {
             return res.status(400).json({ message: 'Cannot change the host role' });
         }
 
+        if (typeof userId !== 'string' || !room.participants.some(p => String(p) === userId)) {
+            return res.status(404).json({ message: 'Participant not found' });
+        }
         room.participantRoles.set(userId, role);
         await room.save();
 
+        req.app.get('io')?.to(roomId).emit('role-changed', { userId, role });
         logger.info({ roomId, userId, role }, 'participant_role_updated');
         res.json({ message: 'Role updated', userId, role });
     } catch (error) {
@@ -208,6 +231,17 @@ export const kickParticipant = async (req, res) => {
         room.participantRoles.delete(userId);
         await room.save();
 
+        evictRoomMember(roomId, userId);
+        const io = req.app.get('io');
+        if (io) {
+            for (const id of io.sockets.adapter.rooms.get(roomId) || []) {
+                const peer = io.sockets.sockets.get(id);
+                if (String(peer?.data.user._id) === userId) {
+                    peer.emit('removed-from-room');
+                    peer.disconnect(true);
+                }
+            }
+        }
         logger.info({ roomId, kickedUserId: userId }, 'participant_kicked');
         res.json({ message: 'Participant removed' });
     } catch (error) {

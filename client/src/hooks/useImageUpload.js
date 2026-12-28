@@ -30,40 +30,42 @@ const useImageUpload = ({ fabricCanvas, socket, roomId, onError, onSuccess }) =>
             const fabric = await import('fabric');
             const FabricImage = fabric.FabricImage || fabric.Image;
 
-            FabricImage.fromURL(result.url, { crossOrigin: 'anonymous' }).then((img) => {
-                // Scale down large images to fit canvas
-                const maxWidth = canvas.getWidth() * 0.5;
-                const maxHeight = canvas.getHeight() * 0.5;
-                const scale = Math.min(
-                    maxWidth / img.width,
-                    maxHeight / img.height,
-                    1 // Don't upscale
-                );
+            const img = await FabricImage.fromURL(result.url, { crossOrigin: 'anonymous' });
+            if (canvas.disposed || canvas.destroyed) return;
+            const center = canvas.getVpCenter();
+            const zoom = canvas.getZoom();
+            // Scale down large images to fit canvas
+            const maxWidth = canvas.getWidth() * 0.5 / zoom;
+            const maxHeight = canvas.getHeight() * 0.5 / zoom;
+            const scale = Math.min(
+                maxWidth / img.width,
+                maxHeight / img.height,
+                1 // Don't upscale
+            );
 
-                img.set({
-                    left: canvas.getWidth() / 2 - (img.width * scale) / 2,
-                    top: canvas.getHeight() / 2 - (img.height * scale) / 2,
-                    scaleX: scale,
-                    scaleY: scale,
-                    id: `img_${Date.now()}`,
-                    selectable: true,
-                    hasControls: true,
-                });
-
-                canvas.add(img);
-                canvas.setActiveObject(img);
-                canvas.renderAll();
-
-                // Broadcast to other users via socket
-                const objData = img.toObject(['id']);
-                objData._imageUrl = result.url;
-                socket.emit('draw-data', {
-                    roomId,
-                    data: { action: 'add', object: objData },
-                });
-
-                if (onSuccess) onSuccess('Image added to canvas');
+            img.set({
+                left: center.x - (img.width * scale) / 2,
+                top: center.y - (img.height * scale) / 2,
+                scaleX: scale,
+                scaleY: scale,
+                id: `img_${Date.now()}`,
+                selectable: true,
+                hasControls: true,
             });
+
+            canvas.add(img);
+            canvas.setActiveObject(img);
+            canvas.renderAll();
+
+            // Broadcast to other users via socket
+            const objData = img.toObject(['id']);
+            objData._imageUrl = result.url;
+            socket.emit('draw-data', {
+                roomId,
+                data: objData,
+            });
+
+            if (onSuccess) onSuccess(objData);
         } catch (err) {
             console.error('Image upload failed:', err);
             if (onError) onError(err.response?.data?.message || 'Failed to upload image');
@@ -92,6 +94,7 @@ const useImageUpload = ({ fabricCanvas, socket, roomId, onError, onSuccess }) =>
 
     // Paste handler (Ctrl+V with image)
     const handlePaste = useCallback((e) => {
+        if (e.target?.closest?.('input, textarea, [contenteditable], .monaco-editor')) return;
         const items = Array.from(e.clipboardData?.items || []);
         const imageItem = items.find(item => item.type.startsWith('image/'));
         if (imageItem) {

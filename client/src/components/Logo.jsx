@@ -1,128 +1,64 @@
-import React from "react";
+const ink = "#0c0c0e";
+const paper = "#faf4ec";
+const vermilion = "#f23b13";
 
-/**
- * Stepped Brutalist Double-Arch Geometric Monogram Mark
- * Inspired directly by the corner geometric block mark in the reference poster deck.
- */
-export function BrutalistMark({ color = "currentColor", size = 34, style = {} }) {
-  const height = Math.round(size * 0.56);
+function InkSpot({ color }) {
   return (
-    <svg
-      width={size}
-      height={height}
-      viewBox="0 0 44 24"
-      fill="none"
-      aria-hidden="true"
-      xmlns="http://www.w3.org/2000/svg"
-      style={{ display: "block", flexShrink: 0, ...style }}
-    >
-      <path
-        d="M0 0H10V7C10 9.76142 12.2386 12 15 12C17.7614 12 20 9.76142 20 7V0H24V7C24 9.76142 26.2386 12 29 12C31.7614 12 34 9.76142 34 7V0H44V11H38V24H25V17C25 15.3431 23.6569 14 22 14C20.3431 14 19 15.3431 19 17V24H6V11H0V0Z"
-        fill={color}
-      />
+    <g>
+      <path fill={color} d="M54 1 64 19 82 2 81 24 106 15 96 37 119 35 101 52 120 63 100 70 114 91 90 86 94 110 73 98 65 120 54 101 35 118 36 95 11 104 22 82 0 84 17 67 0 54 21 48 6 27 30 32 26 8 46 21Z" />
+      <g transform="rotate(-9 60 60)">
+        <g fill="#fff6e4">
+          <ellipse cx="48" cy="60" rx="14" ry="28" />
+          <ellipse cx="75" cy="60" rx="11.5" ry="25" />
+        </g>
+        <g fill="#050505" className="voxa-pupils">
+          <ellipse cx="55" cy="61" rx="6.5" ry="13" />
+          <ellipse cx="81" cy="61" rx="5.5" ry="11.5" />
+        </g>
+      </g>
+    </g>
+  );
+}
+
+export function BrutalistMark({ color = "currentColor", size = 34, style }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 120 120" aria-hidden="true"
+      style={{ display: "block", flexShrink: 0, ...style }}>
+      <InkSpot color={color} />
     </svg>
   );
 }
 
-export default function Logo({
-  className = "",
-  style = {},
-  iconOnly = false,
-  variant = "default", // "default" | "light" | "vermilion"
-}) {
-  const isLight = variant === "light";
-  const isVermilion = variant === "vermilion";
+function lookAtPointer({ currentTarget, clientX, clientY, pointerType }) {
+  if (pointerType !== "mouse") return;
+  const { left, top, width, height } = currentTarget.getBoundingClientRect();
+  const x = (clientX - left) / width - 152 / 410;
+  const y = (clientY - top - height / 2) / width;
+  const length = Math.max(.08, Math.hypot(x, y));
+  currentTarget.style.setProperty("--gaze", `translate(${5 * x / length - 6}px, ${8 * y / length}px)`);
+}
 
-  const badgeBg = isLight
-    ? "#FAF4EC"
-    : isVermilion
-      ? "#0C0C0E"
-      : "#F23B13";
-  const markColor = isLight
-    ? "#0C0C0E"
-    : "#FAF4EC";
-  const textColor = isLight || isVermilion ? "#FAF4EC" : "#0C0C0E";
-  const subColor = isLight
-    ? "rgba(250, 244, 236, 0.78)"
-    : isVermilion
-      ? "#0C0C0E"
-      : "#52525B";
+export default function Logo({
+  className = "", style, iconOnly = false, variant = "default", interactive = false,
+}) {
+  const light = variant === "light";
+  const spot = variant === "vermilion" ? ink : vermilion;
+  if (iconOnly) return <BrutalistMark color={spot} size={38} style={style} />;
 
   return (
-    <span
-      className={`wordmark ${className}`.trim()}
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: "11px",
-        userSelect: "none",
-        ...style,
-      }}
-    >
-      <span
-        className="wordmark-symbol"
-        aria-hidden="true"
-        style={{
-          width: "38px",
-          height: "34px",
-          borderRadius: "6px",
-          background: badgeBg,
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          position: "relative",
-          flexShrink: 0,
-        }}
-      >
-        <BrutalistMark color={markColor} size={24} />
-      </span>
-      {!iconOnly && (
-        <span
-          style={{
-            display: "inline-flex",
-            flexDirection: "column",
-            lineHeight: 0.95,
-            gap: "2px",
-          }}
-        >
-          <span
-            style={{
-              display: "inline-flex",
-              alignItems: "baseline",
-              fontFamily: "var(--font-poster)",
-              fontSize: "21px",
-              fontWeight: 400,
-              letterSpacing: "0.03em",
-              textTransform: "uppercase",
-              color: textColor,
-            }}
-          >
-            <span>VOXA</span>
-            <span
-              className="wordmark-period"
-              style={{
-                display: "inline-block",
-                width: "5px",
-                height: "5px",
-                background: isVermilion ? "#0C0C0E" : "#F23B13",
-                marginLeft: "3px",
-              }}
-            />
-          </span>
-          <span
-            style={{
-              fontFamily: "var(--font-mono)",
-              fontSize: "9px",
-              fontWeight: 700,
-              letterSpacing: "0.14em",
-              textTransform: "uppercase",
-              color: subColor,
-            }}
-          >
-            CREATIVE
-          </span>
-        </span>
-      )}
-    </span>
+    <svg viewBox="0 0 410 120" width="126" role="img" aria-label="Voxa"
+      onPointerMove={interactive ? lookAtPointer : undefined}
+      onPointerLeave={interactive ? (e) => e.currentTarget.style.removeProperty("--gaze") : undefined}
+      className={`voxa-logo ${className}`} style={{ display: "block", ...style }}
+      xmlns="http://www.w3.org/2000/svg">
+      <g fill={light ? paper : ink} transform="translate(14 0) skewX(-7)">
+        <path d="M0 10H39L49 76 60 10H98L72 110H24Z" />
+        <path d="M190 10H232L245 39 259 10H299L270 59 295 110H254L242 80 226 110H186L218 58Z" />
+        <path fillRule="evenodd" d="M286 110 321 10H370L399 110H359L356 96H329L325 110ZM334 73H352L345 37Z" />
+      </g>
+      <g transform="translate(92 0)">
+        <InkSpot color={spot} />
+      </g>
+    </svg>
   );
 }

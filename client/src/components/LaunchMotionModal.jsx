@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion as Motion, AnimatePresence } from "framer-motion";
 import {
   X,
   Play,
@@ -48,20 +48,17 @@ const STAGES = [
   },
 ];
 
-export default function LaunchMotionModal({ isOpen, onClose }) {
+export default function LaunchMotionModal({ isOpen, ...props }) {
+  return isOpen ? <StudioTour {...props} /> : null;
+}
+
+function StudioTour({ onClose, onLaunch }) {
   const navigate = useNavigate();
   const [activeStageIdx, setActiveStageIdx] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const [progress, setProgress] = useState(0);
 
   useEffect(() => {
-    if (!isOpen) {
-      setProgress(0);
-      setActiveStageIdx(0);
-      setIsPlaying(true);
-      return;
-    }
-
     if (!isPlaying) return;
 
     const intervalMs = 50;
@@ -85,10 +82,9 @@ export default function LaunchMotionModal({ isOpen, onClose }) {
     }, intervalMs);
 
     return () => clearInterval(timer);
-  }, [isOpen, isPlaying]);
+  }, [isPlaying]);
 
   useEffect(() => {
-    if (!isOpen) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKeyDown = (e) => {
@@ -99,9 +95,7 @@ export default function LaunchMotionModal({ isOpen, onClose }) {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
+  }, [onClose]);
 
   const currentStage = STAGES[activeStageIdx];
 
@@ -137,7 +131,7 @@ export default function LaunchMotionModal({ isOpen, onClose }) {
         }}
         onClick={onClose}
       >
-        <motion.div
+        <Motion.div
           initial={{ opacity: 0, scale: 0.95, y: 16 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 16 }}
@@ -146,11 +140,12 @@ export default function LaunchMotionModal({ isOpen, onClose }) {
           style={{
             width: "100%",
             maxWidth: "760px",
+            maxHeight: "calc(100svh - 32px)",
             backgroundColor: "#FFFFFF",
             borderRadius: "22px",
             border: "2px solid #0C0C0E",
             boxShadow: "10px 10px 0 #F23B13",
-            overflow: "hidden",
+            overflowY: "auto",
             display: "flex",
             flexDirection: "column",
           }}
@@ -206,7 +201,7 @@ export default function LaunchMotionModal({ isOpen, onClose }) {
 
           {/* Progress Bar */}
           <div style={{ width: "100%", height: "4px", backgroundColor: "#F2EAE0" }}>
-            <motion.div
+            <Motion.div
               style={{
                 height: "100%",
                 backgroundColor: "#F23B13",
@@ -230,7 +225,7 @@ export default function LaunchMotionModal({ isOpen, onClose }) {
           >
             <AnimatePresence mode="wait">
               {activeStageIdx === 0 && (
-                <motion.div
+                <Motion.div
                   key="stage-0"
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -282,7 +277,7 @@ export default function LaunchMotionModal({ isOpen, onClose }) {
                   >
                     {["Planning", "UI Design", "Development", "QA Review"].map(
                       (pill, i) => (
-                        <motion.div
+                        <Motion.div
                           key={pill}
                           animate={
                             i === 2
@@ -304,7 +299,7 @@ export default function LaunchMotionModal({ isOpen, onClose }) {
                           }}
                         >
                           {pill}
-                        </motion.div>
+                        </Motion.div>
                       )
                     )}
                   </div>
@@ -319,7 +314,7 @@ export default function LaunchMotionModal({ isOpen, onClose }) {
                       flexWrap: "wrap",
                     }}
                   >
-                    <motion.div
+                    <Motion.div
                       animate={{ x: [0, 8, 0], y: [0, -4, 0] }}
                       transition={{ repeat: Infinity, duration: 2.5 }}
                       style={{
@@ -335,9 +330,9 @@ export default function LaunchMotionModal({ isOpen, onClose }) {
                     >
                       <MousePointer2 size={12} color="#F23B13" />
                       Aisha: &quot;Wireframe layout ready&quot;
-                    </motion.div>
+                    </Motion.div>
 
-                    <motion.div
+                    <Motion.div
                       animate={{ x: [0, -6, 0], y: [0, 5, 0] }}
                       transition={{ repeat: Infinity, duration: 3 }}
                       style={{
@@ -354,13 +349,13 @@ export default function LaunchMotionModal({ isOpen, onClose }) {
                     >
                       <Check size={12} color="#D92F0A" />
                       Sarah: &quot;Approved!&quot;
-                    </motion.div>
+                    </Motion.div>
                   </div>
-                </motion.div>
+                </Motion.div>
               )}
 
               {activeStageIdx === 1 && (
-                <motion.div
+                <Motion.div
                   key="stage-1"
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -398,11 +393,11 @@ export default function LaunchMotionModal({ isOpen, onClose }) {
                   <div>
                     <span style={{ color: "#FAF4EC" }}>&#125;</span>
                   </div>
-                </motion.div>
+                </Motion.div>
               )}
 
               {activeStageIdx === 2 && (
-                <motion.div
+                <Motion.div
                   key="stage-2"
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -434,7 +429,7 @@ export default function LaunchMotionModal({ isOpen, onClose }) {
 
                     <div style={{ display: "flex", gap: "6px" }}>
                       {["Sarah", "Liam", "David"].map((speaker, sIdx) => (
-                        <motion.span
+                        <Motion.span
                           key={speaker}
                           animate={
                             sIdx === 0
@@ -453,7 +448,7 @@ export default function LaunchMotionModal({ isOpen, onClose }) {
                         >
                           {speaker}
                           {sIdx === 0 && " · Live"}
-                        </motion.span>
+                        </Motion.span>
                       ))}
                     </div>
                   </div>
@@ -461,7 +456,7 @@ export default function LaunchMotionModal({ isOpen, onClose }) {
                   <p style={{ fontSize: "13px", color: "#27272A", margin: 0, textAlign: "center", maxWidth: "400px" }}>
                     Zero external audio services required. Native browser-to-browser WebRTC keeps discussions crisp and private.
                   </p>
-                </motion.div>
+                </Motion.div>
               )}
             </AnimatePresence>
           </div>
@@ -606,7 +601,8 @@ export default function LaunchMotionModal({ isOpen, onClose }) {
                 type="button"
                 onClick={() => {
                   onClose();
-                  navigate("/signup");
+                  if (onLaunch) onLaunch();
+                  else navigate("/signup");
                 }}
                 style={{
                   display: "inline-flex",
@@ -624,12 +620,12 @@ export default function LaunchMotionModal({ isOpen, onClose }) {
                   cursor: "pointer",
                 }}
               >
-                <span>Launch Workspace</span>
+                <span>{onLaunch ? "Open a new room" : "Launch Workspace"}</span>
                 <ArrowRight size={13} />
               </button>
             </div>
           </div>
-        </motion.div>
+        </Motion.div>
       </div>
     </AnimatePresence>
   );

@@ -1,3 +1,4 @@
+import { roomDestination } from './utils/roomDestination';
 import React, { Suspense, lazy } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -19,6 +20,9 @@ const Room = lazy(() => import('./pages/Room'));
 
 // Protected Route: redirect to login if not logged in
 function ProtectedRoute({ children }) {
+  const { pathname, search } = useLocation();
+  const match = pathname.match(/^\/(?:room|join)\/([a-z0-9]{6})\/?$/i);
+  const invite = pathname.startsWith('/join/') ? '&invite=' + encodeURIComponent(new URLSearchParams(search).get('invite') || '') : '';
   const { user, loading } = useAuth();
 
   if (loading) {
@@ -36,14 +40,15 @@ function ProtectedRoute({ children }) {
     );
   }
 
-  return user ? children : <Navigate to="/login" replace />;
+  return user ? children : <Navigate to={match ? "/login?room=" + match[1] + invite : "/login"} replace />;
 }
 
 // Public Route: redirect to dashboard if already logged in
 function PublicRoute({ children }) {
+  const { search } = useLocation();
   const { user, loading } = useAuth();
   if (loading) return null;
-  return user ? <Navigate to="/dashboard" replace /> : children;
+  return user ? <Navigate to={roomDestination(search)} replace /> : children;
 }
 
 function SmoothScrollShell({ children }) {
@@ -112,6 +117,9 @@ function App() {
                   </ProtectedRoute>
                 }
               />
+              <Route path="/join/:roomId" element={
+                <ProtectedRoute><Suspense fallback={<p>Opening invite…</p>}><Room /></Suspense></ProtectedRoute>
+              } />
               <Route
                 path="/room/:roomId"
                 element={

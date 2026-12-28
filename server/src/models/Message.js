@@ -7,6 +7,7 @@ const messageSchema = new mongoose.Schema(
             required: true,
             index: true,
         },
+        clientId: { type: String, maxlength: 64 },
         senderId: {
             type: mongoose.Schema.Types.ObjectId,
             ref: 'User',
@@ -31,7 +32,11 @@ const messageSchema = new mongoose.Schema(
 );
 
 // Compound index for efficient paginated queries
-messageSchema.index({ roomId: 1, createdAt: -1 });
+messageSchema.index({ roomId: 1, createdAt: -1, _id: -1 });
+
+messageSchema.index({ roomId: 1, senderId: 1, clientId: 1 }, {
+    unique: true, partialFilterExpression: { clientId: { $type: 'string' } },
+});
 
 const Message = mongoose.model('Message', messageSchema);
 

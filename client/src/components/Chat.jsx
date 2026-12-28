@@ -1,84 +1,140 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { Send, MessageSquare, Loader2 } from 'lucide-react';
+import { useLayoutEffect, useState, useEffect, useRef, useCallback } from 'react';
+import { Send, MessageSquare, Loader2, X, Code2 } from 'lucide-react';
 import socket from '../services/socket';
 import { getMessages } from '../services/api';
 
 const defaultT = {
     surface: 'var(--bg-surface, #ffffff)',
-    border: 'var(--border-subtle, #e2e8f0)',
-    borderHover: 'var(--border-default, #cbd5e1)',
-    text1: 'var(--text-primary, #0f172a)',
-    text2: 'var(--text-secondary, #334155)',
-    text3: 'var(--text-muted, #64748b)',
-    text4: 'var(--text-muted, #94a3b8)',
-    surfaceHover: 'var(--bg-subtle, #f1f5f9)',
+    border: 'var(--border-subtle, #DFD5C7)',
+    borderHover: 'var(--border-default, #C8BCAE)',
+    text1: 'var(--text-primary, #0C0C0E)',
+    text2: 'var(--text-secondary, #27272A)',
+    text3: 'var(--text-muted, #52525B)',
+    text4: 'var(--text-muted, #52525B)',
+    surfaceHover: 'var(--bg-subtle, #F2EAE0)',
 };
 
-const Chat = ({ roomId, user, isDarkMode, t = defaultT }) => {
+function renderMessageText(text) {
+    if (typeof text !== 'string' || (!text.includes('```') && !text.includes('`'))) {
+        return text;
+    }
+
+    const segments = text.split(/(```[\s\S]*?```)/g);
+    return segments.map((seg, idx) => {
+        if (seg.startsWith('```') && seg.endsWith('```') && seg.length >= 6) {
+            const inner = seg.slice(3, -3).replace(/^[a-zA-Z0-9+#-]+\n/, '');
+            return (
+                <pre key={idx} className="thread-code-block">
+                    <code>{inner}</code>
+                </pre>
+            );
+        }
+        const inlineParts = seg.split(/(`[^`\n]+`)/g);
+        return inlineParts.map((part, pIdx) => {
+            if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
+                return (
+                    <code key={`${idx}-${pIdx}`} className="thread-inline-code">
+                        {part.slice(1, -1)}
+                    </code>
+                );
+            }
+            return <span key={`${idx}-${pIdx}`}>{part}</span>;
+        });
+    });
+}
+
+const Chat = ({ roomId, user, draft, onClose, t = defaultT }) => {
     const [messages, setMessages] = useState([]);
-    const [newMessage, setNewMessage] = useState('');
+    const [newMessage, setNewMessage] = useState(() => draft?.current || '');
+    const updateDraft = value => {
+        if (draft) draft.current = value;
+        setNewMessage(value);
+    };
     const [loadingHistory, setLoadingHistory] = useState(true);
     const [hasMore, setHasMore] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
     const messagesEndRef = useRef(null);
     const scrollContainerRef = useRef(null);
-    const isInitialLoad = useRef(true);
+    const inputRef = useRef(null);
+    const [historyError, setHistoryError] = useState(false);
+    const [reload, setReload] = useState(0);
+    const anchor = useRef(null);
+    const atBottom = useRef(true);
+    const lastMessage = messages.at(-1)?._id;
 
-    const scrollToBottom = () => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    };
+    useEffect(() => {
+        const refresh = () => setReload(n => n + 1);
+        socket.on('room-ready', refresh);
+        return () => socket.off('room-ready', refresh);
+    }, []);
 
     // Load initial messages from API (paginated from Message collection)
     useEffect(() => {
+        let cancelled = false;
+        setHistoryError(false);
         const loadMessages = async () => {
             try {
-                setLoadingHistory(true);
+                if (!reload) setLoadingHistory(true);
                 const data = await getMessages(roomId);
-                setMessages(data.messages.map(msg => ({
+                if (cancelled) return;
+                const history = data.messages.map(msg => ({
                     _id: msg._id,
                     text: msg.text,
+                    createdAt: msg.createdAt,
                     user: msg.user,
                     senderId: msg.senderId,
                     timestamp: new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
                     isSystem: msg.isSystem,
-                })));
+                }));
+                const loaded = new Set(history.map(msg => msg._id));
+                const sent = new Set(data.messages.filter(m => m.senderId === user?._id).map(m => m.clientId));
+                setMessages(live => [...history, ...live.filter(msg =>
+                    !loaded.has(msg._id) && !sent.has(msg._id) &&
+                    (!reload || msg.pending || msg.failed || !msg.createdAt || msg.createdAt >= history.at(-1)?.createdAt)
+                )]);
                 setHasMore(data.hasMore);
-                isInitialLoad.current = true;
-            } catch (err) {
-                console.error('Failed to load messages:', err);
+            } catch {
+                if (!cancelled) setHistoryError(true);
             } finally {
-                setLoadingHistory(false);
+                if (!cancelled) setLoadingHistory(false);
             }
         };
         if (roomId) loadMessages();
-    }, [roomId]);
+        return () => { cancelled = true; };
+    }, [roomId, reload, user?._id]);
 
-    // Scroll to bottom on initial load and new messages
-    useEffect(() => {
-        if (isInitialLoad.current && messages.length > 0) {
-            // Use timeout to ensure DOM has rendered
-            setTimeout(() => scrollToBottom(), 100);
-            isInitialLoad.current = false;
-        } else if (!loadingMore) {
-            scrollToBottom();
+    useLayoutEffect(() => {
+        const el = scrollContainerRef.current;
+        if (el && anchor.current && !loadingMore) {
+            el.scrollTop = el.scrollHeight - anchor.current.height + anchor.current.top;
+            anchor.current = null;
         }
-    }, [messages, loadingMore]);
+    }, [loadingMore, messages]);
 
-    // Load older messages on scroll-to-top
+    useEffect(() => {
+        if (atBottom.current && !loadingHistory) messagesEndRef.current?.scrollIntoView({ block: 'nearest' });
+    }, [lastMessage, loadingHistory]);
+
+    // Auto-resize composer textarea cleanly
+    useEffect(() => {
+        const el = inputRef.current;
+        if (!el) return;
+        el.style.height = 'auto';
+        el.style.height = `${Math.min(el.scrollHeight, 110)}px`;
+    }, [newMessage]);
+
     const handleScroll = useCallback(async () => {
         const container = scrollContainerRef.current;
-        if (!container || loadingMore || !hasMore) return;
+        if (!container) return;
+        atBottom.current = container.scrollHeight - container.scrollTop - container.clientHeight < 60;
+        if (loadingMore || loadingHistory || !hasMore) return;
 
         if (container.scrollTop < 50) {
             setLoadingMore(true);
             const oldestMessage = messages[0];
-            const beforeDate = oldestMessage?._id
-                ? new Date(parseInt(oldestMessage._id.toString().substring(0, 8), 16) * 1000).toISOString()
-                : null;
-
-            // Fallback: use the createdAt from the message if available
-            const cursor = oldestMessage?.createdAt || beforeDate;
-
+            if (!oldestMessage?.createdAt) { setLoadingMore(false); return; }
+            const cursor = oldestMessage.createdAt + '|' + oldestMessage._id;
+            const position = { height: container.scrollHeight, top: container.scrollTop };
             try {
                 const data = await getMessages(roomId, cursor);
                 const olderMessages = data.messages.map(msg => ({
@@ -91,69 +147,102 @@ const Chat = ({ roomId, user, isDarkMode, t = defaultT }) => {
                     createdAt: msg.createdAt,
                 }));
 
-                // Preserve scroll position
-                const prevHeight = container.scrollHeight;
+                anchor.current = position;
                 setMessages(prev => [...olderMessages, ...prev]);
                 setHasMore(data.hasMore);
-                requestAnimationFrame(() => {
-                    container.scrollTop = container.scrollHeight - prevHeight;
-                });
-            } catch (err) {
-                console.error('Failed to load older messages:', err);
+            } catch {
+                setHistoryError(true);
             } finally {
                 setLoadingMore(false);
             }
         }
-    }, [loadingMore, hasMore, messages, roomId]);
+    }, [loadingMore, loadingHistory, hasMore, messages, roomId]);
 
-    // Listen for real-time messages via socket
     useEffect(() => {
         if (!socket) return;
         const handleMessage = (message) => {
-            setMessages((prev) => [...prev, message]);
+            if (message.roomId && message.roomId !== roomId) return;
+            setMessages(prev => prev.some(m => m._id === message._id) ? prev : [...prev, {
+                ...message,
+                timestamp: message.timestamp || new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            }]);
         };
         socket.on('chat-message', handleMessage);
         return () => { socket.off('chat-message', handleMessage); };
-    }, []);
+    }, [roomId]);
 
-    const handleSendMessage = (e) => {
-        e.preventDefault();
+    const deliver = message => {
+        const finish = (error, result) => {
+            setMessages(prev => {
+                if (result?.message && prev.some(m => m._id !== message._id && m._id === result.message._id)) {
+                    return prev.filter(m => m._id !== message._id);
+                }
+                return prev.map(m => m._id !== message._id ? m : {
+                    ...m,
+                    ...result?.message,
+                    pending: false,
+                    failed: error || !result?.message ? result?.error || 'Delivery unconfirmed.' : '',
+                });
+            });
+        };
+        if (!socket.connected) return finish(null, { error: 'Offline.' });
+        socket.timeout(10000).emit('chat-message', { roomId, message: { ...message, clientId: message._id } }, finish);
+    };
+
+    const submitMessage = () => {
         if (!newMessage.trim()) return;
         const messageData = {
-            _id: Date.now().toString(),
+            _id: crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
             text: newMessage.trim(),
             user: user?.name || 'Anonymous',
             senderId: user?._id,
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
             isSystem: false,
         };
-        setMessages((prev) => [...prev, messageData]);
-        socket.emit('chat-message', { roomId, message: messageData });
-        setNewMessage('');
+        atBottom.current = true;
+        setMessages(prev => [...prev, { ...messageData, pending: true }]);
+        deliver(messageData);
+        updateDraft('');
+    };
+
+    const handleSendMessage = (e) => {
+        e.preventDefault();
+        submitMessage();
+    };
+
+    const handleComposerKeyDown = (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            submitMessage();
+        }
+    };
+
+    const insertCodeSnippet = () => {
+        const next = newMessage ? `${newMessage}\n\`\`\`\n\n\`\`\`` : '```\n\n```';
+        updateDraft(next);
+        inputRef.current?.focus();
     };
 
     return (
-        <div style={{
-            display: 'flex', flexDirection: 'column', height: '100%',
-            backgroundColor: t.surface, border: `1px solid ${t.border}`,
-            borderRadius: '12px', overflow: 'hidden',
-        }}>
-            {/* Header */}
-            <div style={{
-                padding: '14px 16px', borderBottom: `1px solid ${t.border}`,
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                flexShrink: 0,
-            }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <MessageSquare style={{ width: '14px', height: '14px', color: 'var(--color-accent)' }} />
-                    <span style={{ fontSize: '12px', fontWeight: 600, color: t.text2, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                        Chat
-                    </span>
-                </div>
-                <span style={{ fontSize: '10px', color: t.text4, fontWeight: 500, backgroundColor: t.surfaceHover, padding: '2px 6px', borderRadius: '10px' }}>
-                    {messages.length}
-                </span>
+        <div className="studio-chat">
+            <div className="thread-head">
+                <h2>Chat</h2>
+                <span>{messages.length}</span>
+                {onClose && (
+                    <button type="button" onClick={onClose} title="Close chat" aria-label="Close chat">
+                        <X size={18} />
+                    </button>
+                )}
             </div>
+            {historyError && (
+                <button
+                    type="button"
+                    className="thread-retry-banner"
+                    onClick={() => setReload(n => n + 1)}
+                >
+                    History unavailable. Retry
+                </button>
+            )}
 
             {/* Messages */}
             <div
@@ -161,9 +250,8 @@ const Chat = ({ roomId, user, isDarkMode, t = defaultT }) => {
                 onScroll={handleScroll}
                 data-lenis-prevent
                 className="chat-scroll"
-                style={{ flex: 1, overflowY: 'auto', padding: '16px 12px', display: 'flex', flexDirection: 'column', gap: '16px' }}
+                style={{ flex: 1, overflowY: 'auto', padding: '16px 12px', display: 'flex', flexDirection: 'column', gap: '14px' }}
             >
-                {/* Loading more indicator */}
                 {loadingMore && (
                     <div style={{ display: 'flex', justifyContent: 'center', padding: '8px' }}>
                         <Loader2 style={{ width: '16px', height: '16px', color: t.text3, animation: 'spin 1s linear infinite' }} />
@@ -176,17 +264,10 @@ const Chat = ({ roomId, user, isDarkMode, t = defaultT }) => {
                     </div>
                 ) : messages.length === 0 ? (
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px' }}>
-                        <div style={{
-                            width: '48px', height: '48px', borderRadius: '50%',
-                            backgroundColor: t.surface, border: `1px solid ${t.border}`,
-                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            boxShadow: isDarkMode ? 'inset 0 2px 10px rgba(0,0,0,0.2)' : 'inset 0 2px 10px rgba(0,0,0,0.05)'
-                        }}>
-                            <MessageSquare style={{ width: '20px', height: '20px', color: t.text3 }} strokeWidth={1.5} />
-                        </div>
+                        <div className="thread-icon"><MessageSquare size={30} /></div>
                         <div style={{ textAlign: 'center' }}>
-                            <p style={{ margin: '0 0 4px 0', fontSize: '13px', color: t.text3, fontWeight: 500 }}>No messages yet</p>
-                            <p style={{ margin: 0, fontSize: '11px', color: t.text4 }}>Say hello to the room!</p>
+                            <p style={{ margin: '0 0 4px 0', fontSize: '13px', color: t.text2, fontWeight: 700 }}>No messages yet</p>
+                            <p style={{ margin: 0, fontSize: '11px', color: t.text3 }}>Say hello to the room!</p>
                         </div>
                     </div>
                 ) : (
@@ -195,38 +276,28 @@ const Chat = ({ roomId, user, isDarkMode, t = defaultT }) => {
                         const userName = typeof msg.user === 'object' ? (msg.user?.name || 'User') : (msg.user || 'User');
                         return (
                             <div key={msg._id} style={{ display: 'flex', gap: '8px', flexDirection: isMe ? 'row-reverse' : 'row' }}>
-                                {/* Avatar */}
-                                <div style={{
-                                    width: '28px', height: '28px', borderRadius: '50%', flexShrink: 0,
-                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                    fontSize: '11px', fontWeight: 600, color: 'white',
-                                    background: isMe ? 'linear-gradient(135deg, #2563eb, #3b82f6)' : (isDarkMode ? 'rgba(255,255,255,0.1)' : 'var(--bg-subtle, #f1f5f9)'),
-                                    color: isMe ? '#ffffff' : 'var(--text-secondary, #334155)',
-                                    border: isMe ? 'none' : `1px solid ${t.border}`,
-                                    marginTop: '2px', boxShadow: isMe ? '0 2px 6px rgba(37,99,235,0.25)' : 'none',
-                                }}>
-                                    {userName.charAt(0).toUpperCase()}
-                                </div>
-
-                                {/* Message Content Container */}
-                                <div style={{ display: 'flex', flexDirection: 'column', maxWidth: '75%', alignItems: isMe ? 'flex-end' : 'flex-start' }}>
-                                    {/* Name + time */}
+                                <div className="thread-avatar" data-own={isMe}>{userName.charAt(0).toUpperCase()}</div>
+                                <div style={{ display: 'flex', flexDirection: 'column', maxWidth: '78%', alignItems: isMe ? 'flex-end' : 'flex-start' }}>
                                     <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', marginBottom: '4px', padding: '0 4px' }}>
-                                        <span style={{ fontSize: '11px', fontWeight: 600, color: t.text2 }}>{userName}</span>
-                                        <span style={{ fontSize: '9px', fontWeight: 500, color: t.text4 }}>{msg.timestamp}</span>
+                                        <span style={{ fontSize: '11px', fontWeight: 700, color: t.text2 }}>{userName}</span>
+                                        <span style={{ fontSize: '10px', fontWeight: 500, fontFamily: 'var(--font-mono)', color: t.text4 }}>{msg.timestamp}</span>
                                     </div>
-                                    {/* Bubble */}
-                                    <div style={{
-                                        padding: '10px 14px', fontSize: '13px', lineHeight: 1.5,
-                                        borderRadius: isMe ? '14px 14px 4px 14px' : '14px 14px 14px 4px',
-                                        background: isMe ? (isDarkMode ? 'rgba(37,99,235,0.2)' : '#eff6ff') : (isDarkMode ? t.surfaceHover : 'var(--bg-canvas, #f8fafc)'),
-                                        border: isMe ? (isDarkMode ? '1px solid rgba(37,99,235,0.4)' : '1px solid #bfdbfe') : `1px solid ${t.borderHover}`,
-                                        color: isMe ? (isDarkMode ? '#ffffff' : 'var(--text-primary, #0f172a)') : t.text1,
-                                        wordBreak: 'break-word',
-                                        boxShadow: '0 1px 2px rgba(15,23,42,0.04)'
-                                    }}>
-                                        {msg.text}
+                                    <div className="thread-bubble" data-own={isMe}>
+                                        {renderMessageText(msg.text)}
                                     </div>
+                                    {msg.pending && <small className="thread-status" role="status">Sending…</small>}
+                                    {msg.failed && (
+                                        <button
+                                            type="button"
+                                            className="thread-retry-btn"
+                                            onClick={() => {
+                                                setMessages(prev => prev.map(m => m === msg ? { ...m, failed: '', pending: true } : m));
+                                                deliver(msg);
+                                            }}
+                                        >
+                                            {msg.failed} Retry
+                                        </button>
+                                    )}
                                 </div>
                             </div>
                         );
@@ -235,52 +306,34 @@ const Chat = ({ roomId, user, isDarkMode, t = defaultT }) => {
                 <div ref={messagesEndRef} />
             </div>
 
-            {/* Input */}
-            <form onSubmit={handleSendMessage} style={{ padding: '10px', borderTop: `1px solid ${t.border}`, flexShrink: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <input
-                        type="text"
-                        value={newMessage}
-                        onChange={(e) => setNewMessage(e.target.value)}
-                        placeholder="Type a message..."
-                        style={{
-                            flex: 1, padding: '10px 14px', fontSize: '13px',
-                            color: t.text1, backgroundColor: t.surface,
-                            border: `1px solid ${t.border}`, borderRadius: '10px',
-                            outline: 'none', transition: 'border-color 0.2s',
-                        }}
-                        onFocus={e => { e.target.style.borderColor = 'var(--accent-primary, #2563eb)'; e.target.style.boxShadow = '0 0 0 2px rgba(37,99,235,0.1)'; }}
-                        onBlur={e => { e.target.style.borderColor = t.border; e.target.style.boxShadow = 'none'; }}
-                        />
-                    <button
-                        type="submit"
-                        disabled={!newMessage.trim()}
-                        style={{
-                            width: '36px', height: '36px', borderRadius: '10px', border: 'none',
-                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            cursor: newMessage.trim() ? 'pointer' : 'default',
-                            background: newMessage.trim() ? 'var(--accent-primary, #2563eb)' : 'var(--bg-subtle, #f1f5f9)',
-                            color: newMessage.trim() ? '#ffffff' : 'var(--text-muted, #94a3b8)',
-                            opacity: newMessage.trim() ? 1 : 0.4,
-                            boxShadow: 'none',
-                            transition: 'opacity 0.15s ease, background-color 0.15s ease',
-                            flexShrink: 0,
-                        }}
-                    >
-                        <Send style={{ width: '14px', height: '14px' }} strokeWidth={2.5} />
-                    </button>
-                </div>
+            {/* Composer with Shift+Enter newline & quick code block */}
+            <form onSubmit={handleSendMessage} className="thread-compose">
+                <textarea
+                    ref={inputRef}
+                    rows={1}
+                    maxLength={5000}
+                    aria-label="Message"
+                    placeholder="Type a message..."
+                    value={newMessage}
+                    onChange={e => updateDraft(e.target.value)}
+                    onKeyDown={handleComposerKeyDown}
+                />
+                <button
+                    type="button"
+                    className="thread-code-btn"
+                    onClick={insertCodeSnippet}
+                    title="Insert fenced snippet"
+                    aria-label="Insert fenced snippet"
+                >
+                    <Code2 size={15} />
+                </button>
+                <button type="submit" title="Send message (Enter)" disabled={!newMessage.trim()}>
+                    <Send size={15} />
+                </button>
             </form>
-
-            <style>{`
-                input::placeholder { color: var(--text-muted, #94a3b8); }
-                .chat-scroll::-webkit-scrollbar { width: 6px; }
-                .chat-scroll::-webkit-scrollbar-track { background: transparent; }
-                .chat-scroll::-webkit-scrollbar-thumb { background: var(--border-default, #cbd5e1); border-radius: 10px; }
-                .chat-scroll::-webkit-scrollbar-thumb:hover { background: var(--text-muted, #94a3b8); }
-                @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-            `}
-            </style>
+            <div className="thread-hint">
+                <span>Enter to send · Shift+Enter for newline · `code`</span>
+            </div>
         </div>
     );
 };

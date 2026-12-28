@@ -398,7 +398,7 @@ describe('Tier 1: Features F06 to F11 (Auth & Dashboard)', () => {
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith('ALPHA1');
     });
 
-    it('T1.10.4: deletes room on trash click invoking deleteRoomApi', async () => {
+    it('T1.10.4: removes a room only after confirmation', async () => {
       vi.spyOn(apiModule, 'getMyRooms').mockResolvedValue(mockRooms);
       const deleteSpy = vi.spyOn(apiModule, 'deleteRoomApi').mockResolvedValue({ success: true });
 
@@ -413,10 +413,28 @@ describe('Tier 1: Features F06 to F11 (Auth & Dashboard)', () => {
 
       const deleteButtons = screen.getAllByTitle(/Remove room/i);
       fireEvent.click(deleteButtons[0]);
+      expect(deleteSpy).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(deleteSpy).not.toHaveBeenCalled();
+      fireEvent.click(deleteButtons[0]);
+      fireEvent.click(screen.getByRole('button', { name: 'Leave room' }));
 
       await waitFor(() => {
         expect(deleteSpy).toHaveBeenCalledWith('ALPHA1');
       });
+    });
+
+    it('T1.10.6: searches by participant and preserves results across layouts', async () => {
+      vi.spyOn(apiModule, 'getMyRooms').mockResolvedValue(mockRooms);
+      renderWithProviders(<Dashboard />, { route: '/dashboard', user: mockUser });
+      const input = await screen.findByRole('textbox', { name: /search recent rooms/i });
+      fireEvent.change(input, { target: { value: 'bob' } });
+      fireEvent.click(screen.getByRole('button', { name: 'List view' }));
+      expect(screen.getByText('#ALPHA1')).toBeInTheDocument();
+      expect(screen.queryByText('#BETA02')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+      expect(screen.getByText('#BETA02')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Grid view' }));
     });
 
     it('T1.10.5: renders empty state when user has 0 rooms', async () => {
