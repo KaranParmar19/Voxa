@@ -179,14 +179,14 @@ describe('Tier 1: Features F06 to F11 (Auth & Dashboard)', () => {
   describe('F08: Dashboard Header & Lobby Status', () => {
     const mockUser = { name: 'Charlie Dave', email: 'charlie@voxa.dev' };
 
-    it('T1.08.1: renders header with logo and STUDIO READY badge', async () => {
+    it('T1.08.1: renders header with logo and Workspace badge', async () => {
       renderWithProviders(<Dashboard />, {
         route: '/dashboard',
         user: mockUser,
       });
 
       await waitFor(() => {
-        expect(screen.getByText(/STUDIO READY/i)).toBeInTheDocument();
+        expect(screen.getByText(/Workspace/i)).toBeInTheDocument();
       });
     });
 
@@ -261,15 +261,15 @@ describe('Tier 1: Features F06 to F11 (Auth & Dashboard)', () => {
   describe('F09: Dashboard Primary Action Cards', () => {
     const mockUser = { name: 'Dan Developer', email: 'dan@voxa.dev' };
 
-    it('T1.09.1: renders "Start a new room" action card with description', async () => {
+    it('T1.09.1: renders "New room" action card with description', async () => {
       renderWithProviders(<Dashboard />, {
         route: '/dashboard',
         user: mockUser,
       });
 
       await waitFor(() => {
-        expect(screen.getByText(/Start a new room\./i)).toBeInTheDocument();
-        expect(screen.getByText(/Spin up a blank whiteboard/i)).toBeInTheDocument();
+        expect(screen.getByText(/New room\./i)).toBeInTheDocument();
+        expect(screen.getByText(/Start with a blank whiteboard/i)).toBeInTheDocument();
       });
     });
 
@@ -296,7 +296,7 @@ describe('Tier 1: Features F06 to F11 (Auth & Dashboard)', () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText(/Step into a team room\./i)).toBeInTheDocument();
+        expect(screen.getByText(/Join a room\./i)).toBeInTheDocument();
         expect(screen.getByPlaceholderText(/ENTER CODE/i)).toBeInTheDocument();
       });
     });
@@ -488,8 +488,8 @@ describe('Tier 1: Features F06 to F11 (Auth & Dashboard)', () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText(/Start a new room\./i)).toBeInTheDocument();
-        expect(screen.getByText(/Step into a team room\./i)).toBeInTheDocument();
+        expect(screen.getByText(/New room\./i)).toBeInTheDocument();
+        expect(screen.getByText(/Join a room\./i)).toBeInTheDocument();
       });
     });
 
@@ -500,7 +500,7 @@ describe('Tier 1: Features F06 to F11 (Auth & Dashboard)', () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText(/STUDIO READY/i)).toBeInTheDocument();
+        expect(screen.getByText(/Workspace/i)).toBeInTheDocument();
       });
       assertNoDarkModeRemnants(container);
     });
@@ -514,7 +514,7 @@ describe('Tier 1: Features F06 to F11 (Auth & Dashboard)', () => {
       await waitFor(() => {
         const h1 = container.querySelector('h1');
         expect(h1).toBeInTheDocument();
-        expect(h1.textContent).toContain('Good');
+        expect(h1.textContent).toBe('Alice’s Studio.');
       });
     });
   });

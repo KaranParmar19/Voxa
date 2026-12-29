@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from "react";
-import { motion as Motion, AnimatePresence } from "framer-motion";
+import React, { useState, useEffect, useRef } from "react";
+import { motion as Motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
   X,
   Play,
@@ -19,9 +19,9 @@ const STAGES = [
   {
     id: "wireframe",
     number: "01",
-    title: "Sprint Flow & UI Wireframes",
+    title: "Sketch the flow",
     subtitle:
-      "Map agile workflows, mobile UI stencils, and collaborate with live cursors.",
+      "Draw the screen together and follow a teammate’s cursor.",
     icon: Workflow,
     color: "#F23B13",
     badge: "Infinite Canvas",
@@ -29,9 +29,9 @@ const STAGES = [
   {
     id: "code",
     number: "02",
-    title: "Collaborative Code Editor",
+    title: "Edit together",
     subtitle:
-      "Real-time dual cursor syncing, syntax highlighting, and live team compilation.",
+      "Work in the same file and share the output with the room.",
     icon: Code2,
     color: "#0C0C0E",
     badge: "Yjs / Monaco Sync",
@@ -39,9 +39,9 @@ const STAGES = [
   {
     id: "voice",
     number: "03",
-    title: "P2P Voice Island & Chat",
+    title: "Talk it through",
     subtitle:
-      "Ultra-low latency peer-to-peer audio and markdown discussion without tab switching.",
+      "Use voice for the discussion and leave decisions in the room chat.",
     icon: AudioLines,
     color: "#F23B13",
     badge: "WebRTC Mesh",
@@ -55,7 +55,10 @@ export default function LaunchMotionModal({ isOpen, ...props }) {
 function StudioTour({ onClose, onLaunch }) {
   const navigate = useNavigate();
   const [activeStageIdx, setActiveStageIdx] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(true);
+  const reduced = useReducedMotion();
+  const dialog = useRef(null);
+  const [isPlaying, setIsPlaying] = useState(!reduced);
+  const moving = isPlaying && !reduced;
   const [progress, setProgress] = useState(0);
 
   useEffect(() => {
@@ -85,21 +88,20 @@ function StudioTour({ onClose, onLaunch }) {
   }, [isPlaying]);
 
   useEffect(() => {
+    const modal = dialog.current;
+    modal.showModal();
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const onKeyDown = (e) => {
-      if (e.key === "Escape") onClose?.();
-    };
-    window.addEventListener("keydown", onKeyDown);
     return () => {
+      modal.close();
       document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", onKeyDown);
     };
-  }, [onClose]);
+  }, []);
 
   const currentStage = STAGES[activeStageIdx];
 
   const handleSelectStage = (idx) => {
+    setIsPlaying(false);
     setActiveStageIdx(idx);
     setProgress((idx / STAGES.length) * 100);
   };
@@ -112,7 +114,7 @@ function StudioTour({ onClose, onLaunch }) {
 
   return (
     <AnimatePresence>
-      <div
+      <dialog ref={dialog} className="studio-tour" onCancel={onClose}
         role="dialog"
         aria-modal="true"
         aria-label="Voxa Launch Motion Tour"
@@ -142,9 +144,9 @@ function StudioTour({ onClose, onLaunch }) {
             maxWidth: "760px",
             maxHeight: "calc(100svh - 32px)",
             backgroundColor: "#FFFFFF",
-            borderRadius: "22px",
+            borderRadius: "14px",
             border: "2px solid #0C0C0E",
-            boxShadow: "10px 10px 0 #F23B13",
+            boxShadow: "0 24px 96px #0004",
             overflowY: "auto",
             display: "flex",
             flexDirection: "column",
@@ -280,11 +282,11 @@ function StudioTour({ onClose, onLaunch }) {
                         <Motion.div
                           key={pill}
                           animate={
-                            i === 2
+                            moving && i === 2
                               ? { scale: [1, 1.05, 1] }
                               : {}
                           }
-                          transition={{ repeat: Infinity, duration: 2 }}
+                          transition={{ repeat: moving ? Infinity : 0, duration: 2 }}
                           style={{
                             padding: "6px 12px",
                             borderRadius: "999px",
@@ -315,8 +317,8 @@ function StudioTour({ onClose, onLaunch }) {
                     }}
                   >
                     <Motion.div
-                      animate={{ x: [0, 8, 0], y: [0, -4, 0] }}
-                      transition={{ repeat: Infinity, duration: 2.5 }}
+                      animate={moving ? { x: [0, 8, 0], y: [0, -4, 0] } : { x: 0, y: 0 }}
+                      transition={{ repeat: moving ? Infinity : 0, duration: 2.5 }}
                       style={{
                         display: "inline-flex",
                         alignItems: "center",
@@ -333,8 +335,8 @@ function StudioTour({ onClose, onLaunch }) {
                     </Motion.div>
 
                     <Motion.div
-                      animate={{ x: [0, -6, 0], y: [0, 5, 0] }}
-                      transition={{ repeat: Infinity, duration: 3 }}
+                      animate={moving ? { x: [0, -6, 0], y: [0, 5, 0] } : { x: 0, y: 0 }}
+                      transition={{ repeat: moving ? Infinity : 0, duration: 3 }}
                       style={{
                         display: "inline-flex",
                         alignItems: "center",
@@ -432,11 +434,11 @@ function StudioTour({ onClose, onLaunch }) {
                         <Motion.span
                           key={speaker}
                           animate={
-                            sIdx === 0
+                            moving && sIdx === 0
                               ? { scale: [1, 1.06, 1] }
                               : {}
                           }
-                          transition={{ repeat: Infinity, duration: 1.5 }}
+                          transition={{ repeat: moving ? Infinity : 0, duration: 1.5 }}
                           style={{
                             padding: "3px 8px",
                             borderRadius: "999px",
@@ -478,6 +480,7 @@ function StudioTour({ onClose, onLaunch }) {
               return (
                 <button
                   key={stage.id}
+                  aria-pressed={isSelected}
                   type="button"
                   onClick={() => handleSelectStage(idx)}
                   style={{
@@ -538,7 +541,7 @@ function StudioTour({ onClose, onLaunch }) {
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
               <button
                 type="button"
-                onClick={() => setIsPlaying(!isPlaying)}
+                onClick={() => progress >= 100 ? handleRestart() : setIsPlaying(!isPlaying)}
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
@@ -626,7 +629,7 @@ function StudioTour({ onClose, onLaunch }) {
             </div>
           </div>
         </Motion.div>
-      </div>
+      </dialog>
     </AnimatePresence>
   );
 }

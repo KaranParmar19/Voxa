@@ -2,12 +2,15 @@ import React, { useState, useEffect, useRef } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import "./home-posters.css";
-import footerPilot from "../assets/studio/pilot.webp";
+import "./poster.css";
+import { usePageTurn } from "../components/WorkbenchBook";
 import { RoomAnatomy, RoomLayers, SessionNotebook, ToolSpecimen } from "../components/RoomFieldGuide";
-import SlideNavigation from "../components/SlideNavigation";
+import LiquidNavigation from "../components/LiquidNavigation";
 import RunnerPortal from "../components/RunnerPortal";
-import GradientReveal from "../components/GradientReveal";
-import WaveFrame from "../components/WaveFrame";
+import FooterField from "../components/FooterField";
+import PaperCut from "../components/PaperCut";
+import TextMotion from "../components/TextMotion";
+import TetrisScrollEffect from "../components/TetrisScrollEffect";
 import Logo from "../components/Logo";
 import { useSmoothScroll } from "../context/SmoothScrollContext";
 import {
@@ -33,10 +36,10 @@ import {
 } from "lucide-react";
 
 const roomTabs = [
-  { id: "board", label: "Whiteboard" },
-  { id: "wireframe", label: "Wireframes" },
-  { id: "code", label: "Code editor" },
-  { id: "chat", label: "Room chat" },
+  { id: "board", label: "Whiteboard", motion: "warp", intensity: 0.3 },
+  { id: "wireframe", label: "Wireframes", motion: "unfold", intensity: 0.8 },
+  { id: "code", label: "Code editor", motion: "scramble", intensity: 1 },
+  { id: "chat", label: "Room chat", motion: "wave", intensity: 0.85 },
 ];
 
 const noteSurfaceCycle = [
@@ -316,25 +319,15 @@ function analyzeAndDryRunCode(filename, source) {
   };
 }
 
-// The two edges frame the dark workbench without covering interactive content.
-function WorkbenchEdge({ side }) {
+function WorkbenchEdge() {
+  const trace = "M-20 86 Q190 96 384 67 T564 60 C600 65 601 40 611 58 S624 104 635 53 S650 -7 660 56 S674 127 687 61 S699 38 710 58 S723 53 738 51 Q862 35 1002 64 T1460 38";
   return (
-    <div className="vx-curtain" aria-hidden="true">
-      <GradientReveal
-        look="custom"
-        behind={side === "top" ? "#FAF4EC" : "transparent"}
-        colors={{
-          curtain: "#0A0A0C",
-          stops: "3",
-          glow: "#811D0B",
-          glow2: "#F23B13",
-          glow3: "#FFE600",
-        }}
-        grain={13}
-        play={{ trigger: "fixed" }}
-        edge={{ side, shape: "wave", rest: 55, width: 116, curve: 108, softness: 84 }}
-        life={{ breathe: 28, speed: 0.65, follow: 85 }}
-      />
+    <div className="workbench-edge" aria-hidden="true">
+      <svg viewBox="0 0 1440 128" preserveAspectRatio="none">
+        <path fill="#ffe600" d={trace + " V132 H-20 Z"} />
+        <path className="trace-ink" d={trace} fill="none" stroke="#111" strokeWidth="3" strokeLinejoin="round" />
+        <path className="trace-signal" d={trace} pathLength="100" strokeWidth="6" fill="none" stroke="#f23b13" />
+      </svg>
     </div>
   );
 }
@@ -421,10 +414,10 @@ function SketchLayer({ enabled, strokes, activeColor, activeWidth, onFinish }) {
   );
 }
 
-function RoomPreview({ activeTab }) {
+function RoomPreview({ activeTab, onTelemetryChange }) {
   // Whiteboard state
   const [pen, setPen] = useState(false);
-  const [inkColor, setInkColor] = useState(INK_COLORS[2]);
+  const [inkColor, setInkColor] = useState(INK_COLORS[0]);
   const [brushWidth, setBrushWidth] = useState(BRUSH_WIDTHS[0]);
   const [strokes, setStrokes] = useState([]);
   const [extraNoteVisible, setExtraNoteVisible] = useState(false);
@@ -511,6 +504,15 @@ function RoomPreview({ activeTab }) {
     };
   }, []);
 
+  useEffect(() => {
+    onTelemetryChange?.({
+      nodes: extraNoteVisible ? 3 : 2,
+      strokes: strokes.length,
+      messages: messages.length,
+      file: activeFile,
+    });
+  }, [extraNoteVisible, strokes.length, messages.length, activeFile, onTelemetryChange]);
+
   const handleRunCode = () => {
     const currentSource = codeBuffers[activeFile] ?? "";
     const result = analyzeAndDryRunCode(activeFile, currentSource);
@@ -525,7 +527,9 @@ function RoomPreview({ activeTab }) {
     try {
       await navigator.clipboard.writeText(text);
     } catch {
-      // Fallback still confirms copy feedback in preview environments
+      codeTextareaRef.current?.focus();
+      codeTextareaRef.current?.select();
+      return;
     }
     setCodeCopied(true);
     const id = window.setTimeout(() => setCodeCopied(false), 1800);
@@ -533,7 +537,7 @@ function RoomPreview({ activeTab }) {
   };
 
   const handleCodeKeyDown = (event) => {
-    if (event.key === "Tab") {
+    if (event.key === "Tab" && !event.shiftKey) {
       event.preventDefault();
       const target = event.currentTarget;
       const start = target.selectionStart;
@@ -553,6 +557,20 @@ function RoomPreview({ activeTab }) {
   const handleCodeScroll = (event) => {
     if (codeGutterRef.current) {
       codeGutterRef.current.scrollTop = event.currentTarget.scrollTop;
+    }
+  };
+
+  // Let inner scrollable panes (code editor, chat log) consume wheel events
+  // only while they actually have room to scroll in that direction; otherwise
+  // let the event bubble cleanly to Lenis so the book never traps page scroll.
+  const handleInnerWheel = (event) => {
+    const el = event.currentTarget;
+    if (!el || el.scrollHeight <= el.clientHeight + 2) return;
+    const scrollingDown = event.deltaY > 0;
+    const atTop = el.scrollTop <= 1;
+    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+    if ((scrollingDown && !atBottom) || (!scrollingDown && !atTop)) {
+      event.stopPropagation();
     }
   };
 
@@ -1026,6 +1044,7 @@ function RoomPreview({ activeTab }) {
               }
               onKeyDown={handleCodeKeyDown}
               onScroll={handleCodeScroll}
+              onWheel={handleInnerWheel}
               spellCheck={false}
               autoCapitalize="off"
               autoComplete="off"
@@ -1073,7 +1092,13 @@ function RoomPreview({ activeTab }) {
           className="bench-thread"
           aria-label="Team chat preview"
         >
-          <div className="bench-messages" role="log" aria-label="Room conversation" ref={threadRef}>
+          <div
+            className="bench-messages"
+            role="log"
+            aria-label="Room conversation"
+            ref={threadRef}
+            onWheel={handleInnerWheel}
+          >
             <div className="bench-date">
               <span /> Room thread <span />
             </div>
@@ -1217,7 +1242,9 @@ function RoomPreview({ activeTab }) {
         setDraggingNodeId(id);
       }
       if (!drag.moved) return;
-      const nextX = Math.max(-88, Math.min(88, Math.round(drag.origX + dx)));
+      // Keep a gap for the connector even when both endpoints move inward.
+      const limit = Math.min(32, Math.max(14, window.innerWidth * .03 - 16));
+      const nextX = Math.max(-limit, Math.min(limit, Math.round(drag.origX + dx)));
       const nextY = Math.max(-42, Math.min(42, Math.round(drag.origY + dy)));
       setNodeOffsets((prev) => ({ ...prev, [id]: { x: nextX, y: nextY } }));
     };
@@ -1373,7 +1400,7 @@ function RoomPreview({ activeTab }) {
           />
           {!extraNoteVisible && !strokes.length && (
             <span className="flow-prompt" aria-hidden="true" style={{ color: inkColor.hex }}>
-              {pen ? "Sketch here!" : "Try the pen!"}
+              {pen ? "Draw here" : "Try the pen"}
               <svg viewBox="0 0 97 61" fill="none">
                 <path d="M94 56C44 53 17 29 9 5M4 31L8 4L32 17" />
               </svg>
@@ -1381,6 +1408,8 @@ function RoomPreview({ activeTab }) {
           )}
           {nodes.map(({ id, code, title, icon, surface, user }, i) => {
             const offset = nodeOffsets[id] || { x: 0, y: 0 };
+            const previous = nodeOffsets[nodes[i - 1]?.id];
+            const rise = previous ? previous.y - offset.y : 0;
             const isDragging = draggingNodeId === id;
             return (
               <div
@@ -1394,8 +1423,10 @@ function RoomPreview({ activeTab }) {
                 }}
               >
                 {i > 0 && (
-                  <svg className="flow-arrow" viewBox="0 0 154 56" preserveAspectRatio="none" aria-hidden="true">
-                    <path d="M3 37Q60 -4 149 28M131 6L150 28L124 41" />
+                  <svg className="flow-arrow" viewBox="0 0 100 200" preserveAspectRatio="none" aria-hidden="true"
+                    style={{ "--travel": (offset.x - previous.x) + "px" }}>
+                    <path className="wide-link" d={`M0 ${100+rise} C50 ${100+rise} 50 100 98 100 M83 93 L98 100 83 107`} />
+                    <path className="narrow-link" d="M0 100 H98 M80 56 L98 100 80 144" />
                   </svg>
                 )}
                 <button
@@ -1463,12 +1494,15 @@ export default function Home() {
   const [muted, setMuted] = useState(false);
   const [copied, setCopied] = useState(false);
   const [inviteAnnouncement, setInviteAnnouncement] = useState("");
-  const siteRef = useRef(null);
+  const [telemetry, setTelemetry] = useState({
+    nodes: 2,
+    strokes: 0,
+    messages: 3,
+    file: "architecture.ts",
+  });
   const footerRef = useRef(null);
   const copyTimerRef = useRef(null);
-  const [isMobile, setIsMobile] = useState(
-    typeof window !== "undefined" ? window.innerWidth < 820 : false
-  );
+
 
   useEffect(() => {
     if (user) navigate("/dashboard");
@@ -1491,56 +1525,7 @@ export default function Home() {
     return () => observer.disconnect();
   }, []);
 
-  // Subtle progressive scroll-reveal choreography (never hides elements when IO or motion is off)
-  useEffect(() => {
-    const root = siteRef.current;
-    if (!root || typeof IntersectionObserver === "undefined") return undefined;
-    const reduced =
-      typeof window !== "undefined" &&
-      window.matchMedia &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) return undefined;
-
-    const targets = Array.from(root.querySelectorAll("[data-reveal]"));
-    if (!targets.length) return undefined;
-
-    root.setAttribute("data-reveal-ready", "true");
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.setAttribute("data-inview", "true");
-            observer.unobserve(entry.target);
-          }
-        });
-      },
-      { rootMargin: "0px 0px -8% 0px", threshold: 0.08 }
-    );
-
-    targets.forEach((el) => {
-      const rect = el.getBoundingClientRect();
-      if (rect.top < window.innerHeight * 0.95) {
-        el.setAttribute("data-inview", "true");
-      } else {
-        observer.observe(el);
-      }
-    });
-
-    return () => {
-      observer.disconnect();
-      root.removeAttribute("data-reveal-ready");
-    };
-  }, []);
-
-  useEffect(() => {
-    const onResize = () => setIsMobile(window.innerWidth < 820);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
-
-  const handleTabSelect = (id) => {
-    setActiveTab(id);
-  };
+  const { book, stageRef, stageOverlay, turn: handleTabSelect, controls } = usePageTurn(roomTabs, activeTab, setActiveTab);
 
   const moveTabFocus = (event, index) => {
     const last = roomTabs.length - 1;
@@ -1560,15 +1545,16 @@ export default function Home() {
   };
 
   const copyInvite = async () => {
-    const inviteUrl = `${window.location.origin}/signup`;
+    const inviteUrl = `${window.location.origin}/#the-room`;
     try {
       await navigator.clipboard.writeText(inviteUrl);
     } catch {
-      window.location.hash = "room-preview";
+      window.prompt("Copy this demo link", inviteUrl);
+      return;
     }
     if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     setCopied(true);
-    setInviteAnnouncement("Room invite link copied to clipboard");
+    setInviteAnnouncement("Demo link copied to clipboard");
     copyTimerRef.current = window.setTimeout(() => {
       setCopied(false);
       setInviteAnnouncement("");
@@ -1585,7 +1571,6 @@ export default function Home() {
 
   return (
     <div
-      ref={siteRef}
       className="voxa-site"
       style={{
         background: "#FAF4EC",
@@ -1597,256 +1582,74 @@ export default function Home() {
         Skip to workbench
       </a>
 
-      {/* Hidden SVG Filter for Authentic Linocut / Stamp Distressed Poster Type */}
-      <svg
-        width="0"
-        height="0"
-        aria-hidden="true"
-        style={{ position: "absolute", pointerEvents: "none" }}
-      >
-        <defs>
-          <filter id="voxa-stamp-distress" x="-5%" y="-5%" width="110%" height="110%">
-            <feTurbulence
-              type="fractalNoise"
-              baseFrequency="0.065"
-              numOctaves="3"
-              seed="11"
-              result="noise"
-            />
-            <feColorMatrix
-              in="noise"
-              type="matrix"
-              values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 8 -2.3"
-              result="grainMask"
-            />
-            <feComposite in="SourceGraphic" in2="grainMask" operator="in" />
-          </filter>
-        </defs>
-      </svg>
-
-      {/* ═══════════════ PLATE 01: FULL-BLEED VERMILION HERO POSTER (EDGE-TO-EDGE) ═══════════════ */}
-      <section
-        className="hero"
-        id="home"
-        data-enter=""
-        style={{
-          position: "relative",
-          width: "100%",
-          minHeight: isMobile ? "680px" : "100vh",
-          margin: 0,
-          padding: 0,
-          borderRadius: 0,
-          backgroundColor: "#F23B13",
-          color: "#FAF4EC",
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "space-between",
-          overflow: "hidden",
-        }}
-      >
-        {/* Navigation at top of full-bleed vermilion hero */}
-        <header role="banner" style={{ position: "relative", zIndex: 50, width: "100%" }}>
-          <button type="button" className="vx-start-room" onClick={() => navigate("/signup")}>
-            Start a room <ArrowUpRight size={18} aria-hidden="true" />
-          </button>
-          <SlideNavigation onSelectTool={selectToolAndScroll} onVermilion={true} />
-        </header>
-
-        {/* Hero Poster Inner Content Container */}
-        <div
-          style={{
-            position: "relative",
-            zIndex: 3,
-            width: "100%",
-            maxWidth: "100%",
-            padding: isMobile ? "14px 20px 36px" : "0 clamp(28px, 4.3vw, 68px) clamp(20px, 3vh, 32px)",
-            display: "flex",
-            flexDirection: "column",
-            justifyContent: "space-between",
-            flex: 1,
-            gap: isMobile ? "28px" : "24px",
-          }}
-        >
-          {/* Poster Display Group matched 1:1 to exact Figma Hero */}
-          <div
-            className="hero-copy"
-            style={
-              isMobile
-                ? {
-                    position: "relative",
-                    zIndex: 3,
-                    marginBlock: "auto",
-                    userSelect: "none",
-                    width: "100%",
-                    display: "flex",
-                    justifyContent: "center",
-                    paddingBlock: 0,
-                  }
-                : {
-                    position: "absolute",
-                    inset: 0,
-                    zIndex: 3,
-                    userSelect: "none",
-                    pointerEvents: "none",
-                    display: "flex",
-                    alignItems: "flex-start",
-                    justifyContent: "flex-end",
-                    paddingTop: 0,
-                    paddingBottom: 0,
-                    paddingLeft: 0,
-                    paddingRight: "clamp(48px, 10.2vw, 220px)",
-                  }
-            }
-          >
-            <h1
-              style={{
-                margin: 0,
-                position: "relative",
-                display: "inline-flex",
-                flexDirection: "column",
-                alignItems: "flex-end",
-                fontSize: isMobile ? "min(32vw, 224px)" : "min(28.5vw, 56vh)",
-                lineHeight: 0.84,
-                marginTop: isMobile ? 0 : "-0.015em",
-              }}
-            >
-              {/* Line 1: DIGITAL with Workspace script counterpoint */}
-              <div
-                style={{
-                  position: "relative",
-                  display: "inline-block",
-                  lineHeight: 0.84,
-                }}
-              >
-                <span
-                  style={{
-                    display: "block",
-                    fontFamily: "var(--font-poster)",
-                    fontSize: "1em",
-                    fontWeight: 400,
-                    lineHeight: 0.84,
-                    letterSpacing: "-0.015em",
-                    textTransform: "uppercase",
-                    color: "#FAF4EC",
-                    userSelect: "none",
-                  }}
-                >
-                  DIGITAL
-                </span>
-
-                {/* Yellow Calligraphic Script Counterpoint with visible 10px outer black outline */}
-                <span
-                  style={{
-                    position: "absolute",
-                    top: "86.5%",
-                    left: "63%",
-                    zIndex: 2,
-                    transform: "translate(-50%, -50%) rotate(-6deg)",
-                    fontFamily: "var(--font-script)",
-                    fontSize: "0.395em",
-                    fontWeight: 700,
-                    color: "#FFE600",
-                    WebkitTextStroke: isMobile ? "12px #0C0C0E" : "0.145em #0C0C0E",
-                    paintOrder: "stroke fill",
-                    whiteSpace: "nowrap",
-                    lineHeight: 1,
-                    textShadow: "2px 2px 0 #0C0C0E, 4px 4px 0 #0C0C0E",
-                  }}
-                >
-                  Workspace
-                </span>
-              </div>
-
-              {/* Line 2: VOXA aligned cleanly beneath I-T-A-L */}
-              <span
-                style={{
-                  display: "block",
-                  fontFamily: "var(--font-poster)",
-                  fontSize: "0.693em",
-                  fontWeight: 400,
-                  lineHeight: 0.84,
-                  letterSpacing: "-0.015em",
-                  textTransform: "uppercase",
-                  color: "#FAF4EC",
-                  marginTop: isMobile ? "8px" : "0.055em",
-                  marginRight: isMobile ? 0 : "0.025em",
-                  userSelect: "none",
-                  textAlign: "right",
-                }}
-              >
-                VOXA
-              </span>
-            </h1>
-          </div>
-
-          {/* Bottom Row: Positioned cleanly in the bottom-left alongside lower VOXA */}
-          <div
-            style={{
-              position: "relative",
-              zIndex: 4,
-              marginTop: "auto",
-              paddingBottom: 0,
-              paddingLeft: 0,
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "flex-end",
-              justifyContent: "flex-start",
-              gap: "24px",
-              width: "100%",
-            }}
-          >
-            <div
-              style={{
-                maxWidth: isMobile ? "600px" : "min(560px, 37.8vw)",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "flex-start",
-                textAlign: "left",
-              }}
-            >
-              <p
-                className="hero-description"
-                style={{
-                  margin: 0,
-                  color: "#FAF4EC",
-                  fontSize: isMobile ? "18px" : "clamp(16px, 1.485vw, 22px)",
-                  fontWeight: 600,
-                  lineHeight: 1.5,
-                  maxWidth: "100%",
-                  textAlign: "left",
-                  letterSpacing: "-0.01em",
-                }}
-              >
-                Shared rooms where engineering teams sketch system architecture,
-                edit code together, and talk over browser audio in one tab.
-              </p>
+      <header className="studio-poster" role="banner" id="home" data-enter="">
+        <div className="poster-nav">
+          <a href="#home" aria-label="Voxa home"><Logo variant="vermilion" interactive /></a>
+          <LiquidNavigation />
+        </div>
+        <div className="poster-stage">
+          <h1>
+            <span>
+              <TextMotion text="Digital" preset="mask" trigger="onMount" delay={0.04} duration={0.68} />
+            </span>{" "}
+            <em>
+              <TextMotion text="Workspace" preset="wipe" trigger="onMount" delay={0.26} duration={0.72} />
+            </em>{" "}
+            <span>
+              <TextMotion text="Voxa" preset="roll" trigger="onMount" delay={0.18} duration={0.62} stagger={0.048} />
+            </span>
+          </h1>
+          <div className="poster-intro">
+            <p>
+              <TextMotion
+                text="Sketch the architecture, write code and talk it through together. One shared room in your browser."
+                preset="blur"
+                trigger="onMount"
+                delay={0.4}
+                duration={0.62}
+                stagger={0.018}
+              />
+            </p>
+            <div>
+              <Link to="/signup">Start a room <ArrowUpRight size={21} /></Link>
+              <button type="button" onClick={() => selectToolAndScroll("board")}>Try the demo <ArrowDown size={18} /></button>
             </div>
           </div>
         </div>
-      </section>
+        <div className="poster-baseline">
+          <a href="#why-voxa"><ArrowDown size={17}/> Explore Voxa</a>
+          <span>
+            <TextMotion text="Whiteboard" preset="scramble" trigger="onMount" delay={0.54} duration={0.34} stagger={0.016} />
+            <i/>
+            <TextMotion text="Wireframes" preset="scramble" trigger="onMount" delay={0.64} duration={0.34} stagger={0.016} />
+            <i/>
+            <TextMotion text="Code" preset="scramble" trigger="onMount" delay={0.74} duration={0.32} stagger={0.016} />
+            <i/>
+            <TextMotion text="Voice" preset="scramble" trigger="onMount" delay={0.82} duration={0.32} stagger={0.016} />
+          </span>
+        </div>
+      </header>
 
-      <div className="vx-wave-bridge vx-wave-hero-to-paper" aria-hidden="true">
-        <WaveFrame
-          edge="top"
-          fillColor="#FAF4EC"
-          backgroundColor="#F23B13"
-          topIntensity={76}
-          topSpeed={1.65}
-          topInvert={false}
-        />
-      </div>
+      <PaperCut />
 
       <main className="vx-posters">
         <RoomAnatomy>
-          <WorkbenchEdge side="bottom" />
+          <WorkbenchEdge />
         </RoomAnatomy>
 
         <section className="vx-sheet vx-workbench" id="the-room" aria-labelledby="vx-demo-title">
           <div className="wrap vx-wrap">
-            <div className="bench-layout" id="room-preview">
-              <div className="bench-menu" data-reveal="">
-                <h2 id="vx-demo-title">Your <em>turn.</em></h2>
-                <p>Pick a tool and play. Everything you try stays in this browser.</p>
+            <div className="bench-layout" id="room-preview" data-tool={activeTab}>
+              <div className="bench-menu">
+                <h2 id="vx-demo-title">
+                  <TextMotion text="Work" preset="unfold" delay={0.04} duration={0.68} />
+                  <em>
+                    <TextMotion text="bench." preset="chroma" delay={0.2} duration={0.64} stagger={0.03} />
+                  </em>
+                </h2>
+                <p>
+                  <TextMotion text="Try the tools here. Your demo stays in this tab." preset="fade" delay={0.24} duration={0.54} stagger={0.026} />
+                </p>
                 <div
                   id="tools"
                   className="bench-tabs"
@@ -1870,31 +1673,58 @@ export default function Home() {
                         onClick={() => handleTabSelect(tab.id)}
                       >
                         <small>0{index + 1}</small>
-                        <span>{tab.label}</span>
+                        <span>
+                          <TextMotion
+                            text={tab.label}
+                            preset={tab.motion}
+                            intensity={tab.intensity}
+                            delay={0.08 + index * 0.06}
+                            duration={0.56}
+                          />
+                        </span>
                         <ToolSpecimen id={tab.id} />
                       </button>
                     );
                   })}
                 </div>
+                <div key={activeTab} className="bench-margin" aria-live="polite">
+                  <svg viewBox="0 0 90 40" fill="none" aria-hidden="true">
+                    <path d="M2 13C28 54 58 3 33 12C9 21 56 50 85 9M64 15L86 7L84 30" />
+                  </svg>
+                  <TextMotion
+                    text={{ board:"Drag the blocks", wireframe:"Pick a screen", code:"Edit and run", chat:"Send a message" }[activeTab]}
+                    preset="tilt"
+                    trigger="onMount"
+                    delay={0.06}
+                    duration={0.5}
+                    stagger={0.018}
+                  />
+                </div>
               </div>
 
-              <div className="room-frame" data-reveal="">
+              <div className="book-binding" aria-hidden="true">
+                {Array.from({length: 12}, (_, i) => <i key={i} />)}
+              </div>
+              <div className="bench-book" ref={book}>
+              <div className="book-stage" ref={stageRef}>
+              <div className="room-frame">
                 <div className="room-toolbar vx-studio-toolbar">
                   <div className="room-identity">
-                    <Logo iconOnly variant="light" />
+                    <Logo iconOnly variant="default" />
                     <span className="vx-room-name">Voxa Playground</span>
+                    <span className="vx-room-id-badge">ROOM / DEMO-01</span>
                   </div>
 
                   <div className="room-toolbar-actions vx-toolbar-actions">
                     <div className="room-people" aria-label="3 collaborators in room">
-                      <span className="avatar vx-av-red" title="Mina (Active)">M</span>
+                      <span className="avatar vx-av-red" title="Mina on Whiteboard">M</span>
                       <span className="avatar vx-av-ash" title="You">J</span>
-                      <span className="avatar vx-av-paper" title="Lee (Active)">L</span>
+                      <span className="avatar vx-av-paper" title="Lee in Code editor">L</span>
                     </div>
 
                     <button
                       type="button"
-                      aria-label="Copy room invite link"
+                      aria-label="Copy workbench demo link"
                       onClick={copyInvite}
                       className={`invite-button vx-invite-btn${copied ? " is-copied" : ""}`}
                     >
@@ -1903,7 +1733,7 @@ export default function Home() {
                       ) : (
                         <Copy aria-hidden="true" />
                       )}
-                      <span>{copied ? "Copied" : "Copy invite"}</span>
+                      <span>{copied ? "Copied" : "Copy demo link"}</span>
                     </button>
                     <span className="vx-sr-only" role="status" aria-live="polite">
                       {inviteAnnouncement}
@@ -1920,8 +1750,47 @@ export default function Home() {
                   </div>
                 </div>
 
+                <div className="vx-presence-ribbon" aria-label="Active room collaborators">
+                  <div className="vx-presence-peers">
+                    <button
+                      type="button"
+                      className={`vx-presence-chip${activeTab === "board" ? " is-here" : ""}`}
+                      onClick={() => handleTabSelect("board")}
+                    >
+                      <i className="vx-dot-red" aria-hidden="true" />
+                      <strong>Mina</strong>
+                      <span>Whiteboard</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`vx-presence-chip${activeTab === "wireframe" ? " is-here" : ""}`}
+                      onClick={() => handleTabSelect("wireframe")}
+                    >
+                      <i className="vx-dot-lemon" aria-hidden="true" />
+                      <strong>Aisha</strong>
+                      <span>Wireframes</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`vx-presence-chip${activeTab === "code" ? " is-here" : ""}`}
+                      onClick={() => handleTabSelect("code")}
+                    >
+                      <i className="vx-dot-ink" aria-hidden="true" />
+                      <strong>Lee</strong>
+                      <span>{telemetry.file}</span>
+                    </button>
+                  </div>
+                  <div className="vx-presence-sync" aria-live="polite">
+                    <span>{telemetry.nodes} nodes</span>
+                    <i aria-hidden="true" />
+                    <span>{telemetry.strokes} ink</span>
+                    <i aria-hidden="true" />
+                    <span>{telemetry.messages} msgs</span>
+                  </div>
+                </div>
+
                 <div className="room-body">
-                  <RoomPreview activeTab={activeTab} />
+                  <RoomPreview activeTab={activeTab} onTelemetryChange={setTelemetry} />
                 </div>
 
                 <div className="room-bottom-bar vx-studio-foot">
@@ -1944,7 +1813,9 @@ export default function Home() {
                     </span>
                   </span>
                   <span className="vx-studio-foot-meta">
-                    {muted ? "Audio paused · No mic access needed" : "3 peers in voice · No mic access needed"}
+                    {muted
+                      ? "Audio paused · Local sandbox preview"
+                      : "3 peers in voice · Local sandbox preview"}
                   </span>
                   <button
                     type="button"
@@ -1962,30 +1833,31 @@ export default function Home() {
                   </button>
                 </div>
               </div>
+              {stageOverlay}
+              </div>
+              {controls}
+              </div>
             </div>
-            <RoomLayers />
           </div>
         </section>
 
-        <WorkbenchEdge side="top" />
+        <div className="vx-wrap">
+          <RoomLayers />
+        </div>
         <SessionNotebook onSelect={selectToolAndScroll} />
 
-        <div className="vx-wave-bridge vx-wave-paper-to-finale" aria-hidden="true">
-          <WaveFrame
-            edge="top"
-            fillColor="#F23B13"
-            backgroundColor="#FAF4EC"
-            topIntensity={72}
-            topSpeed={1.55}
-            topInvert={true}
-          />
-        </div>
+        <TetrisScrollEffect />
 
         <section className="vx-close" id="start" aria-labelledby="vx-close-title">
           <div className="wrap vx-wrap">
-            <div className="room-pass" data-reveal="">
+            <div className="room-pass">
               <div className="pass-face">
-                <h2 id="vx-close-title">Make room<span>.</span></h2>
+                <h2 id="vx-close-title">
+                  <TextMotion text="Make room" preset="punch" delay={0.05} duration={0.58} />
+                  <span className="pass-dot">
+                    <TextMotion text="." preset="drop" delay={0.28} duration={0.64} />
+                  </span>
+                </h2>
               </div>
               <div className="pass-stub">
                 <RunnerPortal
@@ -2002,59 +1874,7 @@ export default function Home() {
         </section>
       </main>
 
-      <footer className="vx-footer" ref={footerRef}>
-        <div className="vx-wrap">
-          <div className="vx-footer-grid">
-            <a className="vx-footer-brand" href="#home" aria-label="Voxa home">
-              <Logo interactive />
-            </a>
-            <div className="vx-index">
-              <nav aria-label="Product">
-                <strong>Product</strong>
-                <a href="#why-voxa">Why Voxa</a>
-                <a href="#the-room">Workbench</a>
-                <a href="#tools">Room tools</a>
-                <a href="#how-it-works">How it works</a>
-              </nav>
-              <nav aria-label="Resources">
-                <strong>Resources</strong>
-                <Link to="/docs">Documentation</Link>
-                <Link to="/changelog">Changelog</Link>
-                <a
-                  href="https://github.com/KaranParmar19/Voxa"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  GitHub <ArrowUpRight aria-hidden="true" size={16} />
-                </a>
-              </nav>
-              <nav aria-label="Workspace">
-                <strong>Workspace</strong>
-                <Link to="/login">Sign in</Link>
-                <Link to="/signup">Create account</Link>
-                <Link to="/dashboard">Dashboard</Link>
-                <Link to="/settings">Preferences</Link>
-              </nav>
-            </div>
-            <a className="vx-to-top" href="#home" aria-label="Back to top">
-              <svg viewBox="0 0 240 164" fill="none" aria-hidden="true">
-                <path className="vx-flight" d="M8 119C6 75 84 79 70 105C56 131 1 62 91 29"
-                  stroke="currentColor" strokeWidth="2" strokeDasharray="6 6" strokeLinecap="round" />
-                <path d="M75 25L94 27L87 44" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-                <path fill="#F23B13" d="M23 12Q26 35 43 36Q25 37 23 57Q21 38 4 36Q21 34 23 12Z" />
-                <path fill="currentColor" d="M198 4Q200 17 211 18Q200 19 198 32Q196 19 185 18Q196 17 198 4Z" />
-              </svg>
-              <img src={footerPilot} width="1280" height="1280" alt="" loading="lazy" />
-              <span>Back to top!</span>
-            </a>
-          </div>
-          <div className="vx-footer-base">
-            <span>© 2026 Voxa</span>
-            <Link to="/privacy">Privacy policy</Link>
-            <Link to="/terms">Terms of service</Link>
-          </div>
-        </div>
-      </footer>
+      <FooterField ref={footerRef} />
     </div>
   );
 }

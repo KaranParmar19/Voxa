@@ -46,13 +46,15 @@ const SHORTCUT_GROUPS = [
     group: "Live Room",
     items: [
       { keys: ["Ctrl", "K"], label: "Command palette" },
+      { keys: ["Alt", "1 / 2 / 3"], label: "Whiteboard / Split / Code" },
+      { keys: ["G"], label: "Cycle canvas grid" },
       { keys: ["V"], label: "Select & move tool" },
       { keys: ["P"], label: "Freehand pen tool" },
       { keys: ["R"], label: "Rectangle shape" },
       { keys: ["T"], label: "Add text note" },
-      { keys: ["E"], label: "Eraser tool" },
+      { keys: ["E"], label: "Object eraser tool" },
       { keys: ["Ctrl", "Z"], label: "Undo last stroke" },
-      { keys: ["M"], label: "Toggle microphone" },
+      { keys: ["Shift", "M"], label: "Toggle microphone" },
       { keys: ["?"], label: "Show shortcuts guide" },
     ],
   },
@@ -220,10 +222,9 @@ export default function Settings() {
       <main className="vx-set-width vx-set-main">
         <section className="vx-set-head">
           <div>
-            <span className="vx-set-eyebrow">WORKSPACE CONFIGURATION</span>
-            <h1>Studio <em>preferences.</em></h1>
+            <h1>Preferences<span style={{ color: "var(--red)" }}>.</span></h1>
             <p className="vx-set-lead">
-              Tune your default whiteboard surface, collaborative editor setup, and WebRTC audio check before stepping into a live room.
+              Choose how rooms open, adjust your editor and test your microphone.
             </p>
           </div>
           <div className="vx-set-status-pill" aria-live="polite">
@@ -678,10 +679,10 @@ export default function Settings() {
         }
         .vx-set-card {
           background: var(--card);
-          border: 1.5px solid var(--ink);
+          border: 1px solid #d8cfc3;
           border-radius: 14px;
           padding: 24px;
-          box-shadow: 3px 4px 0 var(--ink);
+          box-shadow: none;
           display: flex;
           flex-direction: column;
           gap: 18px;
@@ -703,8 +704,7 @@ export default function Settings() {
           flex-shrink: 0;
         }
         .vx-set-card-head h2 {
-          font: 400 26px/1.08 var(--font-poster);
-          text-transform: uppercase;
+          font: 750 21px/1.14 var(--font-sans);
           letter-spacing: -0.015em;
         }
         .vx-set-card-head p {
@@ -957,7 +957,7 @@ export default function Settings() {
           font: 400 18px/1 var(--font-poster);
           letter-spacing: 0.04em;
           text-transform: uppercase;
-          box-shadow: 3px 4px 0 var(--ink);
+          box-shadow: none;
         }
         .vx-set-save-btn:hover:not(:disabled) { background: var(--ink); color: var(--paper); }
         .vx-set-save-btn:disabled { opacity: 0.7; cursor: wait; }
@@ -982,7 +982,7 @@ export default function Settings() {
           border: 1.5px solid var(--ink);
           border-radius: 14px;
           padding: 24px;
-          box-shadow: 4px 5px 0 var(--red);
+          box-shadow: none;
           display: flex;
           flex-direction: column;
           gap: 18px;
@@ -999,7 +999,7 @@ export default function Settings() {
           font: 750 22px/1 var(--font-sans);
           flex-shrink: 0;
           overflow: hidden;
-          border: 2px solid var(--paper);
+          border: 0;
         }
         .vx-set-avatar img { width: 100%; height: 100%; object-fit: cover; }
         .vx-set-id-tag {

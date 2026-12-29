@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { BrutalistMark } from '../components/Logo';
 import './workspace.css';
+import './studio-tools.css';
 
 /* ──────────────────────────────────────────────
    DESIGN TOKENS
@@ -344,6 +345,7 @@ const Room = () => {
                     return getRoom(roomId);
                 });
                 if (!cancelled) {
+                    if (data?.templateId) setActiveView(data.templateId === 'pair-coding' ? 'code' : 'whiteboard');
                     setRoom(data);
                     setCustomTitle(data?.name || '');
                 }
@@ -358,7 +360,7 @@ const Room = () => {
         };
         if (roomId) fetchRoom();
         return () => { cancelled = true; };
-    }, [roomId, location.pathname, location.search, navigate]);
+    }, [roomId, location.pathname, location.search, navigate, setActiveView]);
 
     const loadedRoom = room?.roomId;
     const boardVersion = room?.version;
@@ -602,7 +604,7 @@ const Room = () => {
                     <div style={{ width: '44px', height: '44px', borderRadius: '50%', background: 'var(--voxa-coral-soft)', color: 'var(--voxa-coral)', border: '1.5px solid #0C0C0E', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                         <Sparkles size={20} />
                     </div>
-                    <p style={{ fontSize: '13px', fontFamily: 'var(--font-mono)', color: t.text3 }}>Opening studio room…</p>
+                    <p role="status" style={{ fontSize: '13px', fontFamily: 'var(--font-mono)', color: t.text3 }}>Opening studio room…</p>
                 </div>
             </div>
         );
@@ -687,8 +689,28 @@ const Room = () => {
                         aria-label="Resize whiteboard and code panels"
                         data-testid="split-pane-divider"
                         data-dragging={isDraggingSplit}
-                        title="Drag to resize · Double click to reset 50/50"
+                        title="Drag or use arrow keys to resize · Enter or double click to reset"
                         className="studio-split-divider"
+                        onPointerDown={e => {
+                            if (e.pointerType === 'mouse') return;
+                            e.preventDefault();
+                            e.currentTarget.setPointerCapture(e.pointerId);
+                            setIsDraggingSplit(true);
+                        }}
+                        onPointerMove={e => {
+                            if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                            const rect = workspacePaneRef.current.getBoundingClientRect();
+                            setSplitRatio(Math.max(25, Math.min(75, (e.clientX - rect.left) * 100 / Math.max(1, rect.width))));
+                        }}
+                        onLostPointerCapture={() => setIsDraggingSplit(false)}
+                        tabIndex={0}
+                        aria-valuemin={25} aria-valuemax={75} aria-valuenow={Math.round(splitRatio)}
+                        onKeyDown={e => {
+                            const next = { ArrowLeft: splitRatio - 5, ArrowRight: splitRatio + 5, Home: 25, End: 75, Enter: 50 }[e.key];
+                            if (typeof next !== 'number') return;
+                            e.preventDefault();
+                            setSplitRatio(Math.min(75, Math.max(25, next)));
+                        }}
                         onMouseDown={handleSplitMouseDown}
                         onDoubleClick={() => setSplitRatio(50)}
                     >
@@ -728,7 +750,9 @@ const Room = () => {
             {/* ═══════════════ TOP NAVIGATION APP SHELL (Z-INDEX 10) ═══════════════ */}
             <header className="studio-head">
                 <div className="studio-id">
-                    <BrutalistMark size={36} color="#f23b13" />
+                    <button className="studio-home" title="Back to dashboard" aria-label="Back to dashboard" onClick={() => navigate('/dashboard')}>
+                        <BrutalistMark size={32} color="#0c0c0e" />
+                    </button>
                     <div className="studio-id-meta">
                         <div className="studio-title-row">
                             {isEditingTitle && host ? (
@@ -796,7 +820,7 @@ const Room = () => {
 
                 {/* Panel Mode Switcher: Whiteboard / Split / Code */}
                 <div className="studio-views" role="group" aria-label="Workspace view">
-                    <button type="button" aria-pressed={activeView === 'whiteboard'} onClick={() => switchView('whiteboard')}>
+                    <button type="button" aria-pressed={activeView === 'whiteboard'} onClick={() => switchView('whiteboard')} title="Whiteboard (Alt+1)">
                         <PenLine size={15} /> Whiteboard
                     </button>
                     {!isMobile && (
@@ -804,7 +828,7 @@ const Room = () => {
                             <Columns2 size={15} /> Split
                         </button>
                     )}
-                    <button type="button" aria-pressed={activeView === 'code'} onClick={() => switchView('code')}>
+                    <button type="button" aria-pressed={activeView === 'code'} onClick={() => switchView('code')} title="Code (Alt+3)">
                         <Code2 size={16} /> Code
                     </button>
                 </div>
@@ -867,6 +891,11 @@ const Room = () => {
                         style={{ '--mic-level': Math.round(audioLevel * 100) + '%' }}
                     >
                         {isMuted ? <MicOff /> : <Mic />}
+                        <span className="studio-audio" aria-hidden="true">
+                            {[.4, .7, 1, .55, .8, .45, .3].map((scale, index) => (
+                                <i key={index} style={{ transform: `scaleY(${isMuted ? .12 : .15 + scale * Math.min(1, audioLevel * 2)})` }} />
+                            ))}
+                        </span>
                         {!isMuted && (
                             <span
                                 className="studio-mic-meter"
@@ -900,6 +929,7 @@ const Room = () => {
                         <button
                             type="button"
                             className="studio-chat-toggle"
+                            aria-label={isSidebarOpen ? "Hide chat" : "Show chat"}
                             onClick={() => { setUnread(0); setIsSidebarOpen(!isSidebarOpen); }}
                             aria-expanded={isSidebarOpen}
                             title={isSidebarOpen ? 'Hide Sidebar' : 'Show Sidebar'}

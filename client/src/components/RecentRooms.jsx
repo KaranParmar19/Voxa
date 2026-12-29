@@ -179,7 +179,7 @@ function RoomFile({ room, user, isPinned, onTogglePin, onRename, onRemove }) {
         <button className="desk-link-btn" type="button" onClick={copyInviteLink} title="Copy invite link"
           aria-label={`Copy invite link for ${title}`}>
           {copiedLink ? <Check size={13} aria-hidden="true" /> : <Link2 size={13} aria-hidden="true" />}
-          <span>{copiedLink ? "Copied" : "Link"}</span>
+          <span>{copiedLink ? "Copied" : "Invite"}</span>
         </button>
       </div>
       <div className="desk-people">
@@ -402,7 +402,7 @@ export default function RecentRooms({ user, onCreate, busy, searchInputRef }) {
   }
 
   return (
-    <section className="desk-library" aria-labelledby="recent-rooms-heading">
+    <section id="room-library" tabIndex={-1} className="desk-library" aria-labelledby="recent-rooms-heading">
       <div className="desk-bar">
         <h2 id="recent-rooms-heading">Recent rooms
           {!!rooms.length && <span>{visible.length}</span>}

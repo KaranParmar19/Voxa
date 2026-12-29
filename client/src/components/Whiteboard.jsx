@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import * as fabric from 'fabric';
-import { motion as Motion, AnimatePresence } from 'framer-motion';
+import { motion as Motion, AnimatePresence, MotionConfig } from 'framer-motion';
 import {
-    Pencil, Eraser, Trash2, Moon, Sun, Hand, Minus, Plus, MousePointer2,
-    Square, Circle, Triangle, Type, Copy, Clipboard, ArrowUp, ArrowDown,
-    ArrowUpRight, StickyNote, Workflow, Layout, MessageSquarePlus,
+    Pencil, Trash2, Moon, Sun, Minus, Plus, Copy, Clipboard, ArrowUp, ArrowDown,
+    Layout, StickyNote,
     Undo2, Redo2, Play, Sparkles, X, Grid3X3, Download, Keyboard,
     Maximize2, RotateCcw, FileImage, FileCode2
 } from 'lucide-react';
+import { paintLinks, boardPaths, fitBoard } from '../utils/boardLinks';
 import socket from '../services/socket';
 import { initSnapping } from '../utils/snapping';
 import { useAuth } from '../context/AuthContext';
+import StudioGlyph from './StudioGlyph';
+import surfer from '../assets/studio/surfer.webp';
 import LiveCursors from './LiveCursors';
 import ContextualToolbar from './ContextualToolbar';
 import useImageUpload from '../hooks/useImageUpload';
@@ -18,7 +20,10 @@ import useImageUpload from '../hooks/useImageUpload';
 /* ──────────────────────────────────────────────
    DESIGN TOKENS
    ────────────────────────────────────────────── */
+const QUICK_INKS = { Ink: '#0f172a', Vermilion: '#f23b13', Sun: '#ffe600', Cobalt: '#2563eb', Jade: '#059669' };
+const TEAM_INKS = ['#f23b13', '#2563eb', '#059669', '#7c3aed', '#db2777', '#0f172a'];
 const PALETTE = [
+    '#f23b13', '#ffe600', '#ffab8e', '#faf4ec',
     '#0f172a', '#334155', '#64748b',
     '#2563eb', '#0284c7', '#059669',
     '#d97706', '#dc2626', '#7c3aed',
@@ -36,11 +41,11 @@ const STICKY_COLORS = [
 
 const FLOWCHART_PRESETS = [
     { id: 'start',       label: 'Start',       bg: '#0F172A', border: '#0F172A', text: '#FFFFFF' },
-    { id: 'planning',    label: 'Planning',    bg: '#F97316', border: '#EA580C', text: '#FFFFFF' },
-    { id: 'design',      label: 'Design',      bg: '#FACC15', border: '#EAB308', text: '#0F172A' },
-    { id: 'development', label: 'Development', bg: '#10B981', border: '#059669', text: '#FFFFFF' },
-    { id: 'review',      label: 'Review',      bg: '#EC4899', border: '#DB2777', text: '#FFFFFF' },
-    { id: 'api',         label: 'API',         bg: '#3B82F6', border: '#2563EB', text: '#FFFFFF' },
+    { id: 'planning',    label: 'Planning',    bg: '#ffab8e', border: '#18181a', text: '#18181a' },
+    { id: 'design',      label: 'Design',      bg: '#ffe600', border: '#18181a', text: '#18181a' },
+    { id: 'development', label: 'Development', bg: '#b5dfcb', border: '#18181a', text: '#18181a' },
+    { id: 'review',      label: 'Review',      bg: '#f5c2da', border: '#18181a', text: '#18181a' },
+    { id: 'api',         label: 'API',         bg: '#bfd4fa', border: '#18181a', text: '#18181a' },
     { id: 'launch',      label: 'Launch',      bg: '#0F172A', border: '#0F172A', text: '#FFFFFF' },
 ];
 
@@ -53,7 +58,7 @@ const WIREFRAME_PRESETS = [
 
 const BRUSH_SIZES = [
     { value: 2, label: 'S' },
-    { value: 4, label: 'M' },
+    { value: 3, label: 'M' },
     { value: 8, label: 'L' },
     { value: 14, label: 'XL' },
 ];
@@ -61,6 +66,11 @@ const BRUSH_SIZES = [
 /* ──────────────────────────────────────────────
    WHITEBOARD COMPONENT
    ────────────────────────────────────────────── */
+const toolEntrance = {
+    hidden: { opacity: 0, y: 4 },
+    visible: { opacity: 1, y: 0, transition: { duration: .16 } },
+};
+
 const ToolBtn = ({ active, disabled = false, onClick, title, children, className = '' }) => (
     <Motion.button
         type="button"
@@ -72,6 +82,7 @@ const ToolBtn = ({ active, disabled = false, onClick, title, children, className
         aria-label={title}
         aria-pressed={active}
         className={`wb-tool-btn ${className}`}
+        data-hint={title}
         style={{
             width: '36px', height: '36px', borderRadius: '10px', border: 'none',
             cursor: disabled ? 'not-allowed' : 'pointer',
@@ -93,7 +104,7 @@ const Separator = ({ vertical = false }) => (
     }} />
 );
 
-const CUSTOM_PROPS = ['id', 'isSticky', 'stickyColor', 'isFlowNode', 'isWireframe', 'isCommentPin'];
+const CUSTOM_PROPS = ['id', 'links', 'isSticky', 'stickyColor', 'isFlowNode', 'isWireframe', 'isCommentPin'];
 const GRID_MODES = [
     { id: 'plain', label: 'Plain White' },
     { id: 'dot', label: 'Subtle Dot' },
@@ -140,12 +151,16 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
     // Toolbar state
     const [color, setColor] = useState('#0f172a');
     const [width, setWidth] = useState(3);
-    const [selectedTool, setTool] = useState('pencil');
+    const [selectedTool, selectTool] = useState(initialData?.whiteboardObjects?.length ? 'select' : 'pencil');
+    const [restoring, setRestoring] = useState(Boolean(initialData?.whiteboardObjects?.length));
+    const [linkStart, setLinkStart] = useState(null);
+    const autoFrame = useRef(false);
     const tool = readOnly ? 'hand' : selectedTool;
     const [stickyColor, setStickyColor] = useState('yellow');
     const stickyColorRef = useRef(stickyColor);
     useEffect(() => { stickyColorRef.current = stickyColor; }, [stickyColor]);
     const [flowPreset, setFlowPreset] = useState('planning');
+    const [stageChosen, setStageChosen] = useState(false);
     const flowPresetRef = useRef(flowPreset);
     useEffect(() => { flowPresetRef.current = flowPreset; }, [flowPreset]);
     const [wireframePreset, setWireframePreset] = useState('mobile');
@@ -180,6 +195,11 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
     const isErasingRef = useRef(false);
     const erasingMapRef = useRef(new Map());
 
+    const setTool = useCallback(next => {
+        setLinkStart(null);
+        setStageChosen(false);
+        selectTool(next);
+    }, []);
     useEffect(() => { toolRef.current = tool; }, [tool]);
     useEffect(() => { colorRef.current = color; }, [color]);
     useEffect(() => { widthRef.current = width; }, [width]);
@@ -204,6 +224,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
 
     const vpEmitTimer = useRef(0);
     const emitVp = useCallback((vp) => {
+        autoFrame.current = false;
         const now = Date.now();
         if (now - vpEmitTimer.current < 30) return;
         vpEmitTimer.current = now;
@@ -253,19 +274,13 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
                     board.insertAt(index, item.object);
                 } else board.add(item.object);
             }
-            if (frame && board.getWidth() < 700 && board.getObjects().length) {
-                const bounds = board.getObjects().map(o => o.getBoundingRect());
-                const x = Math.min(...bounds.map(b => b.left));
-                const y = Math.min(...bounds.map(b => b.top));
-                const width = Math.max(...bounds.map(b => b.left + b.width)) - x;
-                const height = Math.max(...bounds.map(b => b.top + b.height)) - y;
-                const zoom = Math.max(.1, Math.min(1, (board.getWidth() - 120) / Math.max(1, width),
-                    (board.getHeight() - 160) / Math.max(1, height)));
-                viewportRef.current = {
-                    zoom, offsetX: board.getWidth() / 2 + 22 - (x + width / 2) * zoom,
-                    offsetY: board.getHeight() / 2 - (y + height / 2) * zoom,
-                };
-                applyVp(board, viewportRef.current);
+            if (frame) {
+                if (board.getObjects().length) {
+                    autoFrame.current = true;
+                    viewportRef.current = fitBoard(board);
+                    applyVp(board, viewportRef.current);
+                }
+                setRestoring(false);
             }
             board.requestRenderAll();
         });
@@ -308,6 +323,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
 
         // Initialize snapping behavior
         initSnapping(newCanvas);
+        newCanvas.on('before:render', ({ ctx }) => paintLinks(newCanvas, ctx));
 
         if (initialObjectsRef.current?.length) restoreObjects(newCanvas, initialObjectsRef.current, true);
 
@@ -552,29 +568,8 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
     const handleReturnToContent = useCallback(() => {
         if (!canvas) return;
         const objects = canvas.getObjects();
-        let targetZoom = 1;
-        let targetOffsetX = 0;
-        let targetOffsetY = 0;
-
-        if (objects.length > 0) {
-            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-            objects.forEach(obj => {
-                const br = obj.getBoundingRect(true, true);
-                if (br.left < minX) minX = br.left;
-                if (br.top < minY) minY = br.top;
-                if (br.left + br.width > maxX) maxX = br.left + br.width;
-                if (br.top + br.height > maxY) maxY = br.top + br.height;
-            });
-            const contentCenterX = minX + (maxX - minX) / 2;
-            const contentCenterY = minY + (maxY - minY) / 2;
-            const canvasWidth = canvas.getWidth();
-            const canvasHeight = canvas.getHeight();
-            targetZoom = Math.max(0.1, Math.min(1,
-                (canvasWidth - 120) / Math.max(1, maxX - minX),
-                (canvasHeight - 160) / Math.max(1, maxY - minY)));
-            targetOffsetX = (canvasWidth / 2) - (contentCenterX * targetZoom);
-            targetOffsetY = (canvasHeight / 2) - (contentCenterY * targetZoom);
-        }
+        const { zoom: targetZoom, offsetX: targetOffsetX, offsetY: targetOffsetY } =
+            objects.length ? fitBoard(canvas) : { zoom: 1, offsetX: 0, offsetY: 0 };
 
         const startZoom = viewportRef.current.zoom;
         const startOffsetX = viewportRef.current.offsetX;
@@ -628,7 +623,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
         });
         const tilt = angleOverride !== null ? angleOverride : parseFloat((Math.random() * 4 - 2).toFixed(1));
         return new fabric.Group([rect, text], {
-            left: cx - 75, top: cy - 75, angle: tilt,
+            left: cx, top: cy, originX: 'center', originY: 'center', angle: tilt,
             id: genId(), subTargetCheck: true, isSticky: true, stickyColor: colorConfig.id,
         });
     }, []);
@@ -647,28 +642,8 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
             fontWeight: '700', fill: preset.text, textAlign: 'center',
         });
         return new fabric.Group([rect, text], {
-            left: cx - 68, top: cy - 22,
+            left: cx, top: cy, originX: 'center', originY: 'center',
             id: genId(), subTargetCheck: true, isFlowNode: true,
-        });
-    }, []);
-
-    const createArrowConnectorObj = useCallback((x1, y1, x2, y2, strokeColor = '#475569') => {
-        const dx = x2 - x1;
-        const dy = y2 - y1;
-        const angleRad = Math.atan2(dy, dx);
-        const angleDeg = (angleRad * 180) / Math.PI;
-        const len = Math.max(24, Math.hypot(dx, dy));
-        const half = len / 2;
-        const line = new fabric.Line([-half, 0, half - 8, 0], {
-            stroke: strokeColor, strokeWidth: 2, originX: 'center', originY: 'center',
-        });
-        const head = new fabric.Triangle({
-            width: 10, height: 12, fill: strokeColor,
-            left: half - 4, top: 0, originX: 'center', originY: 'center', angle: 90,
-        });
-        return new fabric.Group([line, head], {
-            left: (x1 + x2) / 2, top: (y1 + y2) / 2, originX: 'center', originY: 'center',
-            angle: angleDeg, id: genId(),
         });
     }, []);
 
@@ -696,7 +671,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
             fontSize: 11.5, fontFamily: "'DM Sans', sans-serif", fill: '#475569',
         });
         return new fabric.Group([card, avatar, initial, author, body], {
-            left: cx - 108, top: cy - 32,
+            left: cx, top: cy, originX: 'center', originY: 'center',
             id: genId(), subTargetCheck: true, isCommentPin: true,
         });
     }, []);
@@ -716,7 +691,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
             const gridBox = new fabric.Rect({ left: 40, top: 48, originX: 'center', originY: 'center', width: 152, height: 56, rx: 6, ry: 6, fill: '#F8FAFC', stroke: '#CBD5E1', strokeWidth: 1 });
             const gridTxt = new fabric.IText('Bento Modules', { left: 40, top: 48, originX: 'center', originY: 'center', fontSize: 11, fontFamily: "'DM Sans', sans-serif", fill: '#475569' });
             return new fabric.Group([win, bar, d1, d2, d3, barLabel, side, heroBox, heroTxt, gridBox, gridTxt], {
-                left: cx - 130, top: cy - 88, id, subTargetCheck: true, isWireframe: true,
+                left: cx, top: cy, originX: 'center', originY: 'center', id, subTargetCheck: true, isWireframe: true,
             });
         }
         if (presetId === 'schema') {
@@ -727,7 +702,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
             const f2 = new fabric.IText('room_id   String', { left: -74, top: 14, originX: 'left', originY: 'center', fontSize: 11, fontFamily: "'JetBrains Mono', monospace", fill: '#334155' });
             const f3 = new fabric.IText('objects   JSONB[]', { left: -74, top: 40, originX: 'left', originY: 'center', fontSize: 11, fontFamily: "'JetBrains Mono', monospace", fill: '#334155' });
             return new fabric.Group([box, hdr, title, f1, f2, f3], {
-                left: cx - 92, top: cy - 68, id, subTargetCheck: true, isWireframe: true,
+                left: cx, top: cy, originX: 'center', originY: 'center', id, subTargetCheck: true, isWireframe: true,
             });
         }
         if (presetId === 'card') {
@@ -737,7 +712,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
             const btn = new fabric.Rect({ left: 0, top: 30, originX: 'center', originY: 'center', width: 144, height: 30, rx: 15, ry: 15, fill: '#2563EB' });
             const btnTxt = new fabric.IText('Continue →', { left: 0, top: 30, originX: 'center', originY: 'center', fontSize: 11.5, fontWeight: '600', fontFamily: "'DM Sans', sans-serif", fill: '#FFFFFF' });
             return new fabric.Group([box, title, sub, btn, btnTxt], {
-                left: cx - 95, top: cy - 62, id, subTargetCheck: true, isWireframe: true,
+                left: cx, top: cy, originX: 'center', originY: 'center', id, subTargetCheck: true, isWireframe: true,
             });
         }
         // Default: 'mobile' wireframe phone frame matching mockup
@@ -750,51 +725,21 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
         const navBox = new fabric.Rect({ left: 0, top: 102, originX: 'center', originY: 'center', width: 134, height: 38, rx: 6, ry: 6, fill: '#E2E8F0', stroke: '#94A3B8', strokeWidth: 1 });
         const navTxt = new fabric.IText('Nav Bar', { left: 0, top: 102, originX: 'center', originY: 'center', fontSize: 12, fontWeight: '600', fontFamily: "'DM Sans', sans-serif", fill: '#334155' });
         return new fabric.Group([outer, screen, hdrBox, hdrTxt, cntBox, cntTxt, navBox, navTxt], {
-            left: cx - 84, top: cy - 148, id, subTargetCheck: true, isWireframe: true,
+            left: cx, top: cy, originX: 'center', originY: 'center', id, subTargetCheck: true, isWireframe: true,
         });
     }, []);
 
     const loadSprintTemplate = useCallback(() => {
-        if (!canvas) return;
-        const w = canvas.getWidth() || 1200;
-        const h = canvas.getHeight() || 720;
-        const ox = Math.max(80, w / 2 - 560);
-        const oy = Math.max(90, h / 2 - 260);
-
-        const items = [
-            // Flowchart horizontal pipeline
-            createFlowchartNodeObj(ox + 120, oy + 210, 'start', 'Start'),
-            createArrowConnectorObj(ox + 194, oy + 210, ox + 266, oy + 210),
-            createFlowchartNodeObj(ox + 340, oy + 210, 'planning', 'Planning'),
-            createArrowConnectorObj(ox + 414, oy + 210, ox + 486, oy + 210),
-            createFlowchartNodeObj(ox + 560, oy + 210, 'design', 'Design'),
-            createArrowConnectorObj(ox + 634, oy + 210, ox + 706, oy + 210),
-            createFlowchartNodeObj(ox + 780, oy + 210, 'development', 'Development'),
-            createArrowConnectorObj(ox + 854, oy + 210, ox + 926, oy + 210),
-            createFlowchartNodeObj(ox + 1000, oy + 210, 'review', 'Review'),
-            createArrowConnectorObj(ox + 1074, oy + 210, ox + 1146, oy + 210),
-            createFlowchartNodeObj(ox + 1220, oy + 210, 'launch', 'Launch'),
-
-            // Top API & DB Schema branch
-            createFlowchartNodeObj(ox + 560, oy + 75, 'api', 'API Gateway'),
-            createArrowConnectorObj(ox + 560, oy + 102, ox + 560, oy + 182),
-            createWireframeStencilObj(ox + 560, oy + 365, 'schema'),
-            createArrowConnectorObj(ox + 560, oy + 236, ox + 560, oy + 292),
-
-            // Sticky Notes across canvas
-            createStickyNoteObj(ox + 210, oy + 85, 'yellow', 'Sprint Goals', -2.5),
-            createStickyNoteObj(ox + 840, oy + 70, 'blue', 'API Integration', 2.0),
-            createStickyNoteObj(ox + 950, oy + 345, 'pink', 'UI Updates', -1.8),
-            createStickyNoteObj(ox + 760, oy + 455, 'green', 'UI Updates\nby 3pm', 1.4),
-            createStickyNoteObj(ox + 935, oy + 465, 'green', 'User Flow\nfeedback', -1.2),
-
-            // Mobile Wireframe on bottom-left
-            createWireframeStencilObj(ox + 205, oy + 415, 'mobile'),
-
-            // Collaborator comment pins on bottom-right
-            createCommentPinObj(ox + 1170, oy + 340, 'Aisha', 'Need clarification here', '#10B981'),
-            createCommentPinObj(ox + 1170, oy + 425, 'Sarah', 'Looks good, Liam!', '#2563EB'),
-        ];
+        if (!canvas || readOnly) return;
+        const right = Math.max(0, ...canvas.getObjects().map(o => {
+            const b = o.getBoundingRect();
+            return b.left + b.width;
+        }));
+        const items = ['planning', 'design', 'review'].map((stage, i) =>
+            createFlowchartNodeObj(right + 170 + 300*i, 90, stage));
+        items.push(...['mobile', 'browser', 'card'].map((type, i) =>
+            createWireframeStencilObj(right + 170 + 300*i, 320, type)));
+        for (const index of [0, 1, 3, 4]) items[index].links = [items[index+1].id];
 
         items.forEach(item => {
             canvas.add(item);
@@ -805,16 +750,32 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
         syncHistory();
         setHasInteracted(true);
         setTool('select');
-        canvas.requestRenderAll();
-    }, [canvas, roomId, syncHistory, createFlowchartNodeObj, createArrowConnectorObj, createWireframeStencilObj, createStickyNoteObj, createCommentPinObj]);
+        viewportRef.current = fitBoard(canvas, items);
+        applyVp(canvas, viewportRef.current);
+    }, [canvas, roomId, readOnly, syncHistory, createFlowchartNodeObj, createWireframeStencilObj]);
 
     const loadSprintTemplateRef = useRef(loadSprintTemplate);
     useEffect(() => { loadSprintTemplateRef.current = loadSprintTemplate; }, [loadSprintTemplate]);
 
+    // Undo a single edge without rolling back the node position or its other links.
+    const applyLink = useCallback(({ id, end, connected }) => {
+        const source = canvas.getObjects().find(o => o.id === id);
+        if (!source) return;
+        const links = new Set(source.links || []);
+        if (connected) links.add(end);
+        else links.delete(end);
+        source.links = [...links];
+        socket.emit('draw-data', { roomId, data: source.toObject(CUSTOM_PROPS) });
+        canvas.requestRenderAll();
+    }, [canvas, roomId]);
+
     const handleUndo = useCallback(async () => {
         if (!canvas || undoStackRef.current.length === 0) return;
         const last = undoStackRef.current.pop();
-        if (last?.type === 'remove' && Array.isArray(last.items)) {
+        if (last?.type === 'link') {
+            applyLink({ ...last, connected: !last.connected });
+            redoStackRef.current.push(last);
+        } else if (last?.type === 'remove' && Array.isArray(last.items)) {
             try {
                 const objs = await fabric.util.enlivenObjects(last.items);
                 objs.forEach(obj => {
@@ -837,12 +798,15 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
             }
         }
         syncHistory();
-    }, [canvas, roomId, syncHistory]);
+    }, [canvas, roomId, syncHistory, applyLink]);
 
     const handleRedo = useCallback(async () => {
         if (!canvas || redoStackRef.current.length === 0) return;
         const item = redoStackRef.current.pop();
-        if (item?.type === 'remove' && Array.isArray(item.items)) {
+        if (item?.type === 'link') {
+            applyLink(item);
+            undoStackRef.current.push(item);
+        } else if (item?.type === 'remove' && Array.isArray(item.items)) {
             item.items.forEach(data => {
                 const existing = canvas.getObjects().find(o => o.id === data.id);
                 if (existing) {
@@ -867,7 +831,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
             }
         }
         syncHistory();
-    }, [canvas, roomId, syncHistory]);
+    }, [canvas, roomId, syncHistory, applyLink]);
 
     /* ═══════════════════════════════════════════
        SOCKET DRAWING EVENTS
@@ -942,6 +906,26 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
                 return;
             }
 
+            if (currentTool === 'arrow' && (opt.target?.isFlowNode || opt.target?.isWireframe)) {
+                const source = linkStart && canvas.getObjects().find(o => o.id === linkStart);
+                if (!source) {
+                    setLinkStart(opt.target.id);
+                } else if (source.id !== opt.target.id) {
+                    const links = source.links || [];
+                    const end = opt.target.id;
+                    const entry = { type: 'link', id: source.id, end, connected: !links.includes(end) };
+                    applyLink(entry);
+                    undoStackRef.current.push(entry);
+                    redoStackRef.current = [];
+                    syncHistory();
+                    setTool('select');
+                } else setLinkStart(null);
+                return;
+            }
+            if (currentTool === 'arrow' && linkStart) {
+                setLinkStart(null);
+                return;
+            }
             // Placing shapes, sticky notes, flowchart nodes, wireframes, comments, or text
             if (['square', 'circle', 'triangle', 'arrow', 'text', 'sticky', 'flowchart', 'wireframe', 'comment'].includes(currentTool)) {
                 let shape;
@@ -1043,7 +1027,13 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
 
         const handleObjectModified = (e) => {
             const obj = e.target;
-            if (obj && obj.id) {
+            if (obj?.type === 'activeselection') {
+                // Fabric serializes active children in scene space through Canvas.toObject.
+                const ids = new Set(obj.getObjects().map(o => o.id));
+                for (const data of canvas.toObject(CUSTOM_PROPS).objects) {
+                    if (ids.has(data.id)) socket.emit('draw-data', { roomId, data });
+                }
+            } else if (obj?.id) {
                 socket.emit('draw-data', { roomId, data: obj.toObject(CUSTOM_PROPS) });
             }
         };
@@ -1101,7 +1091,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
 
             let hash = 0; const idStr = user?._id || '';
             for (let i = 0; i < idStr.length; i++) hash = idStr.charCodeAt(i) + ((hash << 5) - hash);
-            const userColor = PALETTE[Math.abs(hash) % PALETTE.length] || '#7c3aed';
+            const userColor = TEAM_INKS[Math.abs(hash) % TEAM_INKS.length];
 
             socket.emit('selection-change', { roomId, objectIds, color: userColor, name: user?.name || 'Anonymous' });
         };
@@ -1148,7 +1138,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
         const handleBoardSync = entries => {
             resetBoard();
             setHasInteracted(entries.length > 0);
-            restoreObjects(canvas, entries);
+            restoreObjects(canvas, entries, true);
         };
         socket.on('board-sync', handleBoardSync);
         const handleReceiveDraw = data => {
@@ -1244,7 +1234,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
             for (let i = 0; i < idStr.length; i++) {
                 hash = idStr.charCodeAt(i) + ((hash << 5) - hash);
             }
-            const userColor = PALETTE[Math.abs(hash) % PALETTE.length] || '#7c3aed';
+            const userColor = TEAM_INKS[Math.abs(hash) % TEAM_INKS.length];
 
             socket.emit('cursor-move', {
                 roomId,
@@ -1298,7 +1288,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
             window.removeEventListener('blur', handleGlobalEnd);
             Object.values(remotePathsRef.current).forEach(r => r.lines.forEach(l => canvas.remove(l)));
         };
-    }, [canvas, roomId, user, createCommentPinObj, createFlowchartNodeObj, createStickyNoteObj, createWireframeStencilObj, resetBoard, restoreObjects, syncHistory]);
+    }, [canvas, roomId, user, linkStart, applyLink, createCommentPinObj, createFlowchartNodeObj, createStickyNoteObj, createWireframeStencilObj, resetBoard, restoreObjects, syncHistory]);
 
     /* ═══ Resize Observer + Fullscreen resize ═══ */
     useEffect(() => {
@@ -1308,7 +1298,12 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
         let isMounted = true;
         const resizeCanvas = () => {
             if (!isMounted || !container || !canvas || canvas.disposed || typeof canvas.setDimensions !== 'function') return;
+            if (!container.clientWidth || !container.clientHeight) return;
             canvas.setDimensions({ width: container.clientWidth, height: container.clientHeight });
+            if (autoFrame.current && canvas.getObjects().length) {
+                viewportRef.current = fitBoard(canvas);
+                applyVp(canvas, viewportRef.current);
+            }
             if (typeof canvas.calcOffset === 'function') canvas.calcOffset();
             if (typeof canvas.renderAll === 'function') canvas.renderAll();
         };
@@ -1430,6 +1425,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
         if (!socket || !canvas) return;
         const handler = (vp) => {
             if (!followingIdRef.current || followingIdRef.current !== vp.userId) return;
+            autoFrame.current = false;
             if (![vp.zoom, vp.offsetX, vp.offsetY].every(Number.isFinite) || vp.zoom <= 0) return;
             viewportRef.current = vp;
             applyVp(canvas, vp);
@@ -1479,7 +1475,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
                 }
             });
             canvas.requestRenderAll();
-        } else {
+        } else if (!['square', 'circle', 'triangle', 'arrow', 'text', 'pencil'].includes(tool)) {
             setTool('pencil');
         }
     };
@@ -1529,21 +1525,22 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
 
     const handleExportPng = useCallback(() => {
         if (!canvas) return;
-        const prevBg = canvas.backgroundColor;
-        canvas.set('backgroundColor', '#ffffff');
-        canvas.renderAll();
+        const image = canvas.toCanvasElement(2);
+        const ctx = image.getContext('2d');
+        ctx.globalCompositeOperation = 'destination-over';
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, image.width, image.height);
         const link = document.createElement('a');
         link.download = `voxa-board-${roomId}.png`;
-        link.href = canvas.toDataURL({ format: 'png', multiplier: 2 });
+        link.href = image.toDataURL('image/png');
         link.click();
-        canvas.set('backgroundColor', prevBg || 'transparent');
-        canvas.renderAll();
         setShowExportMenu(false);
     }, [canvas, roomId]);
 
     const handleExportSvg = useCallback(() => {
         if (!canvas || typeof canvas.toSVG !== 'function') return;
-        const svg = canvas.toSVG();
+        const path = boardPaths(canvas.getObjects());
+        const svg = canvas.toSVG().replace('</defs>', `</defs><path d="${path}" fill="none" stroke="#252529" stroke-width="2.5"/>`);
         const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
@@ -1617,7 +1614,8 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
         }
 
         if (!objectsToCopy.length) return;
-        clipboardRef.current = await Promise.all(objectsToCopy.map(obj => obj.clone()));
+        const ids = new Set(objectsToCopy.map(o => o.id));
+        clipboardRef.current = canvas.toObject(CUSTOM_PROPS).objects.filter(o => ids.has(o.id));
         setContextMenu(null);
     }, [canvas, contextMenu]);
 
@@ -1625,7 +1623,8 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
         if (!clipboardRef.current || !clipboardRef.current.length || !canvas) return;
         canvas.discardActiveObject();
 
-        const clones = await Promise.all(clipboardRef.current.map(obj => obj.clone()));
+        const clones = await fabric.util.enlivenObjects(clipboardRef.current);
+        const newIds = new Map(clones.map(obj => [obj.id, genId()]));
         const offset = 20;
 
         for (const cloned of clones) {
@@ -1633,7 +1632,8 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
                 left: cloned.left + offset,
                 top: cloned.top + offset,
                 evented: true,
-                id: Date.now().toString(36) + Math.random().toString(36).substring(2)
+                links: cloned.links?.filter(id => newIds.has(id)).map(id => newIds.get(id)),
+                id: newIds.get(cloned.id)
             });
             canvas.add(cloned);
             const objData = cloned.toObject(CUSTOM_PROPS);
@@ -1758,6 +1758,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
     useEffect(() => {
         const onKey = (e) => {
             if (!active || readOnly || !canvas || e.defaultPrevented) return;
+            if (e.key === ' ' && e.target?.closest?.('button')) return;
             if (e.target?.closest?.('input, textarea, select, [contenteditable], .monaco-editor, [role="dialog"]')) return;
             if (canvas.getActiveObject()?.isEditing || e.altKey) return;
             if ((e.ctrlKey || e.metaKey) && !['z', 'y', 'delete', 'backspace', 'c', 'v'].includes(e.key.toLowerCase())) return;
@@ -1767,6 +1768,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
             if (e.shiftKey && e.code === 'Digit0') return handleResetZoom();
 
             switch (e.key.toLowerCase()) {
+                case 'escape': setTool('select'); break;
                 case 'p': case 'b': setTool('pencil'); break;
                 case 'e': setTool('eraser'); break;
                 case 'r': setTool('square'); break;
@@ -1883,7 +1885,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
                 viewportRef.current = { zoom, offsetX: canvas.getWidth() / 2 - x * zoom, offsetY: canvas.getHeight() / 2 - y * zoom };
                 applyVp(canvas, viewportRef.current);
             }} />
-            {!readOnly && <ContextualToolbar
+            {!readOnly && !isPresenting && <ContextualToolbar
                 canvas={canvas}
                 isDarkMode={dm}
                 onDelete={handleDelete}
@@ -1914,6 +1916,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
 
 
             {/* ══════ FLOATING TOOLBAR (LEFT VERTICAL) ══════ */}
+            <MotionConfig reducedMotion="user">
             {!readOnly && !isPresenting && <Motion.div className="board-rail" role="group" aria-label="Drawing tools"
                 initial="hidden"
                 animate="visible"
@@ -1935,68 +1938,68 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
             >
 
                 {/* ── Tools ── */}
-                <Motion.div variants={{ hidden: { opacity: 0, x: -80, y: -20, rotate: -6 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                <Motion.div variants={toolEntrance}>
                     <ToolBtn active={tool === 'select'} onClick={() => setTool('select')} title="Select (V)">
-                        <MousePointer2 size={18} />
+                        <StudioGlyph tool="select" />
                     </ToolBtn>
                 </Motion.div>
-                <Motion.div variants={{ hidden: { opacity: 0, x: -100, y: 15, rotate: 4 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                <Motion.div variants={toolEntrance}>
                     <ToolBtn active={tool === 'pencil'} onClick={() => setTool('pencil')} title="Pencil (P)">
-                        <Pencil size={18} />
+                        <StudioGlyph tool="pencil" />
                     </ToolBtn>
                 </Motion.div>
-                <Motion.div variants={{ hidden: { opacity: 0, x: -60, y: -30, rotate: -3 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                <Motion.div variants={toolEntrance}>
                     <ToolBtn active={tool === 'eraser'}
 
                         onClick={() => setTool('eraser')} title="Eraser (E)">
-                        <Eraser size={18} />
+                        <StudioGlyph tool="eraser" />
                     </ToolBtn>
                 </Motion.div>
-                <Motion.div variants={{ hidden: { opacity: 0, x: -90, y: 25, rotate: 6 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                <Motion.div variants={toolEntrance}>
                     <ToolBtn active={tool === 'hand'}
 
                         onClick={() => setTool('hand')} title="Pan (H)">
-                        <Hand size={18} />
+                        <StudioGlyph tool="hand" />
                     </ToolBtn>
                 </Motion.div>
 
                 <Separator vertical={true} />
 
                 {/* ── Shapes & Text ── */}
-                <Motion.div variants={{ hidden: { opacity: 0, x: -110, y: -10, rotate: -4 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                <Motion.div variants={toolEntrance}>
                     <ToolBtn active={tool === 'square'} onClick={() => setTool('square')} title="Rectangle (R)">
-                        <Square size={18} />
+                        <StudioGlyph tool="square" />
                     </ToolBtn>
                 </Motion.div>
-                <Motion.div variants={{ hidden: { opacity: 0, x: -70, y: 35, rotate: 5 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                <Motion.div variants={toolEntrance}>
                     <ToolBtn active={tool === 'circle'} onClick={() => setTool('circle')} title="Circle (O)">
-                        <Circle size={18} />
+                        <StudioGlyph tool="circle" />
                     </ToolBtn>
                 </Motion.div>
-                <Motion.div variants={{ hidden: { opacity: 0, x: -120, y: -25, rotate: -2 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                <Motion.div variants={toolEntrance}>
                     <ToolBtn active={tool === 'triangle'} onClick={() => setTool('triangle')} title="Triangle">
-                        <Triangle size={18} />
+                        <StudioGlyph tool="triangle" />
                     </ToolBtn>
                 </Motion.div>
-                <Motion.div variants={{ hidden: { opacity: 0, x: -85, y: 10, rotate: 3 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                <Motion.div variants={toolEntrance}>
                     <ToolBtn active={tool === 'arrow'} onClick={() => setTool('arrow')} title="Arrow">
-                        <ArrowUpRight size={18} />
+                        <StudioGlyph tool="arrow" />
                     </ToolBtn>
                 </Motion.div>
-                <Motion.div variants={{ hidden: { opacity: 0, x: -95, y: -15, rotate: -5 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                <Motion.div variants={toolEntrance}>
                     <ToolBtn active={tool === 'text'} onClick={() => setTool('text')} title="Text (T)">
-                        <Type size={18} />
+                        <StudioGlyph tool="text" />
                     </ToolBtn>
                 </Motion.div>
 
                 {/* ── Sticky Note + Quick Pastel Swatches ── */}
-                <Motion.div style={{ position: 'relative' }} variants={{ hidden: { opacity: 0, x: -80, y: 15, rotate: 3 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                <Motion.div style={{ position: 'relative' }} variants={toolEntrance}>
                     <ToolBtn
                         active={tool === 'sticky'}
                         onClick={() => setTool('sticky')}
                         title="Sticky Note (S)"
                     >
-                        <StickyNote size={18} />
+                        <StudioGlyph tool="sticky" />
                     </ToolBtn>
                     {tool === 'sticky' && (
                         <Motion.div
@@ -2029,16 +2032,16 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
                 </Motion.div>
 
                 {/* ── Flowchart Process Node + Stage Picker ── */}
-                <Motion.div style={{ position: 'relative' }} variants={{ hidden: { opacity: 0, x: -75, y: 20, rotate: -3 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                <Motion.div style={{ position: 'relative' }} variants={toolEntrance}>
                     <ToolBtn
                         active={tool === 'flowchart'}
                         onClick={() => setTool('flowchart')}
                         title="Flowchart Node (F)"
                     >
-                        <Workflow size={18} />
+                        <StudioGlyph tool="flowchart" />
                     </ToolBtn>
-                    {tool === 'flowchart' && (
-                        <Motion.div
+                    {tool === 'flowchart' && !stageChosen && (
+                        <Motion.div className="stage-picker"
                             initial={{ opacity: 0, x: -6, scale: 0.94 }}
                             animate={{ opacity: 1, x: 0, scale: 1 }}
                             style={{
@@ -2053,7 +2056,8 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
                             {FLOWCHART_PRESETS.map(p => (
                                 <button
                                     key={p.id}
-                                    onClick={(e) => { e.stopPropagation(); setFlowPreset(p.id); }}
+                                    aria-pressed={flowPreset === p.id}
+                                    onClick={(e) => { e.stopPropagation(); setFlowPreset(p.id); setStageChosen(true); }}
                                     style={{
                                         display: 'flex', alignItems: 'center', gap: '8px',
                                         padding: '5px 8px', borderRadius: '8px', border: 'none', cursor: 'pointer',
@@ -2070,13 +2074,13 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
                 </Motion.div>
 
                 {/* ── Wireframe Stencil + Component Picker ── */}
-                <Motion.div style={{ position: 'relative' }} variants={{ hidden: { opacity: 0, x: -85, y: 10, rotate: 4 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                <Motion.div style={{ position: 'relative' }} variants={toolEntrance}>
                     <ToolBtn
                         active={tool === 'wireframe'}
                         onClick={() => setTool('wireframe')}
                         title="Wireframe Stencil (W)"
                     >
-                        <Layout size={18} />
+                        <StudioGlyph tool="wireframe" />
                     </ToolBtn>
                     {tool === 'wireframe' && (
                         <Motion.div
@@ -2111,13 +2115,13 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
                 </Motion.div>
 
                 {/* ── Comment Pin ── */}
-                <Motion.div variants={{ hidden: { opacity: 0, x: -90, y: 12, rotate: -2 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                <Motion.div variants={toolEntrance}>
                     <ToolBtn
                         active={tool === 'comment'}
                         onClick={() => setTool('comment')}
                         title="Canvas Comment Pin (M)"
                     >
-                        <MessageSquarePlus size={18} />
+                        <StudioGlyph tool="comment" />
                     </ToolBtn>
                 </Motion.div>
 
@@ -2126,10 +2130,11 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
             {!readOnly && !isPresenting && <Motion.div className="board-dock" role="group" aria-label="Stroke and board controls"
                 style={{ background: tbBg, borderColor: tbBorder, boxShadow: tbShadow }}>
                 {/* Brush sizes */}
-                <Motion.div variants={{ hidden: { opacity: 0, x: -75, y: 20, rotate: 2 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '2px' }}>
+                <Motion.div variants={toolEntrance} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '2px' }}>
                     {BRUSH_SIZES.map(s => (
                         <button key={s.value} onClick={() => handleWidthChange(s.value)}
                             title={`Brush ${s.label}`}
+                            aria-pressed={width === s.value}
                             style={{
                                 width: '28px', height: '28px', borderRadius: '8px', border: 'none',
                                 cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -2149,11 +2154,16 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
 
                 <Separator />
 
-                {/* ── Color swatch button ── */}
-                <Motion.div variants={{ hidden: { opacity: 0, x: -105, y: -5, rotate: -4 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }} style={{ position: 'relative' }}>
+                <div className="studio-inks" role="group" aria-label="Quick ink colors">
+                    {Object.entries(QUICK_INKS).map(([name, ink]) => (
+                        <button key={ink} type="button" title={name} aria-label={name} aria-pressed={color === ink}
+                            style={{ '--swatch': ink }} onClick={() => handleColorChange(ink)} />
+                    ))}
+                </div>
+                <Motion.div variants={toolEntrance} style={{ position: 'relative' }}>
                     <button
                         onClick={(e) => { e.stopPropagation(); setShowPalette(!showPalette); }}
-                        title="Colors"
+                        title="Colors" aria-label="Colors" aria-expanded={showPalette}
                         style={{
                             width: '36px', height: '36px', borderRadius: '10px', border: 'none',
                             cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -2164,7 +2174,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
                         <div style={{
                             width: '20px', height: '20px', borderRadius: '50%',
                             backgroundColor: color,
-                            border: `2px solid ${dm ? 'rgba(0,0,0,0.5)' : 'white'}`,
+                            border: `2px solid ${dm ? '#faf4ec' : '#fff'}`,
                             boxShadow: `0 0 0 1px ${dm ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)'}`,
                             transition: 'all 0.15s',
                         }} />
@@ -2185,7 +2195,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
                             {/* Preset colors */}
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', marginBottom: '16px' }}>
                                 {PALETTE.map(c => (
-                                    <button key={c} onClick={() => { handleColorChange(c); setShowPalette(false); }}
+                                    <button key={c} aria-label={`Color ${c}`} aria-pressed={color === c} onClick={() => { handleColorChange(c); setShowPalette(false); }}
                                         style={{
                                             width: '28px', height: '28px', borderRadius: '8px', border: 'none',
                                             backgroundColor: c, cursor: 'pointer',
@@ -2207,7 +2217,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
                             }}>
                                 <div style={{ position: 'relative', width: '20px', height: '20px', borderRadius: '6px', overflow: 'hidden', flexShrink: 0, boxShadow: 'inset 0 0 0 1px rgba(0,0,0,0.1)' }}>
                                     <div style={{ width: '100%', height: '100%', backgroundColor: color }} />
-                                    <input type="color" value={color}
+                                    <input type="color" aria-label="Custom ink color" value={color}
                                         onChange={(e) => handleColorChange(e.target.value)}
                                         style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer', width: '100%', height: '100%' }}
                                     />
@@ -2269,10 +2279,10 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
 
                 {/* ── Present & Template ── */}
                 <ToolBtn onClick={loadSprintTemplate} title="Load Sprint & Wireframe Template">
-                    <Sparkles size={16} color="#F23B13" />
+                    <Sparkles size={16} color={dm ? "#ff9878" : "#b72b0e"} />
                 </ToolBtn>
                 <ToolBtn onClick={() => setIsPresenting(true)} title="Presentation Mode">
-                    <Play size={16} color="#059669" />
+                    <Play size={16} color={dm ? "#73e3be" : "#06684c"} />
                 </ToolBtn>
 
                 {/* ── Clear Canvas with non-destructive confirmation popover ── */}
@@ -2313,33 +2323,37 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
                 )}
 
                 {/* ── Theme ── */}
-                <ToolBtn onClick={handleToggleTheme} title="Toggle Theme" className="wb-theme-btn">
+                <ToolBtn onClick={handleToggleTheme} title={dm ? 'Switch to light controls' : 'Switch to dark controls'} className="wb-theme-btn">
                     {dm ? <Sun size={16} /> : <Moon size={16} />}
                 </ToolBtn>
             </Motion.div>}
 
-            {!hasInteracted && !isPresenting && tool === 'pencil' && (
+            </MotionConfig>
+            {restoring && <div className="board-loading" role="status">Preparing {initialData?.name || 'your board'}…</div>}
+            {!restoring && ['arrow', 'flowchart', 'sticky', 'wireframe', 'comment'].includes(tool) && (
+                <div className="board-instruction" role="status">
+                    {tool === 'sticky' ? 'Pick a color, then click to place a note'
+                        : tool === 'wireframe' ? 'Choose a stencil, then click to place it'
+                        : tool === 'comment' ? 'Click the board to pin a comment'
+                        : tool === 'flowchart' ? (stageChosen ? `Click to place ${FLOWCHART_PRESETS.find(p => p.id === flowPreset)?.label} · Esc to cancel` : 'Choose a stage, then click the board')
+                        : linkStart ? 'Click another node to add or remove the connection'
+                            : 'Click two nodes to connect them, or empty space for a free arrow'}
+                </div>
+            )}
+            {!restoring && !hasInteracted && !isPresenting && tool === 'pencil' && (
                 <div className="board-welcome">
-                    <svg aria-hidden="true" viewBox="0 0 204 108" fill="none" stroke="#0c0c0e" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M10 81C48 30 107 53 67 80S41 49 105 83" />
-                        <g transform="translate(105 83) rotate(-36)">
-                            <path d="M0 0L20 -11H92Q100 -11 100 -4V4Q100 11 92 11H20Z" fill="#ffe600"/>
-                            <path d="M0 0L20 -11L24 -5L20 0L24 5L20 11Z" fill="#faf4ec"/>
-                            <path d="M0 0L8 -4V4Z" fill="#0c0c0e"/>
-                            <path d="M22 0H77M76 -11V11M82 -11V11"/>
-                            <path d="M82 -11H93Q100 -11 100 -4V4Q100 11 93 11H82Z" fill="#f23b13"/>
-                        </g>
-                        <path d="M107 9Q109 25 122 27Q109 29 107 45Q105 29 92 27Q105 25 107 9Z" fill="#f23b13"/>
-                        <path d="M150 74V88M143 81H157M65 26V36M60 31H70"/>
-                    </svg>
-                    <h2>Make your <em>mark.</em></h2>
-                    <p>Sketch from scratch or start with a sprint flow.</p>
+                    <img className="studio-surfer" src={surfer} alt="" draggable={false} />
+                    <h2>What are we <em>building?</em></h2>
+                    <p>Draw anywhere or give the team a starting point.</p>
                     <div className="board-start">
                         <button onClick={() => { setTool('pencil'); setHasInteracted(true); }}>
                             <Pencil size={16} /> Start drawing
                         </button>
+                        <button onClick={() => { setTool('sticky'); setHasInteracted(true); }}>
+                            <StickyNote size={16} /> Add a note
+                        </button>
                         <button onClick={loadSprintTemplate} title="Load Sprint Flow & Wireframe Starter">
-                            <Layout size={16} /> Use template
+                            <Layout size={16} /> Sprint flow
                         </button>
                     </div>
                     <div className="board-keys"><kbd>P</kbd> Draw <kbd>H</kbd> Pan <kbd>Ctrl + Scroll</kbd> Zoom</div>

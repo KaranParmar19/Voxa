@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState, useEffect, useRef, useCallback } from 'react';
-import { Send, MessageSquare, Loader2, X, Code2 } from 'lucide-react';
+import pilot from '../assets/studio/pilot.webp';
+import { Send, Loader2, X, Code2 } from 'lucide-react';
 import socket from '../services/socket';
 import { getMessages } from '../services/api';
 
@@ -226,7 +227,7 @@ const Chat = ({ roomId, user, draft, onClose, t = defaultT }) => {
     return (
         <div className="studio-chat">
             <div className="thread-head">
-                <h2>Chat</h2>
+                <h2>Room <em>chat</em></h2>
                 <span>{messages.length}</span>
                 {onClose && (
                     <button type="button" onClick={onClose} title="Close chat" aria-label="Close chat">
@@ -264,10 +265,10 @@ const Chat = ({ roomId, user, draft, onClose, t = defaultT }) => {
                     </div>
                 ) : messages.length === 0 ? (
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px' }}>
-                        <div className="thread-icon"><MessageSquare size={30} /></div>
+                        <img className="thread-pilot" alt="" src={pilot} draggable={false} />
                         <div style={{ textAlign: 'center' }}>
-                            <p style={{ margin: '0 0 4px 0', fontSize: '13px', color: t.text2, fontWeight: 700 }}>No messages yet</p>
-                            <p style={{ margin: 0, fontSize: '11px', color: t.text3 }}>Say hello to the room!</p>
+                            <p className="thread-welcome">No messages yet</p>
+                            <p className="thread-tip">Say hello to the room! Use the code button to share a snippet.</p>
                         </div>
                     </div>
                 ) : (

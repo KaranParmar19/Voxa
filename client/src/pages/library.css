@@ -24,7 +24,8 @@
   display: flex;
   align-items: center;
 }
-.library-bar .library-width { min-height: 78px; gap: clamp(22px,4vw,62px); }
+.library-bar .library-width { min-height: 80px; gap: clamp(22px,4vw,62px); }
+.library-bar .voxa-logo { width: clamp(122px, 10vw, 148px); height: auto; }
 .library-bar nav { margin-left: auto; gap: clamp(18px,2.5vw,40px); }
 .library-bar a,.library-end a { font-size: 15px; font-weight: 750; }
 .library-bar nav a { padding: 8px 0; position: relative; }
@@ -104,7 +105,7 @@
   font-size: 16px;
   color: var(--ink);
 }
-.library-search input:focus-visible { outline: none; }
+.library .library-search input:focus-visible { outline:2px solid var(--ink); outline-offset:2px; border-radius:3px }
 .library-search kbd { border: 1px solid var(--rule); border-radius: 4px; padding: 1px 6px; font: var(--caption); }
 .library-search button { justify-content: center; width: 32px; height: 40px; background: transparent; border: 0; }
 .library-cap {
@@ -374,10 +375,67 @@
 .release ul { padding: 0; list-style: none; margin-top: 18px; }
 .release li { padding-left: 23px; position: relative; margin-bottom: 8px; }
 .release li::before { content:""; position: absolute; width: 8px; height: 8px; left: 1px; top: .6em; background: var(--red); transform: rotate(9deg); }
-.library-end { justify-content: space-between; padding: 25px 0 34px; border-top: 2px solid; }
-.library-end .voxa-logo { width: 96px; }
-.library-end a { gap: 8px; }
-.library-end a:hover { text-decoration: underline; }
+.library-footer {
+  background: #0a0a0c;
+  color: var(--paper);
+  border-top: 2px solid #0a0a0c;
+}
+.library-footer a:focus-visible {
+  outline: 3px solid var(--sun);
+  outline-offset: 4px;
+}
+.library-end {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px 32px;
+  padding: 36px 0 42px;
+  border-top: 0;
+}
+.library-end-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.library-end-brand span {
+  font: 600 11.5px/1.2 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #a8a299;
+}
+.library-end .voxa-logo { width: 132px; height: auto; }
+.library-end-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+}
+.library-end-links a {
+  min-height: 36px;
+  color: #dfd9d0;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.library-end-links a:hover {
+  color: #ffffff;
+  text-decoration: underline 2px var(--red);
+  text-underline-offset: 4px;
+}
+.library-end-next {
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: var(--red);
+  color: var(--paper);
+  border: 1.5px solid var(--red);
+  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+.library-end-next:hover {
+  background: #000000;
+  border-color: var(--paper);
+  text-decoration: none !important;
+  transform: translateY(-1px);
+}
 
 @media(max-width: 960px) {
   .library-layout { column-gap: 34px; }
@@ -414,10 +472,10 @@
   .library-reader,.library-flight { width: 35%; margin-right: 0; }
   .library-log h1 { font-size: 11.7vw; }
   .library { font-size: 16px; }
-  .library-end { padding-right: 60px; }
+  .library-end { padding-block: 28px 34px; }
 }
 @media(max-width: 540px) {
-  .library-bar .voxa-logo { width: clamp(72px,22vw,103px); }
+  .library-bar .voxa-logo { width: clamp(98px, 28vw, 122px); }
   .library-bar nav { gap: 12px; }
   .library-bar a { font-size: 13px; }
   .library-bar .library-width { gap: 10px; }
@@ -433,9 +491,41 @@
   .release-meta strong,.release-meta span { font-size: 11px; }
   .release-meta em { font-size: 21px; }
   .release h2 { font-size: 8.4vw; }
-  .library-end .voxa-logo { width: 68px; }
-  .library-end a { font-size: 13px; }
+  .library-end .voxa-logo { width: 112px; }
+  .library-end a { font-size: 13.5px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .library * { transition: none !important; animation: none !important; }
+}
+
+@media screen {
+  .library .library-cover { border:0; background:var(--ink); color:var(--paper) }
+  .library.library-docs .library-cover { background:var(--red) }
+  .library.library-log .library-cover { background:var(--sun) }
+  .library .library-cover .library-width { min-height:clamp(132px,17vw,254px); gap:14px }
+  .library .library-cover h1 { font:400 min(9.1vw,130px)/1.06 var(--font-poster); color:var(--paper); letter-spacing:-.025em }
+  .library.library-log .library-cover h1 { color:var(--ink) }
+  .library .library-cover h1 span { color:var(--red) }
+  .library-docs .library-cover h1 span,.library.privacy .library-cover h1 span { color:var(--sun) }
+  .library .edition-art { width: min(32%, 340px); height: auto; flex-shrink: 0 }
+  .library .library-index a[aria-current]::before { background:#f9e6d8; border-left:3px solid var(--red); transform:none; clip-path:none }
+  .library .library-index a { font-size:15px; min-height:44px; padding-block:9px }
+  .library .library-entry .chapter-heading span { width:auto; aspect-ratio:auto; color:#b62b0e; font:700 14px/1.2 var(--font-mono); border:0; background:none; transform:none; box-shadow:none }
+  .library .library-entry .chapter-heading { align-items:baseline; gap:14px }
+  .library .library-body .library-entry h2 { font:750 clamp(29px,3vw,44px)/1.1 var(--font-sans); text-transform:none; letter-spacing:-.045em }
+  .library .library-entry p { max-width:69ch; line-height:1.72 }
+  .library .library-entry + .library-entry { border-color:var(--rule) }
+  .library .library-search { border:1px solid var(--rule); border-radius:8px; box-shadow:none; background:#fffdfa }
+  .library .library-search:focus-within { border-color:var(--ink) }
+  .library .library-bar nav a[aria-current]::after { clip-path:none; height:2px }
+}
+@media screen and (max-width:630px) {
+  .library .library-cover .library-width { min-height:28vw }
+  .library .library-cover h1 { font-size:9vw }
+  .library.terms .library-cover h1 { font-size:8.5vw }
+  .library .edition-art { width:24% }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .edition-art path { animation:sheet-turn .75s cubic-bezier(.22,.8,.24,1) backwards }
+  @keyframes sheet-turn { from { transform:translateX(0) rotate(0deg) } }
 }

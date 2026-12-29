@@ -51,9 +51,26 @@ function Signup() {
     [formData.password]
   );
 
+  const nameDone = formData.name.trim().length > 0;
+  const emailDone = /\S+@\S+\.\S+/.test(formData.email.trim());
+  const passwordDone = formData.password.length >= 6;
   const confirmMatches =
     formData.confirmPassword.length > 0 &&
     formData.password === formData.confirmPassword;
+
+  const passState = useMemo(
+    () => ({
+      name: formData.name,
+      email: formData.email,
+      issued: dispatchStatus === "success",
+      steps: [
+        { id: "name", num: "01", label: "NAME", done: nameDone },
+        { id: "email", num: "02", label: "EMAIL", done: emailDone },
+        { id: "key", num: "03", label: "KEY", done: passwordDone && confirmMatches },
+      ],
+    }),
+    [formData.name, formData.email, dispatchStatus, nameDone, emailDone, passwordDone, confirmMatches]
+  );
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -76,6 +93,14 @@ function Signup() {
     if (loading || dispatchStatus === "success") return;
     setError("");
 
+    if (!formData.name.trim()) {
+      setError("Enter your name to create an account");
+      return;
+    }
+    if (!formData.email.trim()) {
+      setError("Enter your work email to continue");
+      return;
+    }
     if (formData.password !== formData.confirmPassword) {
       setError("Passwords do not match");
       return;
@@ -119,45 +144,81 @@ function Signup() {
     }
   };
 
+  const nameInvalid = !!error && !formData.name.trim();
+  const emailInvalid = !!error && !formData.email.trim();
+
   return (
-    <AuthLayout signup onGoogle={handleGoogleSignup}
-      googleLoading={googleLoading} loading={loading} error={error}>
+    <AuthLayout
+      signup
+      onGoogle={handleGoogleSignup}
+      googleLoading={googleLoading}
+      loading={loading}
+      error={error}
+      passState={passState}
+    >
       <form onSubmit={handleSubmit} noValidate className="vx-auth-form">
-        <div className="vx-auth-field">
-          <label htmlFor="signup-name">Your name</label>
-          <input
-            id="signup-name"
-            type="text"
-            name="name"
-            autoComplete="name"
-            value={formData.name}
-            onChange={handleChange}
-            aria-invalid={!!error && !formData.name.trim()}
-            required
-            placeholder="Full name"
-            className="vx-auth-input"
-          />
-        </div>
+        <div className="vx-ledger-grid">
+          <div className={`vx-ledger-cell${nameInvalid ? " is-invalid" : ""}`}>
+            <div className="vx-ledger-cell-head">
+              <label htmlFor="signup-name">
+                <span className="vx-ledger-num">01</span> Your name
+              </label>
+              {nameDone && (
+                <span className="vx-ledger-cell-done" aria-hidden="true">
+                  <Check size={12} strokeWidth={3} />
+                </span>
+              )}
+            </div>
+            <input
+              id="signup-name"
+              type="text"
+              name="name"
+              autoComplete="name"
+              value={formData.name}
+              onChange={handleChange}
+              aria-invalid={nameInvalid}
+              required
+              placeholder="Full name"
+              className="vx-auth-input"
+            />
+          </div>
 
-        <div className="vx-auth-field">
-          <label htmlFor="signup-email">Work email</label>
-          <input
-            id="signup-email"
-            type="email"
-            name="email"
-            autoComplete="email"
-            value={formData.email}
-            onChange={handleChange}
-            aria-invalid={!!error && !formData.email.trim()}
-            required
-            placeholder="email@example.com"
-            className="vx-auth-input"
-          />
-        </div>
+          <div className={`vx-ledger-cell${emailInvalid ? " is-invalid" : ""}`}>
+            <div className="vx-ledger-cell-head">
+              <label htmlFor="signup-email">
+                <span className="vx-ledger-num">02</span> Work email
+              </label>
+              {emailDone && (
+                <span className="vx-ledger-cell-done" aria-hidden="true">
+                  <Check size={12} strokeWidth={3} />
+                </span>
+              )}
+            </div>
+            <input
+              id="signup-email"
+              type="email"
+              name="email"
+              autoComplete="email"
+              value={formData.email}
+              onChange={handleChange}
+              aria-invalid={emailInvalid}
+              required
+              placeholder="email@example.com"
+              className="vx-auth-input"
+            />
+          </div>
 
-        <div className="vx-auth-row-2">
-          <div className="vx-auth-field">
-            <label htmlFor="signup-password">Password</label>
+          <div className="vx-ledger-cell">
+            <div className="vx-ledger-cell-head">
+              <label htmlFor="signup-password">
+                <span className="vx-ledger-num">03</span> Password
+              </label>
+              {passwordDone && (
+                <span className="vx-ledger-cell-done" aria-hidden="true">
+                  <Check size={12} strokeWidth={3} />
+                </span>
+              )}
+            </div>
             <div className="vx-auth-input-wrap">
               <input
                 id="signup-password"
@@ -186,8 +247,17 @@ function Signup() {
             </div>
           </div>
 
-          <div className="vx-auth-field">
-            <label htmlFor="signup-confirm">Confirm</label>
+          <div className="vx-ledger-cell">
+            <div className="vx-ledger-cell-head">
+              <label htmlFor="signup-confirm">
+                <span className="vx-ledger-num">04</span> Confirm
+              </label>
+              {confirmMatches && (
+                <span className="vx-ledger-cell-done" aria-hidden="true">
+                  <Check size={12} strokeWidth={3} />
+                </span>
+              )}
+            </div>
             <div className="vx-auth-input-wrap">
               <input
                 id="signup-confirm"
@@ -219,10 +289,17 @@ function Signup() {
         </div>
 
         {strength && (
-          <div className={`vx-pw-strength is-${strength.tone}`} id="signup-pw-strength" aria-live="polite">
+          <div
+            className={`vx-pw-strength is-${strength.tone}`}
+            id="signup-pw-strength"
+            aria-live="polite"
+          >
             <div className="vx-pw-bars" aria-hidden="true">
               {[1, 2, 3, 4].map((step) => (
-                <span key={step} className={step <= strength.level ? "is-filled" : ""} />
+                <span
+                  key={step}
+                  className={step <= strength.level ? "is-filled" : ""}
+                />
               ))}
             </div>
             <div className="vx-pw-meta">
@@ -237,17 +314,26 @@ function Signup() {
           </div>
         )}
 
-        <SignupDispatchButton
-          status={dispatchStatus}
-          disabled={googleLoading}
-          label="Create account"
-          pendingLabel="Opening your workspace…"
-          endText="Workspace ready"
-          srHint="Create studio account"
-          ariaLabel="Create account - Create workspace account or Create studio account"
-          onComplete={handleDispatchComplete}
-          onRewind={handleDispatchRewind}
-        />
+        <div className="vx-ledger-action">
+          <div className="vx-ledger-hint">
+            <strong>Instant studio access</strong>
+            <span>Starts a private workspace with board, code, and voice.</span>
+          </div>
+
+          <div className="vx-ledger-cta-wrap">
+            <SignupDispatchButton
+              status={dispatchStatus}
+              disabled={googleLoading}
+              label="Create account"
+              pendingLabel="Opening your workspace…"
+              endText="Workspace ready"
+              srHint="Create studio account"
+              ariaLabel="Create account - Create workspace account or Create studio account"
+              onComplete={handleDispatchComplete}
+              onRewind={handleDispatchRewind}
+            />
+          </div>
+        </div>
       </form>
     </AuthLayout>
   );

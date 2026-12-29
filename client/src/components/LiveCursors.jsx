@@ -10,6 +10,15 @@ import { MousePointer2 } from 'lucide-react';
 */
 
 export default function LiveCursors({ roomId, viewport, onJump }) {
+    const layer = useRef(null);
+    const [bounds, setBounds] = useState(null);
+    useEffect(() => {
+        const observer = new ResizeObserver(([entry]) => {
+            if (entry?.contentRect) setBounds(entry.contentRect);
+        });
+        observer.observe(layer.current);
+        return () => observer.disconnect();
+    }, []);
     const [cursors, setCursors] = useState({});
     const timeoutsRef = useRef({});
 
@@ -61,7 +70,7 @@ export default function LiveCursors({ roomId, viewport, onJump }) {
     }, [roomId]);
 
     return (
-        <div style={{
+        <div ref={layer} style={{
             position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 31, overflow: 'hidden'
         }}>
             {Object.entries(cursors).map(([socketId, cursor]) => {
@@ -72,16 +81,14 @@ export default function LiveCursors({ roomId, viewport, onJump }) {
                 const screenY = (cursor.y * viewport.zoom) + viewport.offsetY;
 
                 // Determine if cursor is off-screen
-                const padding = 24;
-                const w = window.innerWidth;
-                const h = window.innerHeight;
-
-                const isOffScreen = screenX < padding || screenX > w - padding || screenY < padding || screenY > h - padding;
+                const w = bounds?.width ?? window.innerWidth;
+                const h = bounds?.height ?? window.innerHeight;
+                const isOffScreen = screenX < 0 || screenX > w || screenY < 0 || screenY > h;
 
                 if (isOffScreen) {
                     // Clamp to edge
-                    const clampedX = Math.max(padding, Math.min(w - padding, screenX));
-                    const clampedY = Math.max(padding, Math.min(h - padding, screenY));
+                    const clampedX = Math.max(6, Math.min(w - 38, screenX - 16));
+                    const clampedY = Math.max(6, Math.min(h - 38, screenY - 16));
 
                     const nameInitial = cursor.user?.name ? cursor.user.name.charAt(0).toUpperCase() : '?';
 
@@ -99,15 +106,16 @@ export default function LiveCursors({ roomId, viewport, onJump }) {
                                 justifyContent: 'center',
                                 width: '32px', height: '32px',
                                 borderRadius: '50%',
-                                backgroundColor: cursor.color || '#F23B13',
+                                backgroundColor: '#111114',
                                 color: '#FFFFFF',
                                 fontSize: '13px', fontWeight: 700,
                                 boxShadow: '2px 2px 0 #0C0C0E',
-                                border: '1.5px solid #0C0C0E',
+                                border: `3px solid ${cursor.color || '#F23B13'}`,
                                 pointerEvents: 'auto', cursor: 'pointer',
                                 zIndex: 5
                             }}
                             title={`Jump to ${cursor.user?.name}`}
+                            aria-label={`Jump to ${cursor.user?.name}`}
                         >
                             {nameInitial}
                         </button>
@@ -140,17 +148,20 @@ export default function LiveCursors({ roomId, viewport, onJump }) {
                         />
                         {/* Name Badge */}
                         <div style={{
-                            marginTop: '2px', marginLeft: '12px',
-                            backgroundColor: cursor.color || '#F23B13',
+                            position: 'absolute',
+                            top: screenY > h - 46 ? '-24px' : '18px',
+                            ...(screenX > w - 148 ? { right: '12px' } : { left: '12px' }),
+                            maxWidth: 'min(132px, 42cqw)', overflow: 'hidden', textOverflow: 'ellipsis',
+                            backgroundColor: '#111114',
                             color: '#FFFFFF',
                             padding: '2px 8px',
                             borderRadius: '8px',
                             borderTopLeftRadius: '2px',
-                            border: '1px solid #0C0C0E',
+                            borderLeft: `5px solid ${cursor.color || '#F23B13'}`,
                             fontSize: '11px',
                             fontWeight: 700,
                             fontFamily: 'var(--font-mono)',
-                            boxShadow: '2px 2px 0 #0C0C0E',
+                            boxShadow: '0 0 0 1px #fff',
                             whiteSpace: 'nowrap',
                         }}>
                             {cursor.user?.name || 'Anonymous'}

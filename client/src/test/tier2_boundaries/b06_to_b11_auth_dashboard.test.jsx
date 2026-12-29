@@ -231,7 +231,7 @@ describe('Tier 2: Boundary & Corner Cases B06 to B11 (Auth & Dashboard)', () => 
       });
 
       await waitFor(() => {
-        expect(screen.getByText(/STUDIO READY/i)).toBeInTheDocument();
+        expect(screen.getByText(/Workspace/i)).toBeInTheDocument();
       });
     });
 
@@ -578,7 +578,7 @@ describe('Tier 2: Boundary & Corner Cases B06 to B11 (Auth & Dashboard)', () => 
       });
 
       await waitFor(() => {
-        expect(screen.getByText(/Start a new room/i)).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: /^New room\./i })).toBeInTheDocument();
       });
       assertNoDarkModeRemnants(container);
     });

@@ -37,8 +37,8 @@ export const authAPI = {
 };
 
 // Room services
-export const createRoom = async (name) => {
-    const response = await api.post('/rooms/create', { name });
+export const createRoom = async (name, templateId) => {
+    const response = await api.post('/rooms/create', { name, templateId });
     return response.data;
 };
 

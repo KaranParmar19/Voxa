@@ -5,7 +5,7 @@ import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import * as Y from 'yjs';
 import { createInvite, joinViaInvite, revokeInvite, updateAccess } from '../src/controllers/inviteController.js';
-import { joinRoom } from '../src/controllers/roomController.js';
+import { createRoom, joinRoom } from '../src/controllers/roomController.js';
 import { getMessages } from '../src/controllers/roomController.js';
 import Message from '../src/models/Message.js';
 import Room from '../src/models/Room.js';
@@ -182,6 +182,45 @@ test('a nonparticipant cannot load editor content', async () => {
   clientA.emit('yjs-join', { roomId: 'ABC123' });
   expect(await result).toMatchObject({ code: 'ROOM_FORBIDDEN' });
   clientA.disconnect();
+});
+
+test.each([
+  ['architecture', 5, 'gateway'],
+  ['wireframe', 6, 'form'],
+  ['pair-coding', 3, 'tests'],
+  ['blank', 0, null],
+])('%s is persisted on creation and linked edits reach another participant', async (templateId, count, node) => {
+  let result;
+  const response = {
+    status(code) { expect(code).toBe(201); return this; },
+    json(room) { result = room; },
+  };
+  await createRoom({ body: { templateId }, user: { _id: userA, name: 'Alice' } }, response);
+  const { roomId } = result;
+  const saved = await Room.findOne({ roomId }).lean();
+  expect(saved.templateId).toBe(templateId);
+  expect(saved.whiteboardObjects).toHaveLength(count);
+  if (templateId === 'pair-coding') expect(saved.codeData).toContain('clampValue');
+  if (!node) return;
+  const ids = saved.whiteboardObjects.map(o => o.id);
+  expect(ids).toContain(node);
+  for (const item of saved.whiteboardObjects) {
+    for (const target of item.links) expect(ids).toContain(target);
+  }
+  await Room.updateOne({ roomId }, { $addToSet: { participants: userB } });
+  clientA = await connect(userA);
+  clientB = await connect(userB);
+  for (const client of [clientA, clientB]) client.emit('join-room', { roomId });
+  await waitFor(() => io.sockets.adapter.rooms.get(roomId)?.size === 2);
+  const update = new Promise(resolve => clientB.once('draw-data', resolve));
+  const moved = { ...saved.whiteboardObjects[0], left: 250, top: 280 };
+  clientA.emit('draw-data', {roomId, data: moved});
+  expect(await update).toMatchObject(moved);
+  const reloaded = await Room.findOne({roomId}).lean();
+  expect(reloaded.whiteboardObjects).toHaveLength(count);
+  expect(reloaded.whiteboardObjects[0]).toMatchObject(moved);
+  clientA.disconnect();
+  clientB.disconnect();
 });
 
 test('whiteboard draw, move, delete and clear reach peers in durable order', async () => {

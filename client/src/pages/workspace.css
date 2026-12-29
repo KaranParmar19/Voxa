@@ -1533,8 +1533,9 @@
 /* ═══════════════ STUDIO TOASTS ═══════════════ */
 .studio-toasts {
   position: fixed;
-  bottom: 24px;
-  left: 24px;
+  bottom: 92px;
+  left: 84px;
+  max-width: min(420px, calc(100% - 100px));
   z-index: 60;
   display: flex;
   flex-direction: column;
@@ -1731,3 +1732,98 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Flat surfaces around the working area, elevation only for floating tools. */
+.voxa-studio .studio-head, .voxa-studio .studio-code-tools, .voxa-studio .studio-chat { border-color:var(--rule); border-width:1px }
+.voxa-studio .studio-head { background:var(--sheet); box-shadow:0 1px 5px #21140606 }
+.voxa-studio .studio-views { background:var(--sheet-deep); border:1px solid var(--rule); border-radius:10px }
+.voxa-studio .studio-views button { border-radius:7px }
+.voxa-studio .studio-views button[aria-pressed=true] { background:var(--ink); color:var(--sheet); box-shadow:none }
+.voxa-studio .studio-actions button[aria-pressed=true],
+.voxa-studio .studio-actions button[aria-expanded=true] { box-shadow:none }
+.voxa-studio .studio-invite { border-radius:9px }
+.voxa-studio .studio-chat { background:var(--tool) }
+.voxa-studio .thread-head h2 { font:750 20px/1.2 var(--font-sans); text-transform:none; letter-spacing:-.04em }
+.voxa-studio .thread-head span { transform:none; border:0; border-radius:5px; font-size:11px }
+.voxa-studio .thread-icon { border:0; border-radius:50%; padding:13px; box-shadow:none; transform:none }
+.voxa-studio .thread-bubble { background:var(--sheet-deep); border:none; box-shadow:none; font-size:14px }
+.voxa-studio .thread-bubble[data-own=true] { background:var(--ink); color:var(--sheet) }
+.voxa-studio .thread-compose { box-shadow:none; border:1px solid var(--rule); border-radius:12px; background:var(--sheet) }
+.voxa-studio .thread-compose:focus-within { border-color:var(--ink) }
+.voxa-studio .thread-compose textarea { color:var(--ink) }
+.voxa-studio .board-welcome > svg { width:clamp(90px,12cqw,132px) }
+.voxa-studio .board-welcome h2 { font-size:clamp(30px,5.6cqw,68px) }
+.voxa-studio .board-welcome em { margin-left:.03em }
+.voxa-studio .board-start button { border-radius:9px; min-height:44px }
+.voxa-studio :is(.board-rail,.board-dock,.board-popover) {
+  border:1px solid #0c0c0e26!important; border-radius:12px!important;
+  box-shadow:0 2px 5px #100d0912,0 9px 28px var(--studio-shadow)!important;
+}
+.voxa-studio .board-rail .wb-tool-btn { border-radius:7px!important }
+.voxa-studio :is(.studio-sharing,.studio-shortcuts-modal,.board-confirm-box) { border:1px solid var(--rule); border-radius:14px; box-shadow:0 22px 70px #0003 }
+@media(max-width:640px){
+  .voxa-studio .thread-compose textarea {font-size:16px}
+  .voxa-studio .board-start {flex-wrap:wrap;justify-content:center;gap:6px}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .voxa-studio :is(.studio-sharing[open],.studio-shortcuts-modal,.board-confirm-box) { animation:dialog-in .2s var(--vx-ease) }
+  @keyframes dialog-in { from { opacity:0; translate:0 6px } }
+}
+
+/* Chrome changes palette as one unit. Never tween ink through its background. */
+.voxa-studio :is(.studio-head,.thread-head,.thread-compose,.studio-board) button,
+.voxa-studio .board-dock button > div { transition-property: transform, opacity !important }
+.voxa-studio[data-dark=true] { color-scheme:dark; --rule:#49494f; --tool:#222226; --sheet:#17171a }
+.voxa-studio .studio-board { color-scheme:light }
+.voxa-studio .studio-sync-status { text-transform:capitalize }
+.voxa-studio .studio-views button[aria-pressed=true] svg { color:var(--sun) }
+.voxa-studio[data-dark=true] .studio-views button[aria-pressed=true] svg { color:#b32a0b }
+.voxa-studio .studio-head .studio-invite:hover { color:var(--ink); background:var(--sun); border-color:#151517 }
+.voxa-studio[data-dark=true] .studio-head .studio-invite:hover { color:#151517 }
+.voxa-studio .wb-tool-btn svg { stroke-width:2; width:18px; height:18px }
+.voxa-studio .wb-tool-btn:disabled { opacity:.5!important }
+.voxa-studio .wb-tool-btn[aria-pressed=true] { box-shadow:none!important }
+.voxa-studio .board-rail .wb-tool-btn { position:relative }
+.voxa-studio .board-rail .wb-tool-btn[aria-pressed=true]::before {
+  content:""; position:absolute; left:-8px; height:54%; width:3px; background:#e23913; border-radius:2px;
+}
+.voxa-studio[data-dark=true] :is(.board-rail,.board-dock,.board-popover) {
+  background:#232327!important; border-color:#525258!important; --ink:#faf4ec;
+}
+.voxa-studio :is(.board-rail,.board-dock) .wb-tool-btn:not([aria-pressed=true]):not(:hover) { color:var(--ink)!important }
+.voxa-studio .studio-board .wb-tool-btn:hover:not([aria-pressed=true]):not(:disabled) { background:var(--ink)!important; color:var(--sheet)!important }
+.voxa-studio .board-rail .wb-tool-btn:is(:hover,:focus-visible):not([aria-pressed=true])::after {
+  content:attr(data-hint); position:absolute; left:calc(100% + 14px); padding:7px 10px;
+  border-radius:6px; background:#161619; color:#faf4ec; font:650 12px var(--font-sans);
+  white-space:nowrap; pointer-events:none; z-index:5;
+}
+.voxa-studio .studio-board .stage-picker {
+  max-height:min(320px,60cqh); overflow:auto; box-shadow:0 6px 26px #1112!important;
+  bottom:auto!important; top:50%; translate:0 -68%;
+}
+.voxa-studio .stage-picker button:is(:hover,[aria-pressed=true]) { background:var(--sun)!important; color:#111!important }
+.board-instruction,.board-loading {
+  position:absolute; z-index:38; top:14px; left:calc(50% + 24px); transform:translateX(-50%);
+  width:max-content; max-width:calc(100% - 110px); padding:9px 14px; border-radius:10px;
+  color:#141416; background:#ffe600; font:700 13px/1.35 var(--font-sans); pointer-events:none; text-align:center;
+}
+.board-loading { top:44%; background:#141416; color:#fff; }
+.voxa-studio :focus-visible { outline:3px solid var(--ink); outline-offset:2px }
+@container (max-height: 530px) {
+  .voxa-studio .studio-board .stage-picker { translate:0 -50% }
+}
+
+@container (max-width:740px) {
+  .studio-board .board-instruction { top:58px }
+  .studio-board .board-dock { max-width:calc(100% - 20px); flex-wrap:wrap; justify-content:center }
+}
+@media(max-width:740px){
+  .voxa-studio .studio-toasts {bottom:116px;left:66px;max-width:calc(100% - 78px)}
+}
+
+.voxa-studio .studio-peers button {color:#101014}
+.voxa-studio .board-zoom > div {box-shadow:0 3px 15px #1515191c!important;border-color:var(--rule)!important}
+.voxa-studio .board-zoom button {color:var(--ink)!important}
+.voxa-studio .board-zoom button:hover {background:var(--sun)!important;color:#101014!important}
+.voxa-studio .board-dock .wb-tool-btn:not(:disabled):hover svg {color:inherit}
+.voxa-studio .board-dock .wb-tool-btn:not(:disabled):hover svg[stroke] {stroke:currentColor}

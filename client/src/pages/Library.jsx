@@ -2,45 +2,107 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { ArrowRight, ArrowUpRight, ChevronDown, Search, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import Logo, { BrutalistMark } from "../components/Logo";
-import pilot from "../assets/studio/pilot.webp";
+import Logo from "../components/Logo";
 import "./library.css";
 
-function Reader() {
-  return (
-    <svg className="library-reader" viewBox="0 0 376 246" fill="none" aria-hidden="true">
-      <ellipse cx="188" cy="226" rx="123" ry="7" fill="currentColor" />
-      <g stroke="currentColor" strokeWidth="4" strokeLinecap="round">
-        <path d="M66 88 45 72m34-3L67 44m31 8-2-19M313 86l22-13m-32-5 13-27" />
-        <path d="M36 115q-2 16-15 18 13 0 15 20 2-20 15-20-14-3-15-18ZM262 11q-2 17-16 20 14 1 16 20 2-18 15-20-13-3-15-20Z" fill="#ffe600" />
-      </g>
-      <g transform="translate(103 9) rotate(9 86 85)">
-        <BrutalistMark size={171} />
-      </g>
-      <g stroke="currentColor" strokeWidth="4" strokeLinejoin="round" strokeLinecap="round">
-        <path fill="#ffe600" d="M64 98 175 122Q189 114 202 121L310 93 290 203 201 223Q191 232 176 224L86 205Z" />
-        <path d="M75 100 75 87Q152 92 188 124 237 89 300 82L299 96 200 127 190 136 176 127Z" fill="#fff9ea" />
-        <path d="M188 133v88M92 139l68 17m-65-6 40 10m-37 1 52 13" />
-        <path fill="currentColor" d="M252 135q2 24 25 29-22 4-28 27-2-24-22-29 21-3 25-27Z" />
-        <path fill="#fff9ea" d="M61 144c-17 2-22 21-14 35 9 19 39 28 51 15s-6-22-17-26c27 9 27-16 8-24-14-6-24-6-28 0Z" />
-        <path d="M66 176q15 2 19 14m-27-6 11 9" />
-        <path fill="#fff9ea" d="M316 144c17 2 22 21 14 35-9 19-39 28-51 15s6-22 17-26c-27 9-27-16-8-24 14-6 24-6 28 0Z" />
-        <path d="M311 176q-15 2-19 14m27-6-11 9" />
-      </g>
-    </svg>
-  );
-}
-
-function Flight() {
-  return (
-    <div className="library-flight" aria-hidden="true">
-      <svg viewBox="0 0 400 220" fill="none" stroke="currentColor" strokeWidth="3">
-        <path d="M388 170C228 275 207 139 283 146S271 240 125 130" strokeDasharray="8 7" />
-        <path d="M302 33Q300 62 274 64Q299 67 302 95Q306 68 328 64Q304 63 302 33Z" fill="currentColor" />
-        <path d="M344 16v30m-15-15h30" />
+function EditionArt({ kind }) {
+  if (kind === "docs") {
+    return (
+      <svg className="edition-art" viewBox="0 0 360 190" aria-hidden="true">
+        <rect x="14" y="14" width="332" height="162" rx="14" fill="#0C0C0E" stroke="#FAF4EC" strokeOpacity="0.28" strokeWidth="1.5" />
+        <line x1="184" y1="26" x2="184" y2="164" stroke="#FAF4EC" strokeOpacity="0.18" strokeDasharray="4 4" />
+        {/* Left: mini canvas nodes */}
+        <rect x="34" y="42" width="66" height="36" rx="6" fill="#FAF4EC" />
+        <rect x="44" y="54" width="36" height="5" rx="2" fill="#0C0C0E" />
+        <rect x="44" y="64" width="24" height="4" rx="2" fill="#F23B13" />
+        <path d="M100 60 C118 60 116 112 134 112" fill="none" stroke="#FFE600" strokeWidth="2.4" strokeDasharray="5 4" />
+        <rect x="102" y="96" width="66" height="36" rx="6" fill="#FFE600" />
+        <rect x="112" y="108" width="40" height="5" rx="2" fill="#0C0C0E" />
+        <rect x="112" y="118" width="28" height="4" rx="2" fill="#0C0C0E" opacity="0.55" />
+        {/* Right: mini Yjs code lines */}
+        <rect x="204" y="44" width="62" height="6" rx="3" fill="#F23B13" />
+        <rect x="274" y="44" width="42" height="6" rx="3" fill="#FAF4EC" opacity="0.85" />
+        <rect x="216" y="66" width="96" height="6" rx="3" fill="#FAF4EC" opacity="0.7" />
+        <rect x="216" y="88" width="76" height="6" rx="3" fill="#FFE600" />
+        <rect x="298" y="85" width="3" height="12" rx="1" fill="#F23B13" />
+        <rect x="204" y="110" width="54" height="6" rx="3" fill="#FAF4EC" opacity="0.45" />
+        {/* Voice waveform */}
+        {[206, 218, 230, 242, 254, 266, 278].map((x, idx) => {
+          const h = [10, 20, 14, 24, 16, 22, 10][idx];
+          return (
+            <rect
+              key={x}
+              x={x}
+              y={146 - h / 2}
+              width="5"
+              height={h}
+              rx="2.5"
+              fill={idx % 2 === 1 ? "#F23B13" : "#FAF4EC"}
+            />
+          );
+        })}
       </svg>
-      <img src={pilot} alt="" />
-    </div>
+    );
+  }
+
+  if (kind === "log") {
+    return (
+      <svg className="edition-art" viewBox="0 0 360 190" aria-hidden="true">
+        <rect x="14" y="14" width="332" height="162" rx="14" fill="#0C0C0E" />
+        <line x1="48" y1="95" x2="312" y2="95" stroke="#FAF4EC" strokeOpacity="0.25" strokeWidth="2" />
+        {[
+          { cx: 74, r: 10, fill: "#FAF4EC", bar: 24 },
+          { cx: 140, r: 12, fill: "#FAF4EC", bar: 36 },
+          { cx: 208, r: 14, fill: "#F23B13", bar: 44 },
+          { cx: 282, r: 18, fill: "#FFE600", bar: 52 },
+        ].map(({ cx, r, fill, bar }) => (
+          <g key={cx}>
+            <line x1={cx} y1={95 - bar} x2={cx} y2={95 + bar} stroke={fill} strokeOpacity="0.35" strokeWidth="2" strokeDasharray="3 4" />
+            <circle cx={cx} cy="95" r={r} fill={fill} />
+          </g>
+        ))}
+        <text x="48" y="154" fill="#FAF4EC" opacity="0.7" fontFamily="var(--font-mono)" fontSize="11" fontWeight="700">
+          v2.1  ·  v2.2  ·  v2.3  ·  v2.4  ·  v2.5
+        </text>
+      </svg>
+    );
+  }
+
+  if (kind === "privacy") {
+    return (
+      <svg className="edition-art" viewBox="0 0 360 190" aria-hidden="true">
+        <rect x="14" y="14" width="332" height="162" rx="14" fill="#16161C" stroke="#FAF4EC" strokeOpacity="0.16" strokeWidth="1.5" />
+        {/* Peer-to-peer WebRTC audio bridge */}
+        <circle cx="88" cy="95" r="30" fill="#FAF4EC" />
+        <circle cx="88" cy="95" r="10" fill="#0C0C0E" />
+        <circle cx="272" cy="95" r="30" fill="#F23B13" />
+        <circle cx="272" cy="95" r="10" fill="#FAF4EC" />
+        <path d="M124 85 Q180 48 236 85" fill="none" stroke="#FFE600" strokeWidth="2.5" strokeDasharray="6 5" />
+        <path d="M124 105 Q180 142 236 105" fill="none" stroke="#FAF4EC" strokeOpacity="0.6" strokeWidth="2" />
+        <rect x="148" y="84" width="64" height="22" rx="6" fill="#0C0C0E" stroke="#FFE600" strokeWidth="1.5" />
+        <text x="180" y="99" textAnchor="middle" fill="#FFE600" fontFamily="var(--font-mono)" fontSize="10.5" fontWeight="700">
+          P2P
+        </text>
+      </svg>
+    );
+  }
+
+  return (
+    <svg className="edition-art" viewBox="0 0 360 190" aria-hidden="true">
+      <rect x="14" y="14" width="332" height="162" rx="14" fill="#16161C" stroke="#FAF4EC" strokeOpacity="0.16" strokeWidth="1.5" />
+      <rect x="44" y="38" width="128" height="114" rx="8" fill="#FAF4EC" />
+      <rect x="60" y="56" width="70" height="7" rx="3" fill="#0C0C0E" />
+      <rect x="60" y="74" width="94" height="5" rx="2.5" fill="#0C0C0E" opacity="0.4" />
+      <rect x="60" y="88" width="84" height="5" rx="2.5" fill="#0C0C0E" opacity="0.4" />
+      <rect x="60" y="114" width="54" height="20" rx="5" fill="#F23B13" />
+      <rect x="194" y="54" width="124" height="82" rx="8" fill="#0C0C0E" stroke="#FFE600" strokeWidth="1.8" />
+      <text x="256" y="92" textAnchor="middle" fill="#FAF4EC" fontFamily="var(--font-mono)" fontSize="12" fontWeight="700">
+        100% YOUR
+      </text>
+      <text x="256" y="112" textAnchor="middle" fill="#FFE600" fontFamily="var(--font-mono)" fontSize="12" fontWeight="700">
+        CODE &amp; INK
+      </text>
+    </svg>
   );
 }
 
@@ -157,14 +219,18 @@ export default function Library({
           <Link to="/" aria-label="Voxa home"><Logo interactive /></Link>
           <nav aria-label="Main">
             <Link to="/#the-room">Workbench</Link>
-            <Link to="/#tools">Tools</Link>
-            {policy ? <>
-              <NavLink to="/privacy">Privacy</NavLink>
-              <NavLink to="/terms">Terms</NavLink>
-            </> : <>
-              <NavLink to="/docs">Docs</NavLink>
-              <NavLink to="/changelog">Changelog</NavLink>
-            </>}
+            <Link to="/#how-it-works">How it works</Link>
+            {policy ? (
+              <>
+                <NavLink to="/privacy">Privacy</NavLink>
+                <NavLink to="/terms">Terms</NavLink>
+              </>
+            ) : (
+              <>
+                <NavLink to="/docs">Docs</NavLink>
+                <NavLink to="/changelog">Changelog</NavLink>
+              </>
+            )}
           </nav>
           <Link className="library-sign" to={user ? "/dashboard" : "/login"}>
             {user ? "Dashboard" : "Sign in"} <ArrowUpRight size={17} aria-hidden="true" />
@@ -174,11 +240,8 @@ export default function Library({
       <main>
         <div className="library-cover">
           <div className="library-width">
-            <h1 aria-label={title}>
-              {policy?.lead ?? (log ? "Change" : "Voxa")}
-              <em>{policy?.script ?? (log ? "log." : "docs.")}</em>
-            </h1>
-            {policy?.art ?? (log ? <Flight /> : <Reader />)}
+            <h1 aria-label={title}>{title}<span>.</span></h1>
+            <EditionArt kind={policy?.id ?? (log ? "log" : "docs")} />
           </div>
         </div>
         <div className="library-width library-layout">
@@ -281,9 +344,23 @@ export default function Library({
           </div>
         </div>
       </main>
-      <footer className="library-width library-end">
-        <Link to="/" aria-label="Voxa home"><Logo /></Link>
-        <Link to={next[0]}>{next[1]} <ArrowRight size={18} aria-hidden="true" /></Link>
+      <footer className="library-footer">
+        <div className="library-width library-end">
+          <div className="library-end-brand">
+            <Link to="/" aria-label="Voxa home"><Logo variant="light" /></Link>
+            <span>© 2026 Voxa Studio</span>
+          </div>
+          <nav className="library-end-links" aria-label="Footer navigation">
+            <Link to="/">Home</Link>
+            <Link to="/docs">Docs</Link>
+            <Link to="/changelog">Changelog</Link>
+            <Link to="/privacy">Privacy</Link>
+            <Link to="/terms">Terms</Link>
+          </nav>
+          <Link className="library-end-next" to={next[0]}>
+            {next[1]} <ArrowRight size={17} aria-hidden="true" />
+          </Link>
+        </div>
       </footer>
     </div>
   );

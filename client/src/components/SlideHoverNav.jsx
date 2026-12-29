@@ -86,6 +86,15 @@ export default function SlideHoverNav({
   }, [direction, mobileDirection]);
 
   useEffect(() => {
+    const raf = requestAnimationFrame(measure);
+    window.addEventListener("resize", measure);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", measure);
+    };
+  }, [measure]);
+
+  useEffect(() => {
     if (!open || !active) return undefined;
     const raf = requestAnimationFrame(measure);
     const onKeyDown = (e) => {
@@ -95,11 +104,9 @@ export default function SlideHoverNav({
         trigger.current?.focus();
       }
     };
-    window.addEventListener("resize", measure);
     window.addEventListener("keydown", onKeyDown);
     return () => {
       cancelAnimationFrame(raf);
-      window.removeEventListener("resize", measure);
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [open, active, measure]);

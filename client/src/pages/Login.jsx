@@ -1,10 +1,10 @@
 import { roomDestination } from "../utils/roomDestination";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import AuthLayout from "./AuthLayout";
 import { requestGoogleAccessToken } from "../services/googleAuth";
-import { ArrowRight, Eye, EyeOff, Loader2 } from "lucide-react";
+import { ArrowRight, Check, Eye, EyeOff, Loader2 } from "lucide-react";
 
 function Login() {
   const navigate = useNavigate();
@@ -16,6 +16,23 @@ function Login() {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
 
+  const emailDone = /\S+@\S+\.\S+/.test(formData.email.trim());
+  const passwordDone = formData.password.trim().length > 0;
+
+  const passState = useMemo(
+    () => ({
+      name: formData.email.includes("@")
+        ? formData.email.split("@")[0]
+        : "",
+      email: formData.email,
+      steps: [
+        { id: "email", num: "01", label: "EMAIL", done: emailDone },
+        { id: "key", num: "02", label: "KEY", done: passwordDone },
+      ],
+    }),
+    [formData.email, emailDone, passwordDone]
+  );
+
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
     if (error) setError("");
@@ -25,6 +42,10 @@ function Login() {
     e.preventDefault();
     if (loading || googleLoading) return;
     setError("");
+    if (!formData.email.trim() || !formData.password.trim()) {
+      setError("Enter your work email and password to continue.");
+      return;
+    }
     setLoading(true);
     const result = await login(formData.email, formData.password);
     if (result.success) {
@@ -54,67 +75,110 @@ function Login() {
   };
 
   return (
-    <AuthLayout onGoogle={handleGoogleLogin}
-      googleLoading={googleLoading} loading={loading} error={error}>
+    <AuthLayout
+      onGoogle={handleGoogleLogin}
+      googleLoading={googleLoading}
+      loading={loading}
+      error={error}
+      passState={passState}
+    >
       <form onSubmit={handleSubmit} noValidate className="vx-auth-form">
-        <div className="vx-auth-field">
-          <label htmlFor="login-email">Work email</label>
-          <input
-            id="login-email"
-            type="email"
-            name="email"
-            autoComplete="email"
-            value={formData.email}
-            onChange={handleChange}
-            aria-invalid={!!error}
-            required
-            placeholder="email@example.com"
-            className="vx-auth-input"
-          />
-        </div>
-
-        <div className="vx-auth-field">
-          <label htmlFor="login-password">Password</label>
-          <div className="vx-auth-input-wrap">
+        <div className="vx-ledger-grid">
+          <div className={`vx-ledger-cell${error ? " is-invalid" : ""}`}>
+            <div className="vx-ledger-cell-head">
+              <label htmlFor="login-email">
+                <span className="vx-ledger-num">01</span> Work email
+              </label>
+              {emailDone && (
+                <span className="vx-ledger-cell-done" aria-hidden="true">
+                  <Check size={12} strokeWidth={3} />
+                </span>
+              )}
+            </div>
             <input
-              id="login-password"
-              type={showPassword ? "text" : "password"}
-              name="password"
-              autoComplete="current-password"
-              value={formData.password}
+              id="login-email"
+              type="email"
+              name="email"
+              autoComplete="email"
+              value={formData.email}
               onChange={handleChange}
               aria-invalid={!!error}
               required
-              placeholder="Enter your password"
-              className="vx-auth-input has-toggle"
+              placeholder="email@example.com"
+              className="vx-auth-input"
             />
+          </div>
+
+          <div className={`vx-ledger-cell${error ? " is-invalid" : ""}`}>
+            <div className="vx-ledger-cell-head">
+              <label htmlFor="login-password">
+                <span className="vx-ledger-num">02</span> Password
+              </label>
+              {passwordDone && (
+                <span className="vx-ledger-cell-done" aria-hidden="true">
+                  <Check size={12} strokeWidth={3} />
+                </span>
+              )}
+            </div>
+            <div className="vx-auth-input-wrap">
+              <input
+                id="login-password"
+                type={showPassword ? "text" : "password"}
+                name="password"
+                autoComplete="current-password"
+                value={formData.password}
+                onChange={handleChange}
+                aria-invalid={!!error}
+                required
+                placeholder="Enter your password"
+                className="vx-auth-input has-toggle"
+              />
+              <button
+                type="button"
+                className="vx-auth-eye"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                onClick={() => setShowPassword((v) => !v)}
+              >
+                {showPassword ? (
+                  <EyeOff size={17} aria-hidden="true" />
+                ) : (
+                  <Eye size={17} aria-hidden="true" />
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="vx-ledger-action">
+          <div className="vx-ledger-hint">
+            <strong>Return to workspace</strong>
+            <span>Restores your recent rooms, boards, and code buffers.</span>
+          </div>
+
+          <div className="vx-ledger-cta-wrap">
             <button
-              type="button"
-              className="vx-auth-eye"
-              aria-label={showPassword ? "Hide password" : "Show password"}
-              onClick={() => setShowPassword((v) => !v)}
+              type="submit"
+              disabled={loading}
+              aria-label="Step inside to sign in to room"
+              className="vx-auth-submit"
             >
-              {showPassword ? (
-                <EyeOff size={17} aria-hidden="true" />
+              {loading ? (
+                <>
+                  <Loader2
+                    className="vx-auth-spinner"
+                    size={19}
+                    aria-hidden="true"
+                  />{" "}
+                  Signing in…
+                </>
               ) : (
-                <Eye size={17} aria-hidden="true" />
+                <>
+                  Step inside <ArrowRight size={19} aria-hidden="true" />
+                </>
               )}
             </button>
           </div>
         </div>
-
-        <button
-          type="submit"
-          disabled={loading || googleLoading}
-          aria-label="Step inside to sign in to room"
-          className="vx-auth-submit"
-        >
-          {loading ? (
-            <><Loader2 className="vx-auth-spinner" size={20} aria-hidden="true" /> Signing in…</>
-          ) : (
-            <>Step inside <ArrowRight size={20} aria-hidden="true" /></>
-          )}
-        </button>
       </form>
     </AuthLayout>
   );

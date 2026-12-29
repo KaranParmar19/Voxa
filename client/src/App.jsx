@@ -4,6 +4,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'r
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './components/Toast';
 import NextSmoothScroll from './components/NextSmoothScroll';
+import RoamingVoxaBuddy from './components/RoamingVoxaBuddy';
 import Home from './pages/Home';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
@@ -83,6 +84,7 @@ function SmoothScrollShell({ children }) {
       scrollTopOffset={24}
     >
       {children}
+      <RoamingVoxaBuddy />
     </NextSmoothScroll>
   );
 }

@@ -24,12 +24,12 @@ export default function SlideNavigation({
         },
     onVermilion
       ? {
-          label: "Tools",
-          href: "#tools",
+          label: "How it works",
+          href: "#how-it-works",
         }
       : {
-          label: "Tools",
-          to: "/#tools",
+          label: "How it works",
+          to: "/#how-it-works",
         },
     {
       label: "Docs",
@@ -79,6 +79,7 @@ export default function SlideNavigation({
       )}
 
       <SlideHoverNav
+        ariaLabel="Compact navigation"
         direction="left"
         mobileDirection="down"
         activation="hover"

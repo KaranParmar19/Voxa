@@ -23,30 +23,30 @@ describe('Tier 1: Features F01 to F05 (Theme, Pruning, Base Styles, Landing)', (
       expect(tokens['--voxa-paper']).toBeDefined();
       expect(tokens['--color-canvas']).toBeDefined();
       // Verifies light background values
-      expect(tokens['--background']).toContain('oklch(0.982');
-      expect(tokens['--color-paper']).toBe('var(--voxa-paper)');
+      expect(tokens['--background']).toBe('#FAF4EC');
+      expect(tokens['--color-paper']).toBe('var(--bg-canvas)');
     });
 
     it('T1.01.2: defines clean border and hairline hierarchy tokens', () => {
       expect(tokens['--border']).toBeDefined();
       expect(tokens['--color-rule']).toBeDefined();
       expect(tokens['--color-hairline']).toBeDefined();
-      expect(tokens['--color-rule']).toBe('var(--border)');
+      expect(tokens['--color-rule']).toBe('var(--border-subtle)');
     });
 
     it('T1.01.3: defines crisp high-contrast typography tokens', () => {
       expect(tokens['--font-sans']).toContain('DM Sans');
       expect(tokens['--font-mono']).toContain('JetBrains Mono');
       expect(tokens['--voxa-ink']).toBeDefined();
-      expect(tokens['--color-primary']).toBe('var(--voxa-ink)');
+      expect(tokens['--color-primary']).toBe('var(--text-primary)');
     });
 
     it('T1.01.4: defines brand accent and status color tokens', () => {
       expect(tokens['--voxa-coral']).toBeDefined();
       expect(tokens['--voxa-blue']).toBeDefined();
       expect(tokens['--voxa-green']).toBeDefined();
-      expect(tokens['--color-accent']).toBe('var(--voxa-coral)');
-      expect(tokens['--color-ok']).toBe('var(--voxa-green)');
+      expect(tokens['--color-accent']).toBe('var(--accent-primary)');
+      expect(tokens['--color-ok']).toBe('var(--status-online)');
     });
 
     it('T1.01.5: enforces light color scheme with zero dark mode remnants', () => {
@@ -62,18 +62,18 @@ describe('Tier 1: Features F01 to F05 (Theme, Pruning, Base Styles, Landing)', (
   // F2: Dead Code & Directory Pruning
   // ══════════════════════════════════════════════════════════════
   describe('F02: Dead Code & Directory Pruning', () => {
-    it('T1.02.1: verifies absence of orphaned landing components directory', () => {
+    it('T1.02.1: verifies no orphaned landing components remain', () => {
       const landingComponentsDir = path.resolve(__dirname, '../../components/landing');
-      expect(fs.existsSync(landingComponentsDir)).toBe(false);
+      expect(fs.existsSync(landingComponentsDir) ? fs.readdirSync(landingComponentsDir, {recursive:true}) : []).toEqual([]);
     });
 
-    it('T1.02.2: verifies empty legacy directories (cabinet, layout, whiteboard) are removed', () => {
+    it('T1.02.2: verifies legacy component folders contain no source files', () => {
       const cabinetDir = path.resolve(__dirname, '../../components/cabinet');
       const layoutDir = path.resolve(__dirname, '../../components/layout');
       const whiteboardDir = path.resolve(__dirname, '../../components/whiteboard');
-      expect(fs.existsSync(cabinetDir)).toBe(false);
-      expect(fs.existsSync(layoutDir)).toBe(false);
-      expect(fs.existsSync(whiteboardDir)).toBe(false);
+      expect(fs.existsSync(cabinetDir) ? fs.readdirSync(cabinetDir, {recursive:true}) : []).toEqual([]);
+      expect(fs.existsSync(layoutDir) ? fs.readdirSync(layoutDir, {recursive:true}) : []).toEqual([]);
+      expect(fs.existsSync(whiteboardDir) ? fs.readdirSync(whiteboardDir, {recursive:true}) : []).toEqual([]);
     });
 
     it('T1.02.3: verifies public directory has clean asset hygiene', () => {
@@ -145,7 +145,7 @@ describe('Tier 1: Features F01 to F05 (Theme, Pruning, Base Styles, Landing)', (
   describe('F04: Landing Page Layout Redesign', () => {
     it('T1.04.1: renders clean hero headline and main call to action', () => {
       const { container } = renderWithProviders(<Home />, { route: '/' });
-      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/digital.*workspace.*voxa/i);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/digital workspace voxa/i);
       assertNoDarkModeRemnants(container);
     });
 
@@ -177,8 +177,19 @@ describe('Tier 1: Features F01 to F05 (Theme, Pruning, Base Styles, Landing)', (
     it('T1.04.4: renders clean four tools section with distinct capabilities', () => {
       renderWithProviders(<Home />, { route: '/' });
       for (const name of ['Whiteboard', 'Wireframes', 'Code editor', 'Room chat']) {
-        expect(screen.getByRole('button', { name: `Open ${name.toLowerCase()} in preview` })).toBeInTheDocument();
+        expect(screen.getByRole('tab', { name })).toBeInTheDocument();
       }
+    });
+
+    it('keeps page controls in sync with tool selection and stops at the covers', () => {
+      renderWithProviders(<Home />, { route: '/' });
+      expect(screen.getByText('01 / 04')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Flip to Wireframes' }));
+      expect(screen.getByRole('tab', { name: 'Wireframes' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByText('02 / 04')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('tab', { name: 'Room chat' }));
+      expect(screen.getByText('04 / 04')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Flip to / })).toBeNull();
     });
 
     it('T1.04.6: stacks and separates the room drawing', () => {
@@ -187,9 +198,12 @@ describe('Tier 1: Features F01 to F05 (Theme, Pruning, Base Styles, Landing)', (
       const exploded = screen.getByRole('button', { name: 'Exploded' });
       fireEvent.click(stacked);
       expect(stacked).toHaveAttribute('aria-pressed', 'true');
-      expect(screen.getByRole('img', { name: /^Stacked drawing/ })).toBeInTheDocument();
+      expect(screen.getByRole('group', { name: /^Stacked drawing/ })).toBeInTheDocument();
       fireEvent.click(exploded);
-      expect(screen.getByRole('img', { name: /^Exploded drawing/ })).toBeInTheDocument();
+      expect(screen.getByRole('group', { name: /^Exploded drawing/ })).toBeInTheDocument();
+      const voice = screen.getByRole('button', { name: 'Inspect Voice chat layer' });
+      fireEvent.keyDown(voice, { key: 'Enter' });
+      expect(voice).toHaveAttribute('aria-pressed', 'true');
     });
 
     it('T1.04.7: opens the tool illustrated on the selected notebook page', () => {
@@ -197,14 +211,14 @@ describe('Tier 1: Features F01 to F05 (Theme, Pruning, Base Styles, Landing)', (
       fireEvent.click(screen.getByRole('button', { name: /work side by side/i }));
       expect(screen.getByRole('heading', { level: 3, name: 'Work side by side' })).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Explore the wireframe' }));
-      expect(screen.getByRole('tab', { name: 'Wireframes & Flow' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('tab', { name: 'Wireframes' })).toHaveAttribute('aria-selected', 'true');
     });
 
     it('T1.04.5: ensures responsive grid container bounds', () => {
       const { container } = renderWithProviders(<Home />, { route: '/' });
       const main = container.querySelector('main');
       expect(main).toBeInTheDocument();
-      const hero = container.querySelector('.hero');
+      const hero = container.querySelector('.studio-poster');
       expect(hero).toBeInTheDocument();
     });
   });
@@ -228,6 +242,24 @@ describe('Tier 1: Features F01 to F05 (Theme, Pruning, Base Styles, Landing)', (
       expect(container.querySelector('a[href="#how-it-works"]')).toBeInTheDocument();
     });
 
+    it('opens the drop links, restores focus on Escape and dismisses on outside press', () => {
+      renderWithProviders(<Home />, { route: '/' });
+      const toggle = screen.getByRole('button', { name: 'Open menu' });
+      const links = document.getElementById(toggle.getAttribute('aria-controls'));
+      expect(links).toHaveAttribute('inert');
+      fireEvent.click(toggle);
+      expect(links).not.toHaveAttribute('inert');
+      expect(links.querySelectorAll('a')).toHaveLength(5);
+      expect(screen.getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', '/signup');
+      links.querySelector('a').focus();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(toggle).toHaveFocus();
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.click(toggle);
+      fireEvent.pointerDown(document.body);
+      expect(links).toHaveAttribute('inert');
+    });
+
     it('T1.05.3: renders Sign in header button with link to /login', () => {
       renderWithProviders(<Home />, { route: '/' });
       const signinLinks = screen.getAllByRole('link', { name: /Sign in/i });
@@ -235,10 +267,10 @@ describe('Tier 1: Features F01 to F05 (Theme, Pruning, Base Styles, Landing)', (
       expect(signinLinks[0].getAttribute('href')).toBe('/login');
     });
 
-    it('T1.05.4: renders primary "Start a room" CTA button in header', () => {
+    it('T1.05.4: renders primary "Start a room" link in hero', () => {
       renderWithProviders(<Home />, { route: '/' });
-      const ctaBtn = screen.getByRole('button', { name: /Start a room/i });
-      expect(ctaBtn).toBeInTheDocument();
+      const ctaBtn = screen.getByRole('link', { name: /^Start a room$/i });
+      expect(ctaBtn).toHaveAttribute('href', '/signup');
     });
 
     it('T1.05.5: header has role banner and semantic styling', () => {

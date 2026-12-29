@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { roomTemplate } from '../services/roomTemplates.js';
 import Room from '../models/Room.js';
 import Message from '../models/Message.js';
 import logger from '../lib/logger.js';
@@ -16,6 +17,8 @@ const generateRoomId = () => {
 export const createRoom = async (req, res) => {
     try {
         const { name } = req.body;
+        const starter = roomTemplate(req.body.templateId);
+        if (!starter) return res.status(400).json({ message: 'Unknown room template' });
 
         // Retry loop with unique index as the safety net (no TOCTOU race)
         let room = null;
@@ -23,6 +26,7 @@ export const createRoom = async (req, res) => {
             try {
                 const roomId = generateRoomId();
                 room = await Room.create({
+                    ...starter,
                     roomId,
                     name: name || `${req.user.name}'s Room`,
                     host: req.user._id,

@@ -33,7 +33,7 @@ describe('Tier 4: Real-World Application Scenarios (S1 to S5 Multi-Step E2E Jour
     // 1. Visit landing page
     window.history.replaceState({}, '', '/');
     const { unmount } = render(<App />);
-    expect(await screen.findByRole('button', { name: /Start a room/i })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /^Start a room$/i })).toBeInTheDocument();
     unmount();
 
     // 2. Register account on Signup page

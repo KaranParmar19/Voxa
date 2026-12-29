@@ -190,17 +190,7 @@
 }
 
 .desk-join { background: var(--lemon); }
-.desk-action img {
-  position: absolute;
-  right: 2%;
-  top: 5%;
-  height: 90%;
-  width: min(40%, 100% - 390px);
-  object-fit: contain;
-  z-index: -1;
-  user-select: none;
-  pointer-events: none;
-}
+
 
 .desk-action h2 {
   font: 400 clamp(40px, 4.05vw, 65px)/1 var(--font-poster);
@@ -239,7 +229,7 @@
 }
 
 .desk-entry input::placeholder, .desk-search input::placeholder { color: var(--quiet); }
-.desk-entry input:focus-visible, .desk-search input:focus-visible { outline: none; }
+.voxa-desk :is(.desk-entry,.desk-search) input:focus-visible { outline:2px solid #0c0c0e; outline-offset:-3px; border-radius:6px }
 .desk-entry:focus-within, .desk-search:focus-within { box-shadow: 0 0 0 3px rgba(242, 59, 19, 0.35); border-color: var(--ink); }
 .desk-entry button {
   padding: 0 16px;
@@ -742,7 +732,7 @@
 .desk-dialog button:last-child:hover:not(:disabled) { background: #26262a; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .desk-file, .desk-action img, .desk-file a svg, .desk-preset-card, .desk-preset-arrow {
+  .desk-file, .desk-file a svg, .desk-preset-card, .desk-preset-arrow {
     transition: transform .22s ease, box-shadow .22s ease, background-color .16s ease, color .16s ease;
   }
   .is-grid .desk-file:hover { transform: translateY(-3px); box-shadow: 3px 5px var(--ink); }
@@ -750,12 +740,11 @@
   .desk-preset-card:hover:not(:disabled) { transform: translateY(-2px); }
   .desk-preset-card:hover:not(:disabled) .desk-preset-arrow { transform: translate(2px, -2px); opacity: 1; }
   .desk-file a:hover svg { transform: translate(2px,-2px); }
-  .desk-action:focus-within img { transform: rotate(-3deg) translateY(-4px); }
 }
 
 @media (max-width: 1290px) {
   .desk-width { width: 92%; }
-  .desk-action img { height: 60%; width: 40%; top: 3%; }
+
   .desk-entry { width: 100%; max-width: 365px; }
   .desk-action p { margin-bottom: 20px; max-width: 66%; }
   .desk-files.is-grid { gap: 18px; }
@@ -774,7 +763,7 @@
   }
   .is-list .desk-people > span { position: absolute; clip-path: inset(100%); }
   .desk-action p { font-size: 13px; max-width: none; }
-  .desk-action img { width: 38%; height: 57%; right: 3%; }
+
   .desk-entry button { padding-inline: 13px; }
   .desk-bar { gap: 10px; flex-wrap: wrap; }
 }
@@ -788,7 +777,7 @@
   .desk-greeting h1 { font-size: clamp(32px, 7.8vw, 46px); }
   .desk-actions { grid-template-columns: 1fr; gap: 20px; }
   .desk-action { padding: 22px; }
-  .desk-action img { height: 61%; width: 41%; }
+
   .desk-action h2 { font-size: clamp(36px, 9vw, 50px); }
   .desk-action p { margin-block: 9px 17px; }
   .desk-entry { max-width: none; }
@@ -831,7 +820,7 @@
   .desk-top .desk-width { gap: 8px; }
   .desk-action { padding: 17px 14px; }
   .desk-action h2 { font-size: 32px; }
-  .desk-action img { height: 52%; width: 36%; }
+
   .desk-action p { font-size: 12px; }
   .desk-entry input { font-size: 12px; padding-left: 5px; }
   .desk-entry button { font-size: 12px; padding-inline: 9px; gap: 3px; }
@@ -839,4 +828,187 @@
   .desk-end { font-size: 12px; gap: 10px; }
   .desk-dialog { padding: 20px; }
   .desk-dialog button { font-size: 14px; padding: 10px 12px; }
+}
+
+.studio-tour { width:100%; height:100%; max-width:none; max-height:none; border:0; margin:0 }
+.studio-tour::backdrop { background:transparent }
+.studio-tour > div > div { flex-shrink:0 }
+.studio-tour > div > div:last-child { flex-wrap:wrap; gap:12px }
+.studio-tour > div > div:last-child button { min-height:38px }
+.studio-tour > div > div:last-child > div:last-child button:last-child { background:#0c0c0e!important; font:700 14px var(--font-sans)!important; text-transform:none!important; letter-spacing:normal!important }
+@media(max-width:600px){
+  .studio-tour > div > div:last-child { justify-content:center!important; padding:14px 6px!important }
+  .studio-tour button[aria-pressed] { padding:7px!important; min-width:0; overflow-wrap:anywhere }
+}
+
+
+/* Two studio passes, with a perforation where the actions meet. */
+.desk-greeting h1 span {color:var(--red)}
+.desk-greeting h1 em {margin:0 .04em 0 0; color:#cf300c}
+.desk-greeting {padding-block:clamp(23px,3.2vh,38px)}
+.desk-greeting h1 {font-size:clamp(48px,5.1vw,82px)}
+.desk-actions {
+  position:relative; isolation:isolate; gap:0; border:2px solid var(--ink);
+  border-radius:16px; box-shadow:0 5px var(--ink); overflow:hidden;
+}
+.desk-actions .desk-action {
+  border:0; border-radius:0; box-shadow:none; padding:clamp(22px,2vw,32px);
+  overflow:hidden; justify-content:center;
+}
+.desk-actions .desk-join {border-left:2px dashed var(--ink)}
+.desk-actions::before,.desk-actions::after {
+  content:""; position:absolute; left:50%; width:25px;height:25px; border-radius:50%;
+  border:2px solid; z-index:2; background:var(--paper); pointer-events:none;
+}
+.desk-actions::before {top:0; transform:translate(-50%,-50%)}
+.desk-actions::after {bottom:0; transform:translate(-50%,50%)}
+.desk-mascot {
+  position:absolute; z-index:1; right:2%; top:6%; width:35%; height:88%;
+  pointer-events:auto;
+}
+.desk-action h2,
+.desk-action p,
+.desk-actions .desk-entry,
+.desk-join [role=alert] {
+  position:relative;
+  z-index:2;
+}
+.desk-action h2 {font-size:clamp(44px,4.5vw,76px)}
+.desk-action p {max-width:60%;margin:9px 0 22px;font-size:clamp(14px,1.05vw,17px)}
+.desk-actions .desk-entry {
+  border:1.5px solid var(--ink); background:#fffdf8; box-shadow:0 2px var(--ink);
+  width:min(64%,410px); max-width:none; padding:4px; border-radius:10px;
+}
+.desk-actions .desk-entry button {border-radius:6px;padding-inline:13px}
+.desk-entry button:disabled {background:#dfd9d2;color:#56504b}
+.desk-actions .desk-entry:focus-within {outline:2px solid var(--ink);outline-offset:3px}
+.desk-actions .desk-entry input:focus-visible {outline:none}
+.desk-actions .desk-entry input {width:0}
+.desk-actions button:focus-visible {outline-color:var(--ink)}
+.desk-shelf {
+  display:grid; grid-template-columns:minmax(300px,27%) minmax(0,1fr);
+  gap:clamp(28px,3.5vw,62px);margin-block:clamp(42px,5vh,62px);align-items:start;
+}
+.desk-shelf > section {margin:0}
+.desk-presets-head h2,.desk-bar h2 {
+  font:400 clamp(30px,2.7vw,42px)/1.16 var(--font-poster);
+  text-transform:uppercase; letter-spacing:-.015em;
+}
+.desk-presets-head {margin-bottom:18px}
+.desk-presets-grid {grid-template-columns:1fr;gap:0;border-top:1.5px solid var(--ink)}
+.voxa-desk .desk-preset-card {
+  display:grid;align-items:center;grid-template-columns:24% 1fr auto;
+  grid-template-areas:"art title arrow" "art detail detail";
+  gap:4px 14px; padding:18px 4px; background:none; border:0; border-radius:0;
+  border-bottom:1px solid #bdb4a8; box-shadow:none; min-width:0;
+}
+.desk-preset-card .desk-preset-top {grid-area:art; margin:0;width:100%}
+.desk-preset-card .desk-preset-icon {
+  width:100%; height:auto; aspect-ratio:1.26;display:grid;place-items:center;
+  background:#fffdf6; border:1.5px solid var(--ink); border-radius:5px;
+  box-shadow:2px 2px var(--ink); transform:rotate(-3deg);
+}
+.desk-preset-card:nth-child(even) .desk-preset-icon {transform:rotate(3deg)}
+.desk-preset-icon svg:not(.desk-spin) {width:86%;height:auto}
+.desk-preset-card strong {grid-area:title;align-self:end;font-size:clamp(16px,1.2vw,19px)}
+.desk-preset-card .desk-preset-arrow {grid-area:arrow;opacity:1;margin:0}
+.desk-preset-card .desk-preset-detail {grid-area:detail;align-self:start;text-wrap:pretty}
+.voxa-desk .desk-preset-card:hover:not(:disabled),.desk-preset-card[aria-busy=true] {
+  background:#fffdf6; color:var(--ink); transform:none; box-shadow:none; opacity:1
+}
+.voxa-desk .desk-preset-card:hover:not(:disabled) > span { color:var(--quiet) }
+.desk-preset-card:hover:not(:disabled) .desk-preset-icon { background:var(--lemon); transform:rotate(0) }
+.desk-preset-card[data-template=architecture]:hover .desk-preset-icon {background:#ff9f85}
+.desk-bar {flex-wrap:wrap;gap:8px}
+.desk-bar h2 span {background:var(--ink);color:var(--paper);border:0}
+.desk-bar .desk-search {width:clamp(155px,15vw,238px)}
+.desk-bar .desk-search input {width:0}
+.desk-filters {gap:16px;border-bottom:1px solid #bdb4a8}
+.desk-filters .desk-filter-pill {
+  color:var(--quiet);background:none;border-radius:0;border:none;
+  border-bottom:3px solid transparent; padding:2px 0 8px; font-weight:700;
+}
+.desk-filters .desk-filter-pill[aria-pressed=true] {color:var(--ink);border-color:var(--red);background:none}
+.desk-filters .desk-filter-pill span {color:inherit; background:none}
+.desk-files.is-grid {grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px}
+.desk-tone-2 {--tab:#ffc2a6}
+.desk-tone-3 {--tab:#ffda8a}
+.is-grid .desk-file {
+  padding:20px 16px 12px;border:1.5px solid var(--ink);border-radius:0 11px 11px;
+  background:linear-gradient(165deg,#fffdf9 72%,#f9f1e6); box-shadow:0 3px 0 var(--ink);
+}
+.is-grid .desk-file .desk-role {left:-1.5px;bottom:100%;background:var(--tab);border-bottom:0}
+.is-grid .desk-file.is-pinned .desk-role {background:var(--ink);color:var(--lemon);border-color:var(--ink)}
+.is-grid .desk-file .desk-code-row {border-bottom:1px dashed #bdb4a8;padding-block:3px 10px;margin:0 0 8px}
+.is-grid .desk-file .desk-people > span {position:absolute;clip-path:inset(100%)}
+.is-grid .desk-file h3 {font-size:clamp(21px,1.8vw,28px)}
+.desk-file:focus-within {outline:2px solid var(--red);outline-offset:3px}
+.desk-files.is-list .desk-file {
+  grid-template-columns:72px minmax(0,1fr) auto auto auto;
+  grid-template-areas:"role title people date actions" "role code people date actions";gap:0 8px
+}
+.is-list .desk-code-row {margin:0}
+.is-list .desk-people > span {position:absolute;clip-path:inset(100%)}
+.is-list .desk-role {width:72px}
+.desk-library .desk-state {background:transparent;border:0;border-top:1px solid var(--ink);border-radius:0}
+@media(max-width:1260px){
+  .desk-actions .desk-entry {width:73%}
+  .desk-mascot {width:29%;top:3%;height:75%}
+  .desk-bar h2 {flex-basis:calc(100% - 124px);order:-2}
+  .desk-bar .desk-clear {order:-1}
+  .desk-bar .desk-search {flex:1;min-width:158px}
+}
+@media(max-width:1080px){
+  .desk-mascot {height:54%;right:4%;width:31%}
+  .desk-actions .desk-entry {width:100%}
+  .desk-action p {max-width:67%}
+  .desk-files.is-grid {grid-template-columns:1fr}
+}
+.desk-recent-shortcut {display:none}
+@media(max-width:960px){
+  .desk-greeting {flex-wrap:wrap;gap:8px}
+  .desk-greeting h1 {max-width:100%;overflow-wrap:anywhere}
+  .desk-greeting .desk-greeting-meta {display:none}
+  .desk-recent-shortcut {
+    display:inline-flex;align-items:center;gap:5px;min-height:44px;
+    color:var(--ink);font-size:14px;font-weight:700;text-decoration:underline;
+    text-decoration-color:var(--red);text-underline-offset:4px;
+  }
+  .desk-library {scroll-margin-top:16px}
+  .desk-shelf {grid-template-columns:100%;gap:32px}
+  .desk-presets-grid,.desk-files.is-grid {grid-template-columns:repeat(2,minmax(0,1fr));column-gap:22px}
+}
+@media(max-width:780px){
+  .desk-actions {grid-template-columns:1fr}
+  .desk-actions .desk-action {padding:18px}
+  .desk-actions .desk-join {border:0;border-top:2px dashed var(--ink)}
+  .desk-actions::before,.desk-actions::after {display:none}
+  .desk-mascot {width:32%;height:56%;top:2%}
+  .desk-action h2 {font-size:clamp(36px,9.5vw,54px)}
+  .desk-action p {font-size:13px;margin:8px 0 16px}
+  .desk-actions .desk-entry input {font-size:16px;padding-inline:6px 0}
+  .desk-files.is-list .desk-file {grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"title role actions" "code date date";gap:4px}
+  .desk-bar h2 {font-size:30px}
+}
+@media(max-width:650px){
+  .desk-files.is-grid {grid-template-columns:1fr}
+  .desk-presets-grid {column-gap:13px}
+  .voxa-desk .desk-preset-card {grid-template-columns:1fr auto;grid-template-areas:"art arrow" "title title" "detail detail";gap:6px;padding:14px 0}
+  .desk-preset-card .desk-preset-top {width:62px}
+  .desk-preset-card .desk-preset-detail {font-size:12px}
+  .desk-preset-card .desk-preset-arrow {align-self:start}
+  .desk-shelf {margin-block:32px}
+  .desk-greeting h1 {font-size:clamp(39px,11vw,58px)}
+  .desk-filters {gap:12px}
+  .desk-actions .desk-entry button {font-size:13px;padding-inline:10px}
+  .desk-actions .desk-entry button svg:not(.desk-spin) {display:none}
+}
+@media(prefers-reduced-motion:no-preference){
+  .desk-mascot,.desk-preset-icon {transition:transform .34s var(--vx-ease)}
+  .desk-start:focus-within .desk-mascot {transform:translateX(-6%) rotate(-4deg)}
+  .desk-join:focus-within .desk-mascot {transform:translate(-5%,-3%) rotate(5deg)}
+  .is-grid .desk-file:has(h3 a:is(:hover,:focus-visible)) {transform:translateY(-3px);box-shadow:0 6px var(--ink)}
+}
+@media(prefers-reduced-motion:reduce){
+  .voxa-desk * {animation:none!important;transition:none!important}
 }

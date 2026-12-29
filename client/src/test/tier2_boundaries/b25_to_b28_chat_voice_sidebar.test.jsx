@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, screen, fireEvent, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '../utils/renderWithProviders';
 import { mockSocket } from '../mocks/mockSocket';
 import Chat from '../../components/Chat';
@@ -269,9 +269,10 @@ describe('Tier 2: Boundary & Corner Cases B25 to B28 (Chat, Voice & Workspace)',
       });
 
       await screen.findByText('Boundary Room Shell');
-      mockSocket.simulateServerEvent('user-joined', { _id: 'peer', socketId: 'sock-1', name: 'Departed' });
+      await waitFor(() => expect(mockSocket.getLastEmitted('join-room')).toMatchObject({ roomId: mockRoom.roomId }));
+      act(() => mockSocket.simulateServerEvent('user-joined', { _id: 'peer', socketId: 'sock-1', name: 'Departed' }));
       await screen.findByAltText('Departed');
-      mockSocket.simulateServerEvent('user-left', { _id: 'peer', socketId: 'sock-1', name: 'Departed' });
+      act(() => mockSocket.simulateServerEvent('user-left', { _id: 'peer', socketId: 'sock-1', name: 'Departed' }));
       await waitFor(() => expect(screen.queryByAltText('Departed')).toBeNull());
       expect(screen.getByText('Boundary Room Shell')).toBeInTheDocument();
     });

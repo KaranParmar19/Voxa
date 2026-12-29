@@ -31,10 +31,16 @@ initSentry(app);
 // Trust proxy for secure cookies on Render
 app.set('trust proxy', 1);
 
+const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+const corsOrigin = allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins;
+
 // Initialize Socket.IO
 const io = new Server(server, {
     cors: {
-        origin: process.env.CLIENT_URL || 'http://localhost:5173',
+        origin: corsOrigin,
         methods: ['GET', 'POST'],
         credentials: true,
     },
@@ -44,7 +50,7 @@ app.set('io', io);
 
 // Middleware
 app.use(cors({
-    origin: process.env.CLIENT_URL || 'http://localhost:5173',
+    origin: corsOrigin,
     credentials: true,
 }));
 app.use(express.json());

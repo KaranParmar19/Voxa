@@ -27,6 +27,8 @@
   --poster-cream-deep: #F0E6D8;
 
   /* ── Unified Studio Palette Aliases ── */
+  --studio-shadow: rgba(12, 12, 14, 0.1);
+  --vx-ease: cubic-bezier(.2,.8,.2,1);
   --radius: 0.625rem;
   --background: #FAF4EC;
   --foreground: #0C0C0E;

@@ -41,6 +41,7 @@ const roomSchema = new mongoose.Schema(
             type: Boolean,
             default: true,
         },
+        templateId: { type: String, enum: ['architecture', 'wireframe', 'pair-coding', 'blank'] },
         whiteboardObjects: {
             type: Array,
             default: [],

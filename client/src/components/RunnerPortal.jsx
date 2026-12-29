@@ -213,7 +213,12 @@ export default function RunnerPortal({
   };
 
   return (
-    <div ref={stageRef} className="runner-portal-stage" data-running={!!trip}>
+    <div
+      ref={stageRef}
+      className="runner-portal-stage"
+      data-running={!!trip}
+      data-armed={active}
+    >
       <motion.a
         href={to}
         onClick={handleClick}
@@ -236,7 +241,9 @@ export default function RunnerPortal({
         </span>
         {/* Hand-drawn curved arrow + handwritten prompt pointing to the standing figure */}
         <span className="runner-callout" aria-hidden="true">
-          <span className="runner-callout-text"><strong>Click me</strong> {calloutText}</span>
+          <span className="runner-callout-text">
+            <strong>Click me</strong> {calloutText}
+          </span>
           <svg
             className="runner-callout-arrow"
             viewBox="0 0 92 64"
@@ -246,27 +253,142 @@ export default function RunnerPortal({
             <path
               d="M84 8C64 6 38 16 18 46"
               stroke={figureColor}
-              strokeWidth="2.4"
+              strokeWidth="2.5"
               strokeLinecap="round"
             />
             <path
               d="M14 33L16 48L31 44"
               stroke={figureColor}
-              strokeWidth="2.4"
+              strokeWidth="2.5"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
           </svg>
         </span>
       </motion.a>
-      <svg className="runner-hole" viewBox="0 0 150 86" aria-hidden="true">
-        <ellipse cx="75" cy="71" rx="74" ry="14" fill={figureColor} />
-        <path d="M18 71Q62 55 132 69Q72 59 18 71" fill="#FAF4EC" />
-        <g fill="#FFE600">
-          <path d="M86 1Q88 27 106 29Q88 30 86 53Q84 31 66 29Q84 26 86 1Z" />
-          <path d="M48 24Q50 37 60 38Q50 39 48 51Q47 39 36 38Q47 36 48 24Z" />
+
+      {/* Studio Runway Trail: start pad, drafting cadence ticks, room waypoints & kinetic signal */}
+      <div className="runner-trail" aria-hidden="true">
+        <span className="runner-trail-start">
+          <i />
+          <span>START</span>
+        </span>
+        <div className="runner-trail-track">
+          <span className="runner-trail-ticks" />
+          <span className="runner-trail-pulse" />
+        </div>
+        <div className="runner-trail-gates">
+          <span><b>01</b> SKETCH</span>
+          <span><b>02</b> CODE</span>
+          <span><b>03</b> VOICE</span>
+        </div>
+      </div>
+
+      {/* Architectural 3D Studio Portal Hatch */}
+      <svg className="runner-hole" viewBox="0 0 184 116" aria-hidden="true">
+        <defs>
+          <radialGradient id="vx-portal-depth" cx="50%" cy="62%" r="54%">
+            <stop offset="0%" stopColor="#F23B13" stopOpacity="0.45" />
+            <stop offset="48%" stopColor="#1A110F" stopOpacity="0.96" />
+            <stop offset="100%" stopColor="#070709" stopOpacity="1" />
+          </radialGradient>
+          <clipPath id="vx-portal-mouth">
+            <ellipse cx="92" cy="88" rx="68" ry="17" />
+          </clipPath>
+        </defs>
+
+        {/* Rising studio aperture rings & ROOM entry beacon (lifts smoothly on hover) */}
+        <g className="runner-portal-beacon">
+          <ellipse
+            className="portal-ring-outer"
+            cx="92"
+            cy="64"
+            rx="54"
+            ry="12"
+            fill="none"
+            stroke="#FAF4EC"
+            strokeOpacity="0.45"
+            strokeWidth="1.5"
+            strokeDasharray="5 5"
+          />
+          <ellipse
+            className="portal-ring-inner"
+            cx="92"
+            cy="46"
+            rx="38"
+            ry="8.5"
+            fill="none"
+            stroke="#FFE600"
+            strokeOpacity="0.72"
+            strokeWidth="1.6"
+            strokeDasharray="4 4"
+          />
+          <g className="portal-tag" transform="translate(56 8)">
+            <rect
+              x="0"
+              y="0"
+              width="72"
+              height="24"
+              rx="12"
+              fill="#0C0C0E"
+              stroke="#FAF4EC"
+              strokeWidth="1.5"
+            />
+            <circle cx="13" cy="12" r="3.6" fill="#FFE600" />
+            <text
+              x="22"
+              y="15.5"
+              fill="#FAF4EC"
+              fontFamily="var(--font-mono)"
+              fontSize="10.5"
+              fontWeight="700"
+              letterSpacing="0.08em"
+            >
+              ROOM
+            </text>
+          </g>
         </g>
-        <path d="M116 17v17m-8-9h16" stroke={figureColor} strokeWidth="3" />
+
+        {/* Outer grounded bevel lip */}
+        <ellipse
+          cx="92"
+          cy="90"
+          rx="84"
+          ry="22"
+          fill="#0C0C0E"
+        />
+        <ellipse
+          cx="92"
+          cy="88"
+          rx="77"
+          ry="19.5"
+          fill="#1B191B"
+          stroke="#FAF4EC"
+          strokeOpacity="0.72"
+          strokeWidth="1.6"
+        />
+
+        {/* Deep recessed portal cavity with receding depth rings */}
+        <ellipse cx="92" cy="88" rx="68" ry="17" fill="url(#vx-portal-depth)" />
+        <g clipPath="url(#vx-portal-mouth)" fill="none">
+          <ellipse cx="92" cy="95" rx="60" ry="14" stroke="#FAF4EC" strokeOpacity="0.22" strokeWidth="1.2" />
+          <ellipse cx="92" cy="101" rx="46" ry="10.5" stroke="#FFE600" strokeOpacity="0.34" strokeWidth="1.3" />
+          <ellipse cx="92" cy="106" rx="30" ry="7" stroke="#F23B13" strokeOpacity="0.7" strokeWidth="1.5" />
+        </g>
+
+        {/* Precision rim specular highlight & collar registration ticks */}
+        <path
+          d="M28 84 Q92 67 156 84"
+          fill="none"
+          stroke="#FAF4EC"
+          strokeOpacity="0.85"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
+        <g stroke="#FFE600" strokeWidth="2.2" strokeLinecap="round">
+          <line x1="12" y1="89" x2="18" y2="89" />
+          <line x1="166" y1="89" x2="172" y2="89" />
+        </g>
       </svg>
 
       {trip &&

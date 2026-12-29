@@ -33,10 +33,15 @@ describe('Tier 2: Boundary & Corner Cases B01 to B05 (Theme, Pruning, Styles, La
     });
 
     it('T2.01.3: enforces high contrast ratio between primary ink and paper surfaces', () => {
-      // In OKLCH: --voxa-ink is lightness 0.205 and --voxa-paper is lightness 0.982
-      // Lightness delta > 0.75 ensures contrast ratio >= 12:1
-      expect(tokens['--voxa-ink']).toContain('0.205');
-      expect(tokens['--voxa-paper']).toContain('0.982');
+      function luminance(hex) {
+        const [r, g, b] = hex.slice(1).match(/../g).map(pair => {
+          const v = parseInt(pair, 16) / 255;
+          return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+        });
+        return .2126 * r + .7152 * g + .0722 * b;
+      }
+      const contrast = (luminance(tokens['--voxa-paper']) + .05) / (luminance(tokens['--voxa-ink']) + .05);
+      expect(contrast).toBeGreaterThan(12);
     });
 
     it('T2.01.4: typography tokens utilize rem and proportional units for clean zoom scaling', () => {
@@ -47,7 +52,7 @@ describe('Tier 2: Boundary & Corner Cases B01 to B05 (Theme, Pruning, Styles, La
     it('T2.01.5: transparent overlay tokens maintain consistent alpha definitions', () => {
       const tokensPath = path.resolve(__dirname, '../../tokens.css');
       const css = fs.readFileSync(tokensPath, 'utf-8');
-      expect(css).toContain('oklch(');
+      expect(css).toMatch(/--studio-shadow: rgba\(12, 12, 14, 0\.1\)/);
     });
   });
 
@@ -57,8 +62,10 @@ describe('Tier 2: Boundary & Corner Cases B01 to B05 (Theme, Pruning, Styles, La
   describe('B02: Dead Code & Directory Pruning Boundaries', () => {
     it('T2.02.1: confirms zero references to deleted landing components in codebase', () => {
       const componentsDir = path.resolve(__dirname, '../../components');
-      const files = fs.readdirSync(componentsDir);
-      expect(files).not.toContain('landing');
+      const files = fs.readdirSync(componentsDir).filter(name => name.endsWith('.jsx'));
+      for (const file of files) {
+        expect(fs.readFileSync(path.join(componentsDir, file), 'utf8')).not.toMatch(/from ['"]\.\/landing\//);
+      }
     });
 
     it('T2.02.2: import path variations for pruned components resolve to non-existent', () => {
@@ -145,8 +152,8 @@ describe('Tier 2: Boundary & Corner Cases B01 to B05 (Theme, Pruning, Styles, La
     it('T2.04.3: rapid repeated tab clicking switches preview without desync', () => {
       renderWithProviders(<Home />, { route: '/' });
 
-      const codeTab = screen.getByRole('tab', { name: 'Code' });
-      const chatTab = screen.getByRole('tab', { name: 'Chat' });
+      const codeTab = screen.getByRole('tab', { name: 'Code editor' });
+      const chatTab = screen.getByRole('tab', { name: 'Room chat' });
       const boardTab = screen.getByRole('tab', { name: 'Whiteboard' });
 
       for (let i = 0; i < 10; i++) {
@@ -161,7 +168,7 @@ describe('Tier 2: Boundary & Corner Cases B01 to B05 (Theme, Pruning, Styles, La
     it('T2.04.4: interactive preview code editor handles Run button click', () => {
       renderWithProviders(<Home />, { route: '/' });
 
-      const codeTab = screen.getByRole('tab', { name: 'Code' });
+      const codeTab = screen.getByRole('tab', { name: 'Code editor' });
       fireEvent.click(codeTab);
 
       const runBtn = screen.getByRole('button', { name: /Run/i });
@@ -173,7 +180,7 @@ describe('Tier 2: Boundary & Corner Cases B01 to B05 (Theme, Pruning, Styles, La
     it('T2.04.5: interactive chat preview handles message typing and submission', () => {
       renderWithProviders(<Home />, { route: '/' });
 
-      const chatTab = screen.getByRole('tab', { name: 'Chat' });
+      const chatTab = screen.getByRole('tab', { name: 'Room chat' });
       fireEvent.click(chatTab);
 
       const chatInput = screen.getByRole('textbox', { name: /send a message/i });
@@ -190,15 +197,15 @@ describe('Tier 2: Boundary & Corner Cases B01 to B05 (Theme, Pruning, Styles, La
   // B05: Landing Navigation Boundaries
   // ══════════════════════════════════════════════════════════════
   describe('B05: Landing Navigation Boundaries', () => {
-    it('T2.05.1: sticky header renders semantic navigation landmarks', () => {
+    it('T2.05.1: home header renders semantic navigation landmarks', () => {
       renderWithProviders(<Home />, { route: '/' });
       const nav = screen.getByRole('navigation', { name: /Main navigation/i });
       expect(nav).toBeInTheDocument();
     });
 
-    it('T2.05.2: header CTA button handles click cleanly', () => {
+    it('T2.05.2: hero CTA link handles click cleanly', () => {
       renderWithProviders(<Home />, { route: '/' });
-      const cta = screen.getByRole('button', { name: /Start a room/i });
+      const cta = screen.getByRole('link', { name: /^Start a room$/i });
       fireEvent.click(cta);
       expect(cta).toBeInTheDocument();
     });
@@ -212,18 +219,18 @@ describe('Tier 2: Boundary & Corner Cases B01 to B05 (Theme, Pruning, Styles, La
 
     it('T2.05.4: tool quicklinks scroll smoothly to target preview tab', () => {
       renderWithProviders(<Home />, { route: '/' });
-      const whiteboardToolBtn = screen.getByRole('button', { name: /Open whiteboard in preview/i });
+      const whiteboardToolBtn = screen.getByRole('button', { name: /Try the demo/i });
       fireEvent.click(whiteboardToolBtn);
       expect(screen.getByLabelText(/Interactive whiteboard preview/i)).toBeInTheDocument();
     });
 
-    it('T2.05.5: copy invite button copies link and shows copied confirmation', async () => {
+    it('T2.05.5: demo link copies a direct URL to the workbench', async () => {
       renderWithProviders(<Home />, { route: '/' });
-      const copyBtn = screen.getByRole('button', { name: /Copy room invite link/i });
+      const copyBtn = screen.getByRole('button', { name: /Copy workbench demo link/i });
       fireEvent.click(copyBtn);
 
       await waitFor(() => {
-        expect(navigator.clipboard.writeText).toHaveBeenCalled();
+        expect(navigator.clipboard.writeText).toHaveBeenCalledWith(window.location.origin + '/#the-room');
       });
     });
   });

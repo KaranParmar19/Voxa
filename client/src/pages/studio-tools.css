@@ -1,0 +1,247 @@
+/* Workspace chrome. Keep the canvas independent from the theme of the instruments. */
+.voxa-studio .studio-head {
+  border-bottom: 1px solid var(--ink);
+  box-shadow: none;
+  gap: clamp(10px, 1.35vw, 24px);
+}
+.studio-head .studio-home {
+  padding: 0;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  background: var(--sun);
+  border: 1.5px solid #101014;
+  border-radius: 50%;
+  box-shadow: 1px 2px #101014;
+  rotate: -6deg;
+}
+.studio-home:hover { rotate: 4deg; }
+.studio-id .studio-code-pill:not(:hover) { background: transparent; border-color: transparent; padding-inline: 0 6px; }
+.studio-id .studio-code-pill:hover { padding-inline: 0 6px; }
+.voxa-studio .studio-views {
+  isolation: isolate;
+  background: transparent;
+  border: 0;
+  gap: 4px;
+  flex: none;
+}
+.voxa-studio .studio-views button {
+  position: relative;
+  border-radius: 5px;
+  isolation: isolate;
+}
+.voxa-studio .studio-views button[aria-pressed=true] { color: #101014; background: transparent; }
+.voxa-studio .studio-head .studio-views button[aria-pressed=true] svg { color: inherit; }
+.studio-views button[aria-pressed=true]::before {
+  content: "";
+  position: absolute;
+  inset: -2px -1px;
+  z-index: -1;
+  background: var(--sun);
+  clip-path: polygon(1% 4%, 100% 0, 98% 42%, 100% 94%, 0 100%, 2% 69%, 0 25%);
+}
+.studio-head .studio-invite {
+  border-radius: 99px;
+  box-shadow: 2px 2px var(--vermilion);
+}
+.studio-head .studio-actions { flex: none; }
+.studio-head .studio-actions button { border-radius: 50%; }
+.studio-head .studio-actions button:first-child { border-radius: 8px; }
+.studio-head .studio-actions .studio-exit:not(:hover) { border-color: transparent; background: transparent; color: var(--ink); }
+.studio-head .studio-actions .studio-exit:hover { background: #b72a0e; color: white; }
+.studio-audio { display: none; }
+@media (min-width: 1280px) {
+  .studio-head .studio-actions .studio-mic-btn { width: 78px; border-radius: 40px; gap: 8px; }
+  .studio-audio { display: flex; align-items: center; gap: 2px; }
+  .studio-audio i { background: currentColor; width: 2px; height: 20px; border-radius: 2px; transition: transform 85ms linear; }
+  .studio-mic-meter { display: none; }
+}
+@media (max-width: 1080px) {
+  .voxa-studio .studio-head { gap: 4px 8px; }
+}
+@media (max-width: 550px) {
+  .studio-head .studio-home { width: 30px; height: 30px; }
+  .studio-home svg { width: 24px; }
+  .voxa-studio .studio-views { gap: 0; }
+}
+@media (max-width: 400px) {
+  .voxa-studio .studio-views button { font-size: 11px; padding: 0 5px; }
+  .studio-head .studio-actions { gap: 1px; }
+  .studio-head .studio-actions button, .studio-head .studio-actions button:first-child { width: 29px; }
+}
+
+/* Drawing instruments. The active tool sits on a slip of yellow paper. */
+.voxa-studio .studio-board :is(.board-rail, .board-dock, .board-popover) {
+  background: var(--sheet) !important;
+  border: 1.5px solid #151517 !important;
+  border-radius: 14px !important;
+  box-shadow: 0 3px #151517, 0 9px 18px #1c130b12 !important;
+  backdrop-filter: none !important;
+}
+.voxa-studio .board-rail {
+  --paper: #fff;
+  --paint: #ffab8e;
+  --accent: #cc300e;
+}
+.voxa-studio[data-dark=true] .board-rail, .voxa-studio .board-rail .wb-tool-btn:hover {
+  --paper: #36363b;
+  --paint: #a43219;
+  --accent: #ff906d;
+}
+.voxa-studio[data-dark=true] .board-rail .wb-tool-btn:hover,
+.voxa-studio .board-rail .wb-tool-btn[aria-pressed=true] {
+  --paper: white;
+  --paint: #ff754b;
+  --accent: #b62b08;
+}
+.voxa-studio .board-rail svg.studio-glyph { width: 22px; height: 22px; stroke-width: 1.8; }
+.voxa-studio .board-rail .wb-tool-btn[aria-pressed=true]::before { display: none; }
+.voxa-studio .studio-board .board-rail .wb-tool-btn[aria-pressed=true] {
+  box-shadow: inset 0 0 0 1.5px #101014, 1px 1px #101014 !important;
+}
+.voxa-studio .board-rail .wb-tool-btn[aria-pressed=true] svg { rotate: -6deg; }
+.studio-inks { display: flex; align-items: center; }
+.voxa-studio .board-dock { width: max-content; max-width: calc(100% - 20px); box-sizing: border-box; }
+.studio-inks button {
+  padding: 0;
+  width: 26px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+.studio-inks button::after {
+  content: "";
+  width: 16px;
+  height: 20px;
+  border: 1px solid #10101450;
+  background: var(--swatch);
+  border-radius: 8px 8px 4px 4px;
+  rotate: 9deg;
+}
+.studio-inks button:is(:hover,[aria-pressed=true])::after {
+  translate: 0 -3px;
+  outline: 1.5px solid var(--ink);
+  outline-offset: 2px;
+}
+.voxa-studio .board-dock button[title^=Brush][aria-pressed=true] {
+  background: var(--ink) !important;
+  color: var(--sheet) !important;
+}
+.voxa-studio .board-dock button[title=Colors] > div { outline: 1px dashed var(--ink); outline-offset: 3px; }
+.voxa-studio .board-zoom > div { background: var(--sheet) !important; border-radius: 20px !important; }
+.voxa-studio .studio-board .board-instruction {
+  background: #151517;
+  color: #fffaf1;
+  border-left: 5px solid var(--sun);
+  border-radius: 4px;
+}
+.studio-surfer {
+  width: clamp(140px, 19cqw, 258px);
+  height: clamp(100px, 25cqh, 215px);
+  object-fit: contain;
+  margin-bottom: 12px;
+  user-select: none;
+}
+.voxa-studio .board-welcome { inset: 28px 16px 88px 84px; }
+.voxa-studio .board-welcome h2 { font-size: clamp(32px, 5.4cqw, 74px); }
+.voxa-studio .board-welcome em { color: #d7350d; font-size: 1.12em; }
+.voxa-studio .board-start button {
+  padding: 10px 15px;
+  border-radius: 99px;
+  min-height: 42px;
+  font-size: 14px;
+}
+.voxa-studio .board-start button:first-child { background: #ffe600; color: #101014; box-shadow: 2px 2px #101014; }
+.voxa-studio .board-start button:first-child:hover { background: #101014; color: white; border-color: #101014; }
+.voxa-studio .board-start button:focus-visible { outline-color: #101014; }
+.voxa-studio .board-keys { margin-top: 22px; }
+.voxa-studio .studio-ctx-toolbar { width: max-content; max-width: calc(100% - 16px); flex-wrap: wrap; justify-content: center; }
+.voxa-studio .ctx-tb-swatch { width: 19px; height: 19px; }
+.voxa-studio .ctx-tb-btn { width: 32px; height: 32px; }
+@container (max-width: 1160px) {
+  .studio-inks { display: none; }
+}
+@container (max-width: 1040px) {
+  .studio-board .board-zoom { bottom: auto !important; top: 10px; right: 10px !important; }
+  .studio-board .board-instruction { top: 60px; }
+}
+@container (max-width: 740px) {
+  .voxa-studio .board-dock { padding: 4px; gap: 1px; bottom: 10px; }
+  .voxa-studio .board-dock .board-popover { position: absolute; }
+  .voxa-studio .board-dock > div:has(.board-popover),
+  .voxa-studio .board-dock > div:has(button[title=Colors] + div) { position: static !important; transform: none !important; }
+  .voxa-studio .board-dock .board-popover,
+  .voxa-studio .board-dock button[title=Colors] + div {
+    bottom: calc(100% + 10px) !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    max-width: 94cqw;
+    min-width: min(230px, 94cqw) !important;
+  }
+  .voxa-studio .board-start { flex-wrap: wrap; justify-content: center; gap: 8px; }
+  .voxa-studio .board-start button { font-size: 13px; padding: 7px 10px; min-height: 38px; }
+  .voxa-studio .board-welcome { inset: 54px 6px 100px 64px; }
+  .board-welcome p { margin: 12px 0 16px; }
+}
+@container (max-width: 470px) {
+  .voxa-studio .board-welcome h2 em { display: block; }
+  .voxa-studio .board-start { flex-direction: row; }
+  .voxa-studio .board-welcome p { display: none; }
+  .voxa-studio .board-start { margin-top: 16px; }
+  .voxa-studio .studio-surfer { height: 18cqh; }
+}
+@container (max-height: 590px) {
+  .studio-surfer, .board-keys { display: none; }
+}
+@container (max-height: 520px) {
+  .voxa-studio .board-welcome { left: 100px; }
+  .voxa-studio .board-welcome p { display: none; }
+  .voxa-studio .board-start { margin-top: 12px; }
+  .voxa-studio .board-welcome h2 { font-size: 30px; }
+}
+@container (max-width: 310px) {
+  .voxa-studio .board-welcome { display: none; }
+  .voxa-studio .board-dock { gap: 0; }
+}
+
+/* Chat reads like a margin beside the working sheet. */
+.voxa-studio .studio-chat { background: var(--sheet); border-left: 1px solid var(--ink); }
+.voxa-studio .thread-head { padding: 12px 16px; }
+.voxa-studio .thread-head h2 { font: 400 28px/1 var(--font-poster); text-transform: uppercase; letter-spacing: -.02em; }
+.voxa-studio .thread-head h2 em {
+  color: #cb2c0d;
+  font: 700 1.16em/1 var(--font-script);
+  text-transform: lowercase;
+  display: inline-block;
+  rotate: -5deg;
+}
+.voxa-studio[data-dark=true] .thread-head h2 em { color: #ff9279; }
+.voxa-studio .thread-head span { border-radius: 50px; min-width: 24px; text-align: center; }
+.thread-pilot { width: min(60%, 160px); max-height: 23vh; object-fit: contain; }
+.thread-welcome { font: 750 17px/1.25 var(--font-sans); margin: 0; }
+.thread-tip { max-width: 27ch; margin: 6px auto; font-size: 13px; line-height: 1.45; color: var(--quiet); }
+.voxa-studio .thread-bubble { background: var(--tool); border: 1px solid var(--rule); border-radius: 3px 14px 14px; }
+.voxa-studio .thread-bubble[data-own=true] { border-color: var(--ink); border-radius: 14px 3px 14px 14px; }
+.voxa-studio .thread-compose { background: var(--tool); border: 1px solid var(--ink); box-shadow: 0 2px var(--ink); }
+.voxa-studio .thread-compose:focus-within { box-shadow: 0 3px var(--vermilion); }
+.voxa-studio .studio-split-divider { border-inline: 1px solid var(--rule); touch-action: none; }
+.studio-split-divider .studio-split-grip {
+  width: 6px;
+  background: repeating-linear-gradient(-45deg, var(--ink) 0 2px, transparent 2px 5px);
+}
+.voxa-studio .studio-split-divider:focus-visible { outline-color: #f23b13; outline-offset: -2px; }
+.voxa-studio .studio-code-tools { border-bottom: 1px solid var(--rule); padding: 9px 12px; }
+.voxa-studio .studio-lang-select { border: 1px solid var(--ink); border-radius: 5px; min-height: 32px; }
+.voxa-studio .studio-run-btn { background: var(--sun); color: #101014; box-shadow: 1px 2px #101014; }
+.voxa-studio .studio-run-btn:hover:not(:disabled) { background: #101014; color: white; }
+.voxa-studio .studio-console-title::before { content: "›_"; color: var(--ink); font: 800 16px/1 var(--font-mono); }
+@media (prefers-reduced-motion: no-preference) {
+  .studio-home, .studio-inks button::after, .studio-glyph { transition: rotate .16s ease-out, translate .16s ease-out; }
+  .studio-surfer { animation: ride-in .38s cubic-bezier(.16,1,.3,1); }
+  .studio-views button[aria-pressed=true]::before { animation: mark-view .16s ease-out; transform-origin: left; }
+  @keyframes mark-view { from { scale: .2 1; } }
+  @keyframes ride-in { from { translate: -22px 4px; rotate: -5deg; opacity: 0; } }
+}

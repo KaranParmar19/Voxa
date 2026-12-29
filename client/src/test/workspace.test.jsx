@@ -16,6 +16,27 @@ const options = {
 };
 
 describe('Workspace collaboration', () => {
+  it('keeps the active shape while changing ink and opens note placement from an empty board', async () => {
+    renderWithProviders(<Room />, options);
+    fireEvent.click(await screen.findByText('Add a note'));
+    expect(screen.getByText(/click to place a note/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByTitle('Rectangle (R)'));
+    fireEvent.click(screen.getByLabelText('Vermilion'));
+    expect(screen.getByTitle('Rectangle (R)')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText('Vermilion')).toHaveAttribute('aria-pressed', 'true');
+    expect(mockSocket.getEmitted('clear-canvas')).toHaveLength(0);
+  });
+
+  it('resizes the split workspace by keyboard within its limits and resets it', async () => {
+    renderWithProviders(<Room />, options);
+    fireEvent.click(await screen.findByText('Split'));
+    const divider = screen.getByTestId('split-pane-divider');
+    for (const [key, value] of [['Home', 25], ['ArrowLeft', 25], ['ArrowRight', 30], ['End', 75], ['Enter', 50]]) {
+      fireEvent.keyDown(divider, { key });
+      expect(divider).toHaveAttribute('aria-valuenow', String(value));
+    }
+  });
+
   it('keeps signed-in invite navigation local and preserves the token case', () => {
     expect(roomDestination('?room=abc123&invite=Token_X-y')).toBe('/join/ABC123?invite=Token_X-y');
     expect(roomDestination('?room=abc123')).toBe('/room/ABC123');
@@ -51,6 +72,7 @@ describe('Workspace collaboration', () => {
   it('prevents editing after a live viewer downgrade', async () => {
     renderWithProviders(<Room />, { ...options, roomData: { ...options.roomData, host: { _id: 'host' } } });
     await screen.findByRole('group', { name: 'Drawing tools' });
+    await waitFor(() => expect(mockSocket.getEmitted('join-room')).toHaveLength(1));
     act(() => mockSocket.simulateServerEvent('role-changed', { userId: user._id, role: 'viewer' }));
     expect(screen.queryByRole('group', { name: 'Drawing tools' })).toBeNull();
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);

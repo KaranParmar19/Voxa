@@ -52,9 +52,7 @@ describe('Tier 3: Cross-Feature Combinations (Pairwise Interactions P1 to P10)',
     const codeTab = screen.getByRole('button', { name: /Code/i });
     fireEvent.click(codeTab);
 
-    await waitFor(() => {
-      expect(screen.getByTestId('monaco-editor-container')).toBeInTheDocument();
-    });
+    expect(await screen.findByTestId('monaco-editor-container', {}, { timeout: 4000 })).toBeVisible();
 
     // Type in Monaco editor textarea
     const textarea = screen.getByTestId('monaco-textarea');
