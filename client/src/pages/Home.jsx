@@ -8,6 +8,7 @@ import { RoomAnatomy, RoomLayers, SessionNotebook, ToolSpecimen } from "../compo
 import LiquidNavigation from "../components/LiquidNavigation";
 import RunnerPortal from "../components/RunnerPortal";
 import FooterField from "../components/FooterField";
+import NotebookTurn from "../components/NotebookTurn";
 import PaperCut from "../components/PaperCut";
 import TextMotion from "../components/TextMotion";
 import TetrisScrollEffect from "../components/TetrisScrollEffect";
@@ -1637,7 +1638,9 @@ export default function Home() {
           <WorkbenchEdge />
         </RoomAnatomy>
 
-        <section className="vx-sheet vx-workbench" id="the-room" aria-labelledby="vx-demo-title">
+        <NotebookTurn
+          top={
+            <section className="vx-sheet vx-workbench" id="the-room" aria-labelledby="vx-demo-title">
           <div className="wrap vx-wrap">
             <div className="bench-layout" id="room-preview" data-tool={activeTab}>
               <div className="bench-menu">
@@ -1840,10 +1843,13 @@ export default function Home() {
             </div>
           </div>
         </section>
-
-        <div className="vx-wrap">
-          <RoomLayers />
-        </div>
+          }
+          bottom={
+            <div className="vx-wrap">
+              <RoomLayers />
+            </div>
+          }
+        />
         <SessionNotebook onSelect={selectToolAndScroll} />
 
         <TetrisScrollEffect />

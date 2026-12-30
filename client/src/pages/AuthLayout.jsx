@@ -3,6 +3,7 @@ import { AlertCircle, ArrowLeft, Check, Loader2 } from "lucide-react";
 import Logo from "../components/Logo";
 import AuthTraceField from "../components/AuthTraceField";
 import TextMotion from "../components/TextMotion";
+import { extractRoomCode, sanitizeNextPath } from "../utils/roomDestination";
 import "./auth-pages.css";
 
 function getInitials(name, email) {
@@ -93,18 +94,29 @@ export default function AuthLayout({
   signup,
   onGoogle,
   googleLoading,
+  googleAvailable = true,
   loading,
   error,
   passState,
   children,
 }) {
-  const params = new URLSearchParams(useLocation().search);
-  const room = params.get("room");
-  const validRoom = /^[a-z0-9]{6}$/i.test(room || "") ? room : "";
-  let suffix = validRoom ? `?room=${validRoom}` : "";
-  if (suffix && params.has("invite")) {
-    suffix += `&invite=${encodeURIComponent(params.get("invite"))}`;
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const validRoom = extractRoomCode(location.search);
+  const switchParams = new URLSearchParams();
+  const rawRoom = params.get("room");
+  if (/^[a-z0-9]{6}$/i.test(rawRoom || "")) {
+    switchParams.set("room", rawRoom.toUpperCase());
+    if (params.has("invite")) {
+      switchParams.set("invite", params.get("invite") || "");
+    }
+  } else if (params.get("next")) {
+    const safeNext = sanitizeNextPath(params.get("next"), "");
+    if (safeNext && safeNext !== "/dashboard") {
+      switchParams.set("next", safeNext);
+    }
   }
+  const suffix = switchParams.toString() ? `?${switchParams.toString()}` : "";
   const googleLabel = signup ? "Sign up with Google" : "Continue with Google";
 
   return (
@@ -155,8 +167,8 @@ export default function AuthLayout({
             </h1>
             {validRoom ? (
               <p className="vx-auth-room-notice">
-                Direct pass into room <strong>{validRoom.toUpperCase()}</strong>{" "}
-                — board, code, and voice ready.
+                Direct pass into room <strong>{validRoom.toUpperCase()}</strong>:
+                {" "}board, code, and voice ready.
               </p>
             ) : (
               <p className="vx-auth-sub">
@@ -198,14 +210,18 @@ export default function AuthLayout({
                 <strong>
                   <TextMotion text="Express entry" preset="neon" intensity={0.35} trigger="onMount" delay={0.26} duration={0.65} />
                 </strong>
-                <span>Jump straight in with your Google workspace account</span>
+                <span>
+                  {googleAvailable
+                    ? "Sign in with your Google account and return directly to your workspace."
+                    : "Google sign-in is unavailable on this server. Use email and password below."}
+                </span>
               </div>
             </div>
 
             <button
               onClick={onGoogle}
               type="button"
-              disabled={googleLoading || loading}
+              disabled={!googleAvailable || googleLoading || loading}
               className="vx-auth-google"
             >
               {googleLoading ? (

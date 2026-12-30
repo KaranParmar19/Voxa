@@ -3,9 +3,10 @@ import { useState, useRef, useEffect } from 'react';
 import Editor from '@monaco-editor/react';
 import socket from '../services/socket';
 import useYjsSync from '../hooks/useYjsSync';
+import { captureRange, resolveRange } from '../utils/codeAnchor';
 import {
     Play, Square, Terminal, ChevronDown, ChevronUp, RotateCcw,
-    Copy, Check, Download, Minus, Plus, Trash2, Users
+    Copy, Check, Download, Minus, Plus, Trash2, Users, MessageSquarePlus
 } from 'lucide-react';
 
 const LANGUAGES = [
@@ -95,7 +96,7 @@ const readInitialFontSize = () => {
     return 14;
 };
 
-const CodeEditor = ({ roomId, userName, initialData, user, readOnly = false, isDarkMode = false }) => {
+const CodeEditor = ({ roomId, userName, initialData, user, readOnly = false, isDarkMode = false, onDiscuss, threads }) => {
     const [languageId, setLanguageId] = useState('cpp');
     const [fontSize, setFontSize] = useState(readInitialFontSize);
     const [output, setOutput] = useState('');
@@ -106,6 +107,7 @@ const CodeEditor = ({ roomId, userName, initialData, user, readOnly = false, isD
     const [copiedCode, setCopiedCode] = useState(false);
     const [copiedOutput, setCopiedOutput] = useState(false);
     const editorRef = useRef(null);
+    const [mounted, setMounted] = useState(false);
     const request = useRef(null);
 
     const activeLang = LANGUAGES.find(l => l.id === languageId) || LANGUAGES[0];
@@ -117,7 +119,7 @@ const CodeEditor = ({ roomId, userName, initialData, user, readOnly = false, isD
     }, []);
 
     // Yjs CRDT Sync
-    const { bindEditor, isReady, saveState, peerCount } = useYjsSync({
+    const { bindEditor, isReady, saveState, peerCount, getSharedText } = useYjsSync({
         socket,
         roomId,
         user: user || { _id: userName, name: userName },
@@ -127,6 +129,51 @@ const CodeEditor = ({ roomId, userName, initialData, user, readOnly = false, isD
     const handleEditorMount = (editor, monaco) => {
         editorRef.current = editor;
         bindEditor(editor, monaco);
+        setMounted(true);
+    };
+
+    const target = threads?.codeJump;
+    useEffect(() => {
+        if (!target || !mounted || !isReady) return;
+        const editor = editorRef.current;
+        const model = editor.getModel();
+        const location = resolveRange(getSharedText(), target);
+        if (location && model) {
+            const start = model.getPositionAt(location.from);
+            const end = model.getPositionAt(location.to);
+            const range = {
+                startLineNumber: start.lineNumber, startColumn: start.column,
+                endLineNumber: end.lineNumber, endColumn: end.column,
+            };
+            editor.setSelection(range);
+            editor.revealRangeInCenter(range);
+            editor.focus();
+        } else {
+            threads.toast('Those lines are gone. You can link a new selection in the thread.', 'warning');
+        }
+        threads.setCodeJump(null);
+    }, [target, mounted, isReady, getSharedText, threads]);
+
+    const attachSelection = () => {
+        const editor = editorRef.current;
+        const selection = editor?.getSelection();
+        const model = editor?.getModel();
+        const text = getSharedText();
+        if (!selection || !model || !isReady || !text || text.toString() !== model.getValue()) {
+            threads.toast('Wait for the editor to sync, then try again.');
+            return;
+        }
+        const first = selection.startLineNumber;
+        const last = selection.endLineNumber - Number(selection.endColumn === 1 && selection.endLineNumber > first);
+        const title = first === last ? `Line ${first}` : `Lines ${first}–${last}`;
+        const code = captureRange(text, model.getOffsetAt(selection.getStartPosition()),
+            model.getOffsetAt(selection.getEndPosition()), title);
+        if (!code) {
+            threads.toast('Select the code you want to link.');
+            editor.focus();
+            return;
+        }
+        threads.attach(code);
     };
 
     // Receive remote output (synced run)
@@ -150,6 +197,21 @@ const CodeEditor = ({ roomId, userName, initialData, user, readOnly = false, isD
             return editorRef.current.getValue();
         }
         return activeLang.template;
+    };
+
+    const discussSelection = () => {
+        const editor = editorRef.current;
+        const range = editor?.getSelection();
+        const model = editor?.getModel();
+        if (!range || !model || (range.startLineNumber === range.endLineNumber && range.startColumn === range.endColumn)) {
+            onDiscuss(null);
+            editor?.focus();
+            return;
+        }
+        const start = range.startLineNumber;
+        const end = range.endLineNumber - Number(range.endColumn === 1 && range.endLineNumber > start);
+        const lines = start === end ? `Line ${start}` : `Lines ${start}–${end}`;
+        onDiscuss({ label: `${activeLang.label} · ${lines}`, text: model.getValueInRange(range).replace(/\r?\n$/, '') });
     };
 
     const handleRun = async () => {
@@ -285,6 +347,15 @@ const CodeEditor = ({ roomId, userName, initialData, user, readOnly = false, isD
 
     return (
         <div className="studio-editor" data-dark={isDarkMode}>
+            {threads?.picking && threads.thread && (
+                <div className="anchor-picker">
+                    <span>Select code for <strong>{threads.thread.label}</strong></span>
+                    <button type="button" disabled={!mounted || !isReady} onClick={attachSelection}>
+                        {isReady ? 'Attach selection' : 'Syncing…'}
+                    </button>
+                    <button type="button" onClick={() => threads.attach()}>Cancel</button>
+                </div>
+            )}
             {/* Top bar: language selector, sync badge, font/copy/download, stdin & run */}
             <div className="studio-code-tools">
                 <div className="studio-code-group">
@@ -340,6 +411,12 @@ const CodeEditor = ({ roomId, userName, initialData, user, readOnly = false, isD
 
                     {/* Utility buttons: Copy, Download, Reset */}
                     <div className="studio-code-utils">
+                        {onDiscuss && !threads?.picking && (
+                            <button type="button" className="studio-discuss" onClick={discussSelection}
+                                title="Add selected lines to a chat draft" aria-label="Discuss selected lines in chat">
+                                <MessageSquarePlus size={15} /> Discuss
+                            </button>
+                        )}
                         <button
                             type="button"
                             className="studio-code-icon-btn"

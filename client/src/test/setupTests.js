@@ -45,6 +45,7 @@ const createMock2DContext = () => ({
   quadraticCurveTo: vi.fn(),
   bezierCurveTo: vi.fn(),
   arc: vi.fn(),
+  ellipse: vi.fn(),
   stroke: vi.fn(),
   fill: vi.fn(),
   save: vi.fn(),

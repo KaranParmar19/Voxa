@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import StudioGlyph from './StudioGlyph';
 import {
-    Search, Pen, Square, Circle, Type, Pointer, Eraser,
+    Search, Pen, Square, Circle, Type, Pointer, Eraser, X, Focus, Expand,
     ZoomIn, ZoomOut, Maximize, Trash2, Download, PanelsTopLeft,
     LogOut, StickyNote, Workflow, Layout, MessageSquarePlus,
     Sparkles, Play, Columns2, Code2, PenLine, Mic, Copy,
@@ -8,6 +9,9 @@ import {
 } from 'lucide-react';
 
 const COMMANDS = [
+    { id: 'action-focus', label: 'Focus mode', keywords: 'hide distractions concentrate quiet', icon: <Focus />, category: 'Workspace', shortcut: 'Shift+F' },
+    { id: 'action-present', label: 'Present board', keywords: 'presentation mode tour slides walkthrough', icon: <Play />, category: 'Workspace', shortcut: 'Shift+P' },
+    { id: 'action-fullscreen', label: 'Fullscreen', keywords: 'browser expand', icon: <Expand />, category: 'Workspace' },
     // Tools
     { id: 'tool-select', label: 'Select Tool', keywords: 'pointer cursor move v', icon: <Pointer size={15} />, category: 'Tools', shortcut: 'V' },
     { id: 'tool-pen', label: 'Pen Tool', keywords: 'pencil draw sketch freehand p b', icon: <Pen size={15} />, category: 'Tools', shortcut: 'P' },
@@ -21,6 +25,9 @@ const COMMANDS = [
     { id: 'tool-comment', label: 'Comment Pin', keywords: 'annotation note feedback m', icon: <MessageSquarePlus size={15} />, category: 'Tools', shortcut: 'M' },
 
     // Workspace Views
+    { id: 'tool-hand', label: 'Pan board', keywords: 'hand drag move', category: 'Tools', shortcut: 'H' },
+    { id: 'tool-arrow', label: 'Connect shapes', keywords: 'arrow connector link', category: 'Tools' },
+    { id: 'tool-triangle', label: 'Triangle', keywords: 'shape', category: 'Tools' },
     { id: 'view-board', label: 'Whiteboard View', keywords: 'canvas board full draw', icon: <PenLine size={15} />, category: 'Workspace', shortcut: 'Alt+1' },
     { id: 'view-split', label: 'Toggle Split View', keywords: 'side by side dual whiteboard code pane', icon: <Columns2 size={15} />, category: 'Workspace', shortcut: 'Alt+2' },
     { id: 'view-code', label: 'Code Editor View', keywords: 'monaco cpp ide programming', icon: <Code2 size={15} />, category: 'Workspace', shortcut: 'Alt+3' },
@@ -31,9 +38,8 @@ const COMMANDS = [
     { id: 'view-zoom-reset', label: 'Reset Zoom (100%)', keywords: 'zoom 100 actual size one to one', icon: <RotateCcw size={15} />, category: 'View', shortcut: 'Shift+0' },
     { id: 'view-zoom-fit', label: 'Zoom to Fit', keywords: 'fit content center viewport', icon: <Maximize size={15} />, category: 'View', shortcut: 'Shift+1' },
     { id: 'view-grid-cycle', label: 'Cycle Canvas Grid', keywords: 'grid plain dot blueprint background', icon: <Grid3X3 size={15} />, category: 'View', shortcut: 'G' },
-    { id: 'action-present', label: 'Toggle Presentation Mode', keywords: 'present hide chrome full canvas', icon: <Play size={15} />, category: 'View', shortcut: 'Shift+P' },
 
-    // Actions (Keep Clear Canvas & Export as PNG ordered cleanly for exact match tests)
+    // Actions
     { id: 'action-clear', label: 'Clear Canvas', keywords: 'wipe reset board trash', icon: <Trash2 size={15} color="#F23B13" />, category: 'Actions' },
     { id: 'action-export', label: 'Export as PNG', keywords: 'download image screenshot save png', icon: <Download size={15} />, category: 'Actions' },
     { id: 'action-export-svg', label: 'Export as SVG', keywords: 'download vector svg save', icon: <FileCode2 size={15} />, category: 'Actions' },
@@ -82,163 +88,117 @@ function fuzzyScore(cmd, rawQuery) {
     return 0;
 }
 
-export default function CommandPalette({ isOpen, onClose, onExecute }) {
+const categories = ['All', 'Workspace', 'Tools', 'View', 'Actions', 'Room'];
+const glyphs = { pen: 'pencil', rect: 'square' };
+
+export default function CommandPalette({ isOpen, ...props }) {
+    return isOpen ? <CommandSearch {...props} /> : null;
+}
+
+function CommandSearch({ onClose, onExecute, recent = [], readOnly, mobile, presenting, focused, fullscreen, sidebar, muted }) {
     const [query, setQuery] = useState('');
-    const [selectedIndex, setSelectedIndex] = useState(0);
-    const inputRef = useRef(null);
-    const listRef = useRef(null);
-
-    const handleClose = () => {
-        setQuery('');
-        setSelectedIndex(0);
-        onClose();
+    const [category, setCategory] = useState('All');
+    const [index, setIndex] = useState(0);
+    const dialog = useRef(null);
+    const input = useRef(null);
+    const list = useRef(null);
+    const labels = {
+        'action-focus': focused ? 'Exit focus mode' : 'Enter focus mode',
+        'action-present': presenting ? 'End presentation' : 'Present board',
+        'action-fullscreen': fullscreen ? 'Exit fullscreen' : 'Enter fullscreen',
+        'action-sidebar': sidebar ? 'Hide chat' : 'Show chat',
+        'action-mic': muted ? 'Unmute microphone' : 'Mute microphone',
     };
-
-    const { groupedCommands, flatFilteredCommands } = useMemo(() => {
-        const scored = COMMANDS
-            .map((cmd, order) => ({ cmd, score: fuzzyScore(cmd, query), order }))
-            .filter(item => item.score > 0);
-
-        if (query.trim()) {
-            scored.sort((a, b) => b.score - a.score || a.order - b.order);
-        }
-
-        const grouped = scored.reduce((acc, { cmd }) => {
-            if (!acc[cmd.category]) acc[cmd.category] = [];
-            acc[cmd.category].push(cmd);
-            return acc;
-        }, {});
-
-        const flat = Object.values(grouped).flat();
-        return { groupedCommands: grouped, flatFilteredCommands: flat };
-    }, [query]);
-
-    const safeSelectedIndex = flatFilteredCommands.length > 0
-        ? Math.min(selectedIndex, flatFilteredCommands.length - 1)
-        : 0;
+    const results = COMMANDS.flatMap(command => {
+        const id = command.id;
+        if (category !== 'All' && command.category !== category) return [];
+        if ((readOnly || presenting) && (id.startsWith('tool-') || ['action-clear','action-template'].includes(id))) return [];
+        if (mobile && id === 'view-split') return [];
+        if (fullscreen && id === 'action-sidebar') return [];
+        if (presenting && ['view-board','view-split','view-code','action-focus','action-sidebar'].includes(id)) return [];
+        const item = { ...command, label: labels[id] || command.label };
+        const rank = recent.indexOf(id);
+        const score = !query.trim() && category === 'All' && rank >= 0 ? 10 - rank : fuzzyScore(item, query);
+        return score ? [{ ...item, score }] : [];
+    }).sort((a, b) => b.score - a.score);
+    const selected = Math.min(index, results.length - 1);
 
     useEffect(() => {
-        if (isOpen) {
-            const timer = setTimeout(() => inputRef.current?.focus(), 40);
-            return () => clearTimeout(timer);
-        }
-    }, [isOpen]);
-
-    useEffect(() => {
-        if (listRef.current && isOpen) {
-            const selectedItem = listRef.current.querySelector('[data-selected="true"]');
-            if (selectedItem) {
-                selectedItem.scrollIntoView({ block: 'nearest' });
-            }
-        }
-    }, [safeSelectedIndex, isOpen]);
-
-    useEffect(() => {
-        if (!isOpen) return;
-
-        const handleKeyDown = (e) => {
-            if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                if (flatFilteredCommands.length > 0) {
-                    setSelectedIndex(prev => (prev + 1) % flatFilteredCommands.length);
-                }
-            } else if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                if (flatFilteredCommands.length > 0) {
-                    setSelectedIndex(prev => (prev - 1 + flatFilteredCommands.length) % flatFilteredCommands.length);
-                }
-            } else if (e.key === 'Enter') {
-                e.preventDefault();
-                if (flatFilteredCommands[safeSelectedIndex]) {
-                    onExecute(flatFilteredCommands[safeSelectedIndex].id);
-                    setQuery('');
-                    setSelectedIndex(0);
-                    onClose();
-                }
-            } else if (e.key === 'Escape') {
-                e.preventDefault();
-                setQuery('');
-                setSelectedIndex(0);
-                onClose();
-            }
+        const el = dialog.current;
+        const previous = document.activeElement;
+        el.showModal();
+        input.current.focus();
+        return () => {
+            el.close();
+            if (previous?.isConnected) previous.focus({ preventScroll: true });
         };
+    }, []);
 
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [isOpen, safeSelectedIndex, flatFilteredCommands, onClose, onExecute]);
+    useEffect(() => {
+        list.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
+    }, [selected, query, category]);
 
-    if (!isOpen) return null;
+    function run(id) {
+        onClose();
+        onExecute(id);
+    }
+
+    useEffect(() => {
+        function keydown(event) {
+            if (event.isComposing) return;
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                onClose();
+                return;
+            }
+            if (!results.length || event.target.closest?.('button')) return;
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                const step = event.key === 'ArrowUp' ? -1 : 1;
+                setIndex((selected + step + results.length) % results.length);
+            } else if (event.key === 'Enter' && !event.repeat) {
+                event.preventDefault();
+                run(results[selected].id);
+            }
+        }
+        window.addEventListener('keydown', keydown);
+        return () => window.removeEventListener('keydown', keydown);
+    });
 
     return (
-        <div
-            className="studio-palette-backdrop"
-            data-lenis-prevent
-            onClick={(e) => { if (e.target === e.currentTarget) handleClose(); }}
-        >
-            <div className="studio-palette-modal" role="dialog" aria-modal="true" aria-label="Command palette">
-                {/* Search Input */}
-                <div className="studio-palette-head">
-                    <Search size={18} color="#F23B13" style={{ flexShrink: 0 }} />
-                    <input
-                        ref={inputRef}
-                        type="text"
-                        placeholder="Search for commands..."
-                        value={query}
-                        onChange={(e) => { setQuery(e.target.value); setSelectedIndex(0); }}
-                        className="studio-palette-input"
-                    />
-                    <div className="studio-palette-esc">
-                        <kbd>ESC</kbd>
-                    </div>
+        <dialog className="vx-commands" ref={dialog} aria-label="Workspace commands" data-lenis-prevent
+            onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+            <section>
+                <header>
+                    <Search size={22} aria-hidden="true" />
+                    <input ref={input} type="text" role="combobox" aria-expanded="true" aria-controls="vx-results"
+                        aria-autocomplete="list" aria-label="Search for commands"
+                        aria-activedescendant={selected >= 0 ? 'cmd-' + results[selected].id : undefined}
+                        placeholder="Search for commands…" value={query}
+                        onChange={e => { setQuery(e.target.value); setIndex(0); }} />
+                    <button type="button" onClick={onClose} aria-label="Close commands"><X size={19} /></button>
+                </header>
+                <nav aria-label="Filter commands">
+                    {categories.filter(name => name !== 'Tools' || !(readOnly || presenting)).map(name => <button key={name} type="button" aria-pressed={name === category}
+                        onClick={() => { setCategory(name); setIndex(0); input.current.focus(); }}>{name}</button>)}
+                </nav>
+                <div className="vx-results" ref={list} role="listbox" id="vx-results" aria-label="Commands">
+                    {results.map((item, i) => {
+                        const tool = item.id.slice(5);
+                        return <div key={item.id} id={'cmd-' + item.id} role="option" aria-selected={i === selected}
+                            onClick={() => run(item.id)} onPointerMove={e => { if (e.pointerType === 'mouse') setIndex(i); }}>
+                            {item.id.startsWith('tool-') ? <StudioGlyph tool={glyphs[tool] || tool} /> : item.icon}
+                            <span>{item.label}</span>
+                            <small>{item.score > 1 && !query.trim() ? 'Recent' : item.category}</small>
+                            {item.shortcut && <kbd>{item.shortcut}</kbd>}
+                        </div>;
+                    })}
                 </div>
-
-                {/* Command List */}
-                <div ref={listRef} data-lenis-prevent className="studio-palette-list">
-                    {flatFilteredCommands.length === 0 ? (
-                        <div className="studio-palette-empty">
-                            No commands found for &ldquo;{query}&rdquo;
-                        </div>
-                    ) : (
-                        Object.entries(groupedCommands).map(([category, cmds]) => (
-                            <div key={category} className="studio-palette-group">
-                                <div className="studio-palette-cat">{category}</div>
-                                {cmds.map(cmd => {
-                                    const index = flatFilteredCommands.findIndex(c => c.id === cmd.id);
-                                    const isSelected = index === safeSelectedIndex;
-
-                                    return (
-                                        <div
-                                            key={cmd.id}
-                                            data-selected={isSelected}
-                                            className="studio-palette-item"
-                                            onClick={() => { onExecute(cmd.id); handleClose(); }}
-                                            onMouseEnter={() => setSelectedIndex(index)}
-                                        >
-                                            <div className="studio-palette-item-left">
-                                                <span className="studio-palette-icon">{cmd.icon}</span>
-                                                <span className="studio-palette-label">{cmd.label}</span>
-                                            </div>
-                                            {cmd.shortcut && (
-                                                <div className="studio-palette-keys">
-                                                    {cmd.shortcut.split('+').map((key, i) => (
-                                                        <kbd key={i}>{key}</kbd>
-                                                    ))}
-                                                </div>
-                                            )}
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        ))
-                    )}
-                </div>
-
-                <div className="studio-palette-foot">
-                    <span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
-                    <span><kbd>↵</kbd> Run</span>
-                    <span>{flatFilteredCommands.length} actions</span>
-                </div>
-            </div>
-        </div>
+                {!results.length && <p role="status">No commands found for “{query.trim()}”.
+                    <button type="button" onClick={() => { setQuery(''); setCategory('All'); input.current.focus(); }}>Show all commands</button>
+                </p>}
+                <footer><strong>Voxa</strong><span>↑ ↓ Choose</span><span>Enter to run</span><span>Esc to close</span></footer>
+            </section>
+        </dialog>
     );
 }

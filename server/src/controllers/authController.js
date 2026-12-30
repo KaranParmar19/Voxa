@@ -1,7 +1,15 @@
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
+import passport from 'passport';
 import User from '../models/User.js';
 import logger from '../lib/logger.js';
+import {
+    getPrimaryClientUrl,
+    getSessionSecret,
+    isGoogleOAuthConfigured,
+    isGoogleTokenAuthConfigured,
+} from '../config/env.js';
+import { findOrCreateGoogleUser } from '../services/googleAuthService.js';
 
 // Generate JWT token
 const generateToken = (userId) => {
@@ -10,16 +18,132 @@ const generateToken = (userId) => {
     });
 };
 
+const formatAuthUser = (user) => ({
+    _id: user._id,
+    name: user.name,
+    email: user.email,
+    avatar: user.avatar,
+    hasPassword: Boolean(user.password),
+    googleLinked: Boolean(user.googleId),
+});
+
+// ── Safe relative redirect sanitization (prevents open redirects) ──
+export const sanitizeNextPath = (rawNext, rawRoom, rawInvite) => {
+    if (typeof rawNext === 'string' && rawNext.trim()) {
+        const candidate = rawNext.trim();
+        if (
+            candidate.startsWith('/') &&
+            !candidate.startsWith('//') &&
+            !candidate.startsWith('/\\') &&
+            !/[\r\n\0]/.test(candidate)
+        ) {
+            try {
+                const parsed = new URL(candidate, 'http://voxa.local');
+                if (parsed.origin === 'http://voxa.local' && parsed.pathname.startsWith('/')) {
+                    const normalized = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+                    // Avoid looping back onto login/signup/root auth query
+                    if (!normalized.startsWith('/api/')) {
+                        return normalized;
+                    }
+                }
+            } catch {
+                // Fall through to default
+            }
+        }
+    }
+
+    if (typeof rawRoom === 'string' && /^[a-z0-9]{6}$/i.test(rawRoom.trim())) {
+        const roomId = rawRoom.trim().toUpperCase();
+        if (rawInvite !== undefined && rawInvite !== null) {
+            return `/join/${roomId}?invite=${encodeURIComponent(String(rawInvite))}`;
+        }
+        return `/room/${roomId}`;
+    }
+
+    return '/dashboard';
+};
+
+export const sanitizeFromPage = (rawFrom) => {
+    return rawFrom === 'signup' ? 'signup' : 'login';
+};
+
+// ── HMAC-signed short-lived OAuth state (survives restarts, prevents tampering) ──
+const OAUTH_STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+
+const signOAuthStatePayload = (encodedPayload) => {
+    return crypto
+        .createHmac('sha256', getSessionSecret())
+        .update(encodedPayload)
+        .digest('base64url');
+};
+
+export const createOAuthState = ({ next = '/dashboard', from = 'login' } = {}) => {
+    const payload = {
+        next: sanitizeNextPath(next),
+        from: sanitizeFromPage(from),
+        nonce: crypto.randomBytes(12).toString('base64url'),
+        exp: Date.now() + OAUTH_STATE_TTL_MS,
+    };
+    const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+    const sig = signOAuthStatePayload(encoded);
+    return `${encoded}.${sig}`;
+};
+
+export const parseOAuthState = (stateParam) => {
+    const fallback = { next: '/dashboard', from: 'login', valid: false };
+    if (typeof stateParam !== 'string' || !stateParam.includes('.')) {
+        return fallback;
+    }
+
+    const parts = stateParam.split('.');
+    if (parts.length !== 2) return fallback;
+    const [encoded, sig] = parts;
+    if (!encoded || !sig) return fallback;
+
+    const expectedSig = signOAuthStatePayload(encoded);
+    const sigBuf = Buffer.from(sig);
+    const expectedBuf = Buffer.from(expectedSig);
+    if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+        return fallback;
+    }
+
+    try {
+        const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+        if (!parsed || typeof parsed.exp !== 'number' || Date.now() > parsed.exp) {
+            return fallback;
+        }
+        return {
+            next: sanitizeNextPath(parsed.next),
+            from: sanitizeFromPage(parsed.from),
+            valid: true,
+        };
+    } catch {
+        return fallback;
+    }
+};
+
+const buildOAuthErrorRedirect = (errorCode, { from = 'login', next = '/dashboard' } = {}) => {
+    const clientUrl = getPrimaryClientUrl();
+    const safeFrom = sanitizeFromPage(from);
+    const safeNext = sanitizeNextPath(next);
+    const params = new URLSearchParams({ oauth_error: errorCode });
+    if (safeNext && safeNext !== '/dashboard') {
+        params.set('next', safeNext);
+    }
+    return `${clientUrl}/${safeFrom}?${params.toString()}`;
+};
+
 // ── Short-lived auth code store for secure OAuth callback ──
 // Instead of passing JWT in the URL (logged in browser history, Referer headers, etc.),
 // we issue a one-time code that the client exchanges for the JWT via a POST request.
-const authCodeStore = new Map(); // code → { userId, expiresAt }
+const authCodeStore = new Map(); // code → { userId, next, expiresAt }
 const AUTH_CODE_TTL_MS = 60_000; // 60 seconds
 
-const generateAuthCode = (userId) => {
+export const generateAuthCode = (userId, next = '/dashboard') => {
     const code = crypto.randomBytes(32).toString('hex');
     authCodeStore.set(code, {
         userId,
+        next: sanitizeNextPath(next),
         expiresAt: Date.now() + AUTH_CODE_TTL_MS,
     });
     // Cleanup expired codes periodically
@@ -30,6 +154,16 @@ const generateAuthCode = (userId) => {
         }
     }
     return code;
+};
+
+// @desc    Public capability endpoint for auth providers
+// @route   GET /api/auth/providers
+// @access  Public
+export const getAuthProviders = (req, res) => {
+    res.json({
+        google: isGoogleOAuthConfigured(),
+        googleTokenAuth: isGoogleTokenAuthConfigured(),
+    });
 };
 
 // @desc    Register new user
@@ -61,10 +195,8 @@ export const signup = async (req, res) => {
         if (user) {
             logger.info({ userId: user._id.toString() }, 'user_signup_success');
             res.status(201).json({
-                _id: user._id,
-                name: user.name,
-                email: user.email,
-                avatar: user.avatar,
+                ...formatAuthUser(user),
+                hasPassword: true,
                 token: generateToken(user._id),
             });
         } else {
@@ -110,10 +242,7 @@ export const login = async (req, res) => {
 
         logger.info({ userId: user._id.toString() }, 'user_login_success');
         res.json({
-            _id: user._id,
-            name: user.name,
-            email: user.email,
-            avatar: user.avatar,
+            ...formatAuthUser(user),
             token: generateToken(user._id),
         });
     } catch (error) {
@@ -127,18 +256,13 @@ export const login = async (req, res) => {
 // @access  Private
 export const getMe = async (req, res) => {
     try {
-        const user = await User.findById(req.user._id);
+        const user = await User.findById(req.user._id).select('+password');
 
         if (!user) {
             return res.status(404).json({ message: 'User not found' });
         }
 
-        res.json({
-            _id: user._id,
-            name: user.name,
-            email: user.email,
-            avatar: user.avatar,
-        });
+        res.json(formatAuthUser(user));
     } catch (error) {
         logger.error({ err: error }, 'get_me_error');
         res.status(500).json({ message: 'Server error' });
@@ -197,17 +321,80 @@ export const getUserCount = async (req, res) => {
     }
 };
 
-// @desc    Google auth callback — issue a one-time code, NOT a JWT in URL
+// @desc    Initiate Google OAuth 2.0 redirect with signed state
+// @route   GET /api/auth/google
+// @access  Public
+export const googleAuthStart = (req, res, next) => {
+    const safeNext = sanitizeNextPath(req.query?.next, req.query?.room, req.query?.invite);
+    const safeFrom = sanitizeFromPage(req.query?.from);
+
+    if (!isGoogleOAuthConfigured()) {
+        logger.warn('google_oauth_start_not_configured');
+        return res.redirect(buildOAuthErrorRedirect('google_not_configured', { from: safeFrom, next: safeNext }));
+    }
+
+    const state = createOAuthState({ next: safeNext, from: safeFrom });
+
+    return passport.authenticate('google', {
+        scope: ['profile', 'email'],
+        prompt: 'select_account',
+        session: false,
+        state,
+    })(req, res, next);
+};
+
+// @desc    Google OAuth callback — issues a one-time code and preserves safe redirect state
 // @route   GET /api/auth/google/callback
 // @access  Public
+export const googleAuthCallback = (req, res, next) => {
+    const parsedState = parseOAuthState(req.query?.state);
+
+    if (!isGoogleOAuthConfigured()) {
+        return res.redirect(buildOAuthErrorRedirect('google_not_configured', parsedState));
+    }
+
+    // Handle user cancellation or provider-level errors cleanly
+    if (req.query?.error) {
+        const errorCode = req.query.error === 'access_denied' ? 'access_denied' : 'oauth_failed';
+        logger.info({ oauthError: req.query.error }, 'google_oauth_callback_provider_error');
+        return res.redirect(buildOAuthErrorRedirect(errorCode, parsedState));
+    }
+
+    return passport.authenticate('google', { session: false }, (err, user, info) => {
+        if (err) {
+            logger.error({ err }, 'google_oauth_callback_strategy_error');
+            return res.redirect(buildOAuthErrorRedirect('oauth_failed', parsedState));
+        }
+
+        if (!user) {
+            const errorCode = info?.code || 'oauth_failed';
+            logger.warn({ info }, 'google_oauth_callback_no_user');
+            return res.redirect(buildOAuthErrorRedirect(errorCode, parsedState));
+        }
+
+        try {
+            const code = generateAuthCode(user._id, parsedState.next);
+            logger.info({ userId: user._id.toString() }, 'google_oauth_callback_success');
+            const params = new URLSearchParams({ code, next: parsedState.next });
+            return res.redirect(`${getPrimaryClientUrl()}/?${params.toString()}`);
+        } catch (error) {
+            logger.error({ err: error }, 'google_callback_error');
+            return res.redirect(buildOAuthErrorRedirect('oauth_failed', parsedState));
+        }
+    })(req, res, next);
+};
+
+// Legacy alias kept for compatibility
 export const googleCallback = (req, res) => {
     try {
-        const code = generateAuthCode(req.user._id);
+        const parsedState = parseOAuthState(req.query?.state);
+        const code = generateAuthCode(req.user._id, parsedState.next);
         logger.info({ userId: req.user._id.toString() }, 'google_oauth_callback_success');
-        res.redirect(`${process.env.CLIENT_URL}/?code=${code}`);
+        const params = new URLSearchParams({ code, next: parsedState.next });
+        res.redirect(`${getPrimaryClientUrl()}/?${params.toString()}`);
     } catch (error) {
         logger.error({ err: error }, 'google_callback_error');
-        res.redirect(`${process.env.CLIENT_URL}/login?error=Google auth failed`);
+        res.redirect(buildOAuthErrorRedirect('oauth_failed'));
     }
 };
 
@@ -216,8 +403,8 @@ export const googleCallback = (req, res) => {
 // @access  Public
 export const exchangeCode = async (req, res) => {
     try {
-        const { code } = req.body;
-        if (!code) {
+        const { code } = req.body || {};
+        if (!code || typeof code !== 'string') {
             return res.status(400).json({ message: 'Auth code is required' });
         }
 
@@ -234,18 +421,16 @@ export const exchangeCode = async (req, res) => {
             return res.status(401).json({ message: 'Auth code has expired' });
         }
 
-        const user = await User.findById(entry.userId);
+        const user = await User.findById(entry.userId).select('+password');
         if (!user) {
             return res.status(404).json({ message: 'User not found' });
         }
 
         logger.info({ userId: user._id.toString() }, 'auth_code_exchanged');
         res.json({
-            _id: user._id,
-            name: user.name,
-            email: user.email,
-            avatar: user.avatar,
+            ...formatAuthUser(user),
             token: generateToken(user._id),
+            next: sanitizeNextPath(entry.next),
         });
     } catch (error) {
         logger.error({ err: error }, 'exchange_code_error');
@@ -258,10 +443,10 @@ export const exchangeCode = async (req, res) => {
 // @access  Public
 export const googleTokenAuth = async (req, res) => {
     try {
-        const expectedClientId = process.env.GOOGLE_CLIENT_ID;
-        if (!expectedClientId) {
+        if (!isGoogleTokenAuthConfigured()) {
             return res.status(503).json({ message: 'Google authentication is not configured on the server' });
         }
+        const expectedClientId = process.env.GOOGLE_CLIENT_ID.trim();
 
         const { accessToken, idToken } = req.body || {};
         if (!accessToken && !idToken) {
@@ -323,36 +508,16 @@ export const googleTokenAuth = async (req, res) => {
             return res.status(403).json({ message: 'Please verify your Google account email before signing in' });
         }
 
-        const normalizedEmail = email.toLowerCase().trim();
-        let user = await User.findOne({ googleId });
-
-        if (!user) {
-            user = await User.findOne({ email: normalizedEmail });
-            if (user) {
-                user.googleId = googleId;
-                if (picture && (!user.avatar || user.avatar.includes('ui-avatars.com'))) {
-                    user.avatar = picture;
-                }
-                await user.save();
-            } else {
-                const fallbackName = normalizedEmail.split('@')[0] || 'Voxa User';
-                const rawName = (displayName || fallbackName).trim();
-                const safeName = rawName.length >= 2 ? rawName : `${rawName} User`;
-                user = await User.create({
-                    name: safeName,
-                    email: normalizedEmail,
-                    googleId,
-                    ...(picture ? { avatar: picture } : {}),
-                });
-            }
-        }
+        const user = await findOrCreateGoogleUser({
+            googleId,
+            email,
+            displayName,
+            picture,
+        });
 
         logger.info({ userId: user._id.toString() }, 'google_token_auth_success');
         return res.status(200).json({
-            _id: user._id,
-            name: user.name,
-            email: user.email,
-            avatar: user.avatar,
+            ...formatAuthUser(user),
             token: generateToken(user._id),
         });
     } catch (error) {

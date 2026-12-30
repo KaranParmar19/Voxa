@@ -11,11 +11,12 @@ import Lenis from "lenis";
 import { SmoothScrollContext } from "../context/SmoothScrollContext";
 
 const LENIS_CSS = `
-html.lenis { height: auto; }
-.lenis.lenis-smooth { scroll-behavior: auto !important; }
+html.lenis, html.lenis body { height: auto; }
+html.lenis.lenis-smooth, .lenis.lenis-smooth { scroll-behavior: auto !important; }
 .lenis.lenis-smooth [data-lenis-prevent] { overscroll-behavior: contain; }
 .lenis.lenis-stopped { overflow: hidden; }
 .lenis.lenis-scrolling iframe { pointer-events: none; }
+[data-testid="smooth-scroll-top-btn"]:focus-visible { outline: 3px solid #F23B13; outline-offset: 3px; }
 `;
 
 // Ref-count CSS so multiple instances share one style tag safely
@@ -118,6 +119,7 @@ export default function NextSmoothScroll(props) {
   } = props;
 
   const lenisRef = useRef(null);
+  const listenersRef = useRef(new Set());
   const rafRef = useRef(0);
   const scrollRestorationRef = useRef(null);
   const progressFillRef = useRef(null);
@@ -239,9 +241,25 @@ export default function NextSmoothScroll(props) {
         const progress = typeof e?.progress === "number" ? e.progress : 0;
         const position = e?.animatedScroll ?? e?.scroll ?? window.scrollY ?? 0;
         updateOverlays(progress, position);
+        listenersRef.current.forEach((fn) => fn(e));
       };
 
       lenis.on?.("scroll", onScroll);
+
+      // Keep Lenis scroll bounds accurate whenever page height changes dynamically
+      let resizeRaf = 0;
+      const scheduleResize = () => {
+        if (resizeRaf) return;
+        resizeRaf = requestAnimationFrame(() => {
+          resizeRaf = 0;
+          lenisRef.current?.resize?.();
+        });
+      };
+      const bodyObserver =
+        typeof ResizeObserver === "function" && document.body
+          ? new ResizeObserver(scheduleResize)
+          : null;
+      bodyObserver?.observe(document.body);
 
       const raf = (time) => {
         if (lenisRef.current) {
@@ -257,6 +275,8 @@ export default function NextSmoothScroll(props) {
       );
 
       return () => {
+        if (resizeRaf) cancelAnimationFrame(resizeRaf);
+        bodyObserver?.disconnect();
         lenis.off?.("scroll", onScroll);
         cancelAnimationFrame(rafRef.current);
         lenis.destroy();
@@ -269,7 +289,11 @@ export default function NextSmoothScroll(props) {
       const doc = document.documentElement;
       const max = doc.scrollHeight - window.innerHeight;
       const position = window.scrollY || doc.scrollTop || 0;
-      updateOverlays(max > 0 ? position / max : 0, position);
+      const progress = max > 0 ? position / max : 0;
+      updateOverlays(progress, position);
+      listenersRef.current.forEach((fn) =>
+        fn({ progress, scroll: position, animatedScroll: position })
+      );
     };
 
     computeNative();
@@ -382,6 +406,7 @@ export default function NextSmoothScroll(props) {
         }
 
         if (lenisRef.current) {
+          lenisRef.current.resize?.();
           lenisRef.current.scrollTo(0, { immediate });
         } else {
           window.scrollTo?.(0, 0);
@@ -429,7 +454,7 @@ export default function NextSmoothScroll(props) {
       const htmlHidden = document.documentElement?.style?.overflow === "hidden";
       const bodyHidden = document.body?.style?.overflow === "hidden";
       const stopEl = document.querySelector(
-        "[data-frameruni-stop-scroll], [data-lenis-stop]"
+        "[data-frameruni-stop-scroll], [data-lenis-stop], dialog[open]"
       );
       if (htmlHidden || bodyHidden || stopEl) {
         lenisRef.current.stop();
@@ -554,9 +579,17 @@ export default function NextSmoothScroll(props) {
     }
   }, [respectReducedMotion, reducedMotion]);
 
+  const subscribe = useCallback((listener) => {
+    if (typeof listener !== "function") return () => {};
+    listenersRef.current.add(listener);
+    return () => {
+      listenersRef.current.delete(listener);
+    };
+  }, []);
+
   const contextValue = useMemo(
-    () => ({ lenis: lenisRef, scrollTo }),
-    [scrollTo]
+    () => ({ lenis: lenisRef, scrollTo, subscribe }),
+    [scrollTo, subscribe]
   );
 
   const progressEdge =

@@ -1,111 +1,104 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
+import { useSmoothScroll } from "../context/SmoothScrollContext";
 
 const VIEW_W = 1440;
 const VIEW_H = 184;
-const TEETH = 14;
-const HALF_STEP = VIEW_W / (TEETH * 2); // ~51.4px per half-tooth (~103px wide teeth, clean & uncrowded)
-const INITIAL_CUT_X = 864; // 60% cut for static / reduced-motion render
+const SNIP_DISTANCE = 103;
+const INITIAL_CUT_X = 864;
 
 function seamYAt(x) {
-  // Subtle editorial tilt from left (y=104) to right (y=80)
   return 104 - (x / VIEW_W) * 24;
 }
 
-function buildTearGeometry(cutX) {
-  const clampedCut = Math.max(0, Math.min(VIEW_W, cutX));
-  const cutY = seamYAt(clampedCut);
-
-  const topPts = [];
-  const botPts = [];
-
-  // Sample fixed vertices along the paper from x=0 up to cutX so every tooth
-  // stays anchored in place while the V-gap peels wider behind the scissors.
-  const maxIdx = Math.floor(clampedCut / HALF_STEP);
-
-  for (let i = 0; i <= maxIdx; i++) {
-    const x = i * HALF_STEP;
-    const behind = clampedCut - x;
-    const base = seamYAt(x);
-
-    // Smooth curved peel: pinched shut at the scissor tip, pulling wide apart behind it
-    const peel = Math.pow(Math.min(1, behind / 540), 0.75);
-    const gap = peel * 54;
-    const toothAmp = Math.min(1, behind / 110) * 10;
-    const zag = i % 2 === 1 ? -toothAmp : toothAmp;
-
-    topPts.push([x, Math.max(4, base - gap + zag)]);
-    botPts.push([x, Math.min(VIEW_H - 5, base + gap + zag)]);
+// Sample once in sheet coordinates. Both edges keep the same torn silhouette
+// as they separate, with different patches of exposed paper on each side.
+function makePaper() {
+  let seed = 417;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const grain = (spacing, amplitude) => {
+    const samples = Array.from({ length: Math.ceil(VIEW_W / spacing) + 2 },
+      () => (random() * 2 - 1) * amplitude);
+    return x => {
+      const i = Math.floor(x / spacing);
+      return samples[i] + (samples[i + 1] - samples[i]) * (x / spacing - i);
+    };
+  };
+  const drift = grain(93, 12);
+  const split = grain(23, 5);
+  const fray = grain(6, 2.6);
+  const thickness = grain(36, 2.4);
+  const sheet = [];
+  for (let x = 0; x < VIEW_W; x += 0.55 + random() * 2.3) {
+    const fleck = () => random() ** 5 * 3.6;
+    sheet.push({
+      x, prefix: 'L' + x.toFixed(1) + ' ',
+      edge: drift(x) + split(x) + fray(x) + (random() - .5) * 3.2,
+      upper: Math.max(.2, 1.7 + thickness(x)) + fleck(),
+      lower: Math.max(.2, 1.5 - thickness(x)) + fleck(),
+    });
   }
+  return sheet;
+}
 
-  // Exact pinch vertex right where the scissor blades meet
-  topPts.push([clampedCut, cutY]);
-  botPts.push([clampedCut, cutY]);
+const sheet = makePaper();
 
-  const toLine = (pts) =>
-    pts
-      .map(([x, y], idx) => `${idx === 0 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`)
-      .join(" ");
-
-  const topLine = toLine(topPts);
-  const botLine = toLine(botPts);
-
-  // Exposed Lemon under-sheet trapped inside the widening V-split
-  const yellowFill =
-    topLine +
-    " " +
-    botPts
-      .slice()
-      .reverse()
-      .map(([x, y]) => `L${x.toFixed(1)} ${y.toFixed(1)}`)
-      .join(" ") +
-    " Z";
-
-  // Subtle paper-lift shadow cast just beneath the top lifted Vermilion zig-zag flap
-  const shadowPts = topPts.map(([x, y]) => {
-    const behind = Math.max(0, clampedCut - x);
-    const drop = Math.min(1, behind / 240) * 11;
-    return [x, Math.min(VIEW_H - 2, y + drop)];
-  });
-  const flapShadow =
-    topLine +
-    " " +
-    shadowPts
-      .slice()
-      .reverse()
-      .map(([x, y]) => `L${x.toFixed(1)} ${y.toFixed(1)}`)
-      .join(" ") +
-    " Z";
-
-  // Bottom Warm Paper section pulls down along botPts, then stays sealed past cutX
-  const endY = seamYAt(VIEW_W);
-  const paperFill = `${botLine} L${VIEW_W} ${endY.toFixed(1)} L${VIEW_W} ${VIEW_H + 6} L0 ${VIEW_H + 6} Z`;
-
+function buildTearGeometry(cutX) {
+  const cutY = seamYAt(cutX);
+  const tip = 'L' + cutX.toFixed(1) + ' ' + cutY.toFixed(1);
+  const ceiling = 'M0 -4';
+  const seam = 'L' + VIEW_W + ' ' + seamYAt(VIEW_W);
+  let flap = ceiling;
+  let pulp = ceiling;
+  let shade = ceiling;
+  let underside = 'M0 190';
+  let paper = 'M0 190';
+  for (const { x, prefix, edge, upper, lower } of sheet) {
+    if (x >= cutX) break;
+    const distance = cutX - x;
+    const lift = Math.min(1, distance / 540) ** .75;
+    const blend = Math.min(1, distance / 62);
+    const y = seamYAt(x) + edge * blend;
+    const top = y - lift * 50;
+    const bottom = y + lift * 50;
+    flap += prefix + (top - upper * blend).toFixed(1);
+    pulp += prefix + top.toFixed(1);
+    shade += prefix + (top + lift * 6).toFixed(1);
+    underside += prefix + bottom.toFixed(1);
+    paper += prefix + (bottom + lower * blend).toFixed(1);
+  }
+  const upperEnd = tip + seam + 'V-4Z';
+  const lowerEnd = tip + seam + 'V190H0Z';
   return {
-    cutX: clampedCut,
-    cutY,
-    topLine,
-    botLine,
-    yellowFill,
-    flapShadow,
-    paperFill,
+    cutX, cutY,
+    redFill: flap + upperEnd,
+    fiberFill: pulp + upperEnd,
+    shadowFill: shade + tip + 'V-4Z',
+    lowerFill: underside + lowerEnd,
+    paperFill: paper + lowerEnd,
   };
 }
 
 const STATIC_GEO = buildTearGeometry(INITIAL_CUT_X);
+// Keep the tear across in-app navigation. A page reload starts a fresh sheet.
+let furthestCutX = 0;
 
 export default function PaperCut() {
+  const { subscribe } = useSmoothScroll();
   const rootRef = useRef(null);
-  const yellowRef = useRef(null);
+  const redRef = useRef(null);
+  const fiberRef = useRef(null);
+  const lowerRef = useRef(null);
   const shadowRef = useRef(null);
   const paperRef = useRef(null);
-  const topStrokeRef = useRef(null);
-  const botStrokeRef = useRef(null);
   const scissorsWrapRef = useRef(null);
   const armTopRef = useRef(null);
   const armBotRef = useRef(null);
   const snipRef = useRef(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return;
 
@@ -115,11 +108,11 @@ export default function PaperCut() {
 
     const applyCut = (cutX) => {
       const g = buildTearGeometry(cutX);
-      yellowRef.current?.setAttribute("d", g.yellowFill);
-      shadowRef.current?.setAttribute("d", g.flapShadow);
+      redRef.current?.setAttribute("d", g.redFill);
+      fiberRef.current?.setAttribute("d", g.fiberFill);
+      lowerRef.current?.setAttribute("d", g.lowerFill);
+      shadowRef.current?.setAttribute("d", g.shadowFill);
       paperRef.current?.setAttribute("d", g.paperFill);
-      topStrokeRef.current?.setAttribute("d", g.topLine);
-      botStrokeRef.current?.setAttribute("d", g.botLine);
 
       if (scissorsWrapRef.current) {
         const leftPct = (g.cutX / VIEW_W) * 100;
@@ -128,8 +121,8 @@ export default function PaperCut() {
         scissorsWrapRef.current.style.top = `${topPct.toFixed(3)}%`;
       }
 
-      // Chomp scissor blades in exact rhythm with each carved zig-zag tooth
-      const toothCycle = (g.cutX / (HALF_STEP * 2)) * Math.PI * 2;
+      // Tie each snip to distance traveled.
+      const toothCycle = (g.cutX / SNIP_DISTANCE) * Math.PI * 2;
       const closeAmt = (1 - Math.cos(toothCycle)) / 2; // 0 (open) .. 1 (closed)
       const angle = (-17 * closeAmt).toFixed(2);
       if (armTopRef.current) {
@@ -149,6 +142,7 @@ export default function PaperCut() {
     }
 
     let raf = 0;
+    let renderedCutX = 0;
     const updateFromScroll = () => {
       raf = 0;
       const rect = root.getBoundingClientRect();
@@ -156,8 +150,10 @@ export default function PaperCut() {
       // Map vertical transit across the viewport cleanly to 14% -> 88% horizontal cut
       const total = vh + rect.height;
       const progress = Math.max(0, Math.min(1, (vh - rect.top) / Math.max(1, total)));
-      const cutX = VIEW_W * (0.14 + progress * 0.74);
-      applyCut(cutX);
+      furthestCutX = Math.max(furthestCutX, VIEW_W * (0.14 + progress * 0.74));
+      if (furthestCutX === renderedCutX) return;
+      renderedCutX = furthestCutX;
+      applyCut(renderedCutX);
     };
 
     const schedule = () => {
@@ -165,15 +161,17 @@ export default function PaperCut() {
     };
 
     updateFromScroll();
+    const unsubScroll = subscribe(schedule);
     window.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", schedule, { passive: true });
 
     return () => {
       if (raf) cancelAnimationFrame(raf);
+      unsubScroll();
       window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
     };
-  }, []);
+  }, [subscribe]);
 
   return (
     <div className="paper-cut" ref={rootRef} aria-hidden="true">
@@ -183,33 +181,12 @@ export default function PaperCut() {
         preserveAspectRatio="none"
         focusable="false"
       >
-        {/* Exposed Lemon under-sheet revealed as the red and warm-paper sections tear apart */}
-        <path ref={yellowRef} d={STATIC_GEO.yellowFill} fill="#ffe600" />
-        {/* Soft cast shadow underneath the lifted red zig-zag flap for physical peel depth */}
-        <path ref={shadowRef} d={STATIC_GEO.flapShadow} fill="rgba(16, 16, 18, 0.16)" />
-        {/* Bottom Warm Paper section pulling downward away from the red hero */}
+        <rect width={VIEW_W} height={VIEW_H} fill="#ffe600" />
+        <path ref={shadowRef} d={STATIC_GEO.shadowFill} fill="#633508" opacity=".28" style={{ filter: 'blur(3px)' }} />
+        <path ref={fiberRef} d={STATIC_GEO.fiberFill} fill="#fff2d6" />
+        <path ref={redRef} d={STATIC_GEO.redFill} fill="#f23b13" />
+        <path ref={lowerRef} d={STATIC_GEO.lowerFill} fill="#fff" />
         <path ref={paperRef} d={STATIC_GEO.paperFill} fill="#faf4ec" />
-        {/* Crisp ink outlines along both diverging serrated edges */}
-        <path
-          ref={topStrokeRef}
-          d={STATIC_GEO.topLine}
-          fill="none"
-          stroke="#101012"
-          strokeWidth="2.6"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-          vectorEffect="non-scaling-stroke"
-        />
-        <path
-          ref={botStrokeRef}
-          d={STATIC_GEO.botLine}
-          fill="none"
-          stroke="#101012"
-          strokeWidth="2.6"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-          vectorEffect="non-scaling-stroke"
-        />
       </svg>
 
       <div

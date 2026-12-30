@@ -1,21 +1,26 @@
 import express from 'express';
+import fs from 'fs';
 import multer from 'multer';
 import path from 'path';
 import crypto from 'crypto';
 import { protect } from '../middleware/authMiddleware.js';
+import { getServerUrl } from '../config/env.js';
 import logger from '../lib/logger.js';
 
 const router = express.Router();
+const uploadsDir = path.join(process.cwd(), 'uploads');
+fs.mkdirSync(uploadsDir, { recursive: true });
 
 // Configure multer storage
 const storage = multer.diskStorage({
     destination: (req, file, cb) => {
-        cb(null, path.join(process.cwd(), 'uploads'));
+        fs.mkdirSync(uploadsDir, { recursive: true });
+        cb(null, uploadsDir);
     },
     filename: (req, file, cb) => {
         // Generate unique filename to prevent collisions
         const uniqueSuffix = crypto.randomBytes(8).toString('hex');
-        const ext = path.extname(file.originalname);
+        const ext = path.extname(file.originalname || '').toLowerCase().replace(/[^a-z0-9.]/g, '').slice(0, 12);
         cb(null, `${uniqueSuffix}${ext}`);
     },
 });
@@ -52,7 +57,8 @@ router.post('/', protect, upload.single('file'), (req, res) => {
             return res.status(400).json({ message: 'No file uploaded' });
         }
 
-        const fileUrl = `${process.env.SERVER_URL || 'http://localhost:5001'}/uploads/${req.file.filename}`;
+        const relativePath = `/uploads/${req.file.filename}`;
+        const fileUrl = `${getServerUrl()}${relativePath}`;
 
         logger.info({
             userId: req.user._id.toString(),
@@ -64,6 +70,7 @@ router.post('/', protect, upload.single('file'), (req, res) => {
 
         res.status(201).json({
             url: fileUrl,
+            path: relativePath,
             filename: req.file.filename,
             originalName: req.file.originalname,
             size: req.file.size,

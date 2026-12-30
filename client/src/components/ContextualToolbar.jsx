@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Trash2, BringToFront, SendToBack, Copy } from 'lucide-react';
+import { Trash2, BringToFront, SendToBack, Copy, MessageCirclePlus } from 'lucide-react';
 
 /* ──────────────────────────────────────────────
    CONTEXTUAL TOOLBAR COMPONENT
@@ -22,7 +22,7 @@ const IconBtn = ({ children, onClick, title, danger }) => (
     </button>
 );
 
-export default function ContextualToolbar({ canvas, isDarkMode, onDelete, onCopy, onBringForward, onSendBackward, onColorChange }) {
+export default function ContextualToolbar({ canvas, isDarkMode, onDelete, onCopy, onBringForward, onSendBackward, onColorChange, onThread }) {
     const [position, setPosition] = useState(null);
     const [activeObject, setActiveObject] = useState(null);
 
@@ -52,11 +52,11 @@ export default function ContextualToolbar({ canvas, isDarkMode, onDelete, onCopy
                 return;
             }
             // Leave space for the rail and the zoom pill. Flip below selections near the top.
-            const margin = canvasWidth > 450 ? 80 : 8;
-            const half = Math.min(175, (canvasWidth - margin - 8) / 2);
+            const margin = canvasWidth > 500 ? 80 : 8;
+            const half = Math.min(202, (canvasWidth - margin - 8) / 2);
             const left = Math.max(margin + half, Math.min(canvasWidth - half - 8, screenLeft + screenWidth / 2));
             const minTop = canvasWidth <= 1040 ? 58 : 10;
-            const toolbarHeight = canvasWidth < 370 ? 88 : 48;
+            const toolbarHeight = canvasWidth < 420 ? 88 : 48;
             const above = screenTop - toolbarHeight - 12;
             const top = Math.max(minTop, Math.min(above < minTop ? bottom + 12 : above, canvasHeight - toolbarHeight - 100));
             setPosition(prev => prev?.left === left && prev?.top === top ? prev : { left, top });
@@ -102,6 +102,11 @@ export default function ContextualToolbar({ canvas, isDarkMode, onDelete, onCopy
                 left: position.left,
             }}
         >
+            {activeObject.id && onThread && (
+                <IconBtn onClick={() => onThread(activeObject)} title="Discuss this object">
+                    <MessageCirclePlus size={17} />
+                </IconBtn>
+            )}
             <IconBtn onClick={onCopy} title="Duplicate (Ctrl+C)"><Copy size={15} /></IconBtn>
 
             <div className="ctx-tb-sep" />

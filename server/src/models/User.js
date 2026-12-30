@@ -24,6 +24,8 @@ const userSchema = new mongoose.Schema(
         },
         googleId: {
             type: String,
+            index: true,
+            sparse: true,
         },
         avatar: {
             type: String,

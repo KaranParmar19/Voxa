@@ -7,6 +7,7 @@ import {
 import { deleteAllRoomsApi, deleteRoomApi, getMyRooms, roomAPI } from "../services/api";
 import { useToast } from "./Toast";
 import { BrutalistMark } from "./Logo";
+import UserAvatar from "./UserAvatar";
 
 const FILTER_OPTIONS = [
   { id: "all", label: "All" },
@@ -186,8 +187,7 @@ function RoomFile({ room, user, isPinned, onTogglePin, onRename, onRemove }) {
         <div className="desk-faces" aria-hidden="true">
           {(people.length ? people : [user]).slice(0, 4).map((person, index) => (
             <span key={person?._id || index} title={person?.name || "Participant"}>
-              {person?.avatar ? <img alt="" src={person.avatar} loading="lazy" />
-                : (person?.name || "U")[0].toUpperCase()}
+              <UserAvatar avatar={person?.avatar} name={person?.name} email={person?.email} loading="lazy" />
             </span>
           ))}
           {count > 4 && <span>+{count - 4}</span>}

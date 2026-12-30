@@ -1,5 +1,6 @@
 import Room from '../models/Room.js';
 import Message from '../models/Message.js';
+import { readAnchor } from '../services/threadAnchor.js';
 import logger from '../lib/logger.js';
 import { ensureRoomMember, cacheRoomMember, evictRoomMember } from './roomGuard.js';
 import { consumeSocketRateLimit } from './rateLimit.js';
@@ -17,6 +18,8 @@ const socketUserMap = new Map(); // socketId → { userId, rooms: Set<roomId> }
 
 // ── Presence tracking ──
 const userPresence = new Map(); // `${roomId}:${userId}` → { view, lastActivity, speaking }
+const cursorTools = new Set(['select', 'pencil', 'eraser', 'hand', 'square', 'circle', 'triangle',
+    'arrow', 'text', 'sticky', 'flowchart', 'wireframe', 'comment']);
 
 export default (io) => {
     io.on('connection', (socket) => {
@@ -134,7 +137,7 @@ export default (io) => {
                 const snapshot = await Room.findOne({ roomId, version: { $ne: version ?? null } })
                     .select('whiteboardObjects').lean();
                 if (snapshot && socket.rooms.has(roomId)) socket.emit('board-sync', snapshot.whiteboardObjects);
-            }));
+            })).catch((err) => log.error({ err, roomId }, 'board_sync_error'));
 
             // Track membership for ghost cleanup
             const mapping = socketUserMap.get(socket.id);
@@ -211,7 +214,7 @@ export default (io) => {
                     await saveWhiteboardMutation({ roomId, mutation });
                     socket.to(roomId).emit(event, payload);
                 }))
-            ));
+            )).catch((err) => log.error({ err, roomId, event }, 'board_write_error'));
         }
 
         socket.on('draw-data', ({ roomId, data }) => {
@@ -238,6 +241,14 @@ export default (io) => {
                 await consumeSocketRateLimit('chat', socket.id + ':' + roomId);
                 await ensureRoomMember(socket, roomId);
                 const identity = { roomId, senderId: user._id };
+                if (message.anchor != null) {
+                    const anchor = readAnchor(message.anchor);
+                    if (!anchor) return respond({ error: 'Check the board or code selection.' });
+                    if (!await Room.exists({ roomId, isActive: true, 'whiteboardObjects.id': anchor.objectId })) {
+                        return respond({ error: 'This object isn’t on the saved board. Check the board before retrying.' });
+                    }
+                    identity.anchor = anchor;
+                }
                 if (typeof message.clientId === 'string' && /^[a-z0-9-]{1,64}$/i.test(message.clientId)) {
                     identity.clientId = message.clientId;
                 }
@@ -246,7 +257,7 @@ export default (io) => {
                     saved = await Message.create({ ...identity, user: user.name || 'Anonymous', text });
                 } catch (err) {
                     if (err.code !== 11000 || !identity.clientId) throw err;
-                    return respond({ message: await Message.findOne(identity) });
+                    return respond({ message: await Message.findOne({ roomId, senderId: user._id, clientId: identity.clientId }) });
                 }
                 socket.to(roomId).emit('chat-message', saved);
                 respond({ message: saved });
@@ -254,6 +265,16 @@ export default (io) => {
                 if (error.msBeforeNext) return respond({ error: 'Slow down and try again.' });
                 log.error({ err: error, roomId }, 'chat_message_save_error');
                 respond({ error: 'Message could not be saved.' });
+            }
+        });
+
+        // A teammate can start following while the presenter is on a still frame.
+        socket.on('request-stage', ({ roomId, presenter }) => {
+            for (const id of io.sockets.adapter.rooms.get(roomId) ?? []) {
+                const peer = io.sockets.sockets.get(id);
+                if (peer && id !== socket.id && peer.data.user?._id?.toString() === presenter) {
+                    peer.emit('request-stage', { roomId });
+                }
             }
         });
 
@@ -265,15 +286,19 @@ export default (io) => {
         // Sync code editor content across users (editors only)
         socket.on('code-change', async ({ roomId, code, userName }) => {
             socketEventsTotal.inc({ event: 'code-change' });
-            await withRateLimit('code', roomId, async () =>
-                withGuard(roomId, async () =>
-                    withEditorGuard(roomId, async () => {
-                        socket.to(roomId).emit('code-change', { code, userName });
-                        const state = await inOrder('code:' + roomId, () => syncCode(roomId, null, code));
-                        socket.to(roomId).emit('yjs-update', state, roomId);
-                    })
-                )
-            );
+            try {
+                await withRateLimit('code', roomId, async () =>
+                    withGuard(roomId, async () =>
+                        withEditorGuard(roomId, async () => {
+                            socket.to(roomId).emit('code-change', { code, userName });
+                            const state = await inOrder('code:' + roomId, () => syncCode(roomId, null, code));
+                            socket.to(roomId).emit('yjs-update', state, roomId);
+                        })
+                    )
+                );
+            } catch (err) {
+                log.error({ err, roomId }, 'code_change_error');
+            }
         });
 
         // Sync cursor positions across users
@@ -338,10 +363,11 @@ export default (io) => {
         });
 
         // Sync live cursors (high-frequency)
-        socket.on('cursor-move', ({ roomId, data, x, y, color }) => {
+        socket.on('cursor-move', ({ roomId, data, x, y, color, tool }) => {
             // data: { x, y, user, color }
             socket.to(roomId).volatile.emit('cursor-move', {
                 x: data?.x ?? x, y: data?.y ?? y, color: data?.color ?? color,
+                tool: cursorTools.has(tool) ? tool : 'select',
                 name: user.name, user: user.name, userId: user._id.toString(), socketId: socket.id,
             });
         });
@@ -353,18 +379,25 @@ export default (io) => {
                 const state = await syncCode(roomId);
                 socket.emit('yjs-sync', state, roomId);
             })
-        ));
+        ).catch((err) => log.error({ err, roomId }, 'yjs_join_error')));
 
         socket.on('yjs-update', ({ roomId, update }, ack) => inOrder('code:' + roomId, async () => {
             let saved = false;
             await withGuard(roomId, () => withEditorGuard(roomId, async () => {
-                if (!Array.isArray(update) && !(update instanceof Uint8Array)) throw new Error('Invalid update');
-                const bytes = new Uint8Array(update);
+                const validPayload =
+                    Array.isArray(update) ||
+                    update instanceof Uint8Array ||
+                    update instanceof ArrayBuffer;
+                if (!validPayload) throw new Error('Invalid update');
+                const bytes = update instanceof ArrayBuffer ? new Uint8Array(update) : new Uint8Array(update);
                 await syncCode(roomId, bytes);
                 socket.to(roomId).emit('yjs-update', bytes, roomId);
                 saved = true;
             }));
             if (typeof ack === 'function') ack({ saved });
+        }).catch((err) => {
+            log.error({ err, roomId }, 'yjs_update_error');
+            if (typeof ack === 'function') ack({ saved: false });
         }));
 
         // Relay Yjs awareness updates (cursor positions, selections, user names)

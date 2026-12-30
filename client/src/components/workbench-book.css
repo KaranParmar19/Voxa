@@ -1,7 +1,7 @@
 /* ───────────────────────────────────────────────────────────
    VOXA TACTILE FLIPBOOK (60fps GPU-Composited 3D Page Turn)
    Exact 1:1 bounds on .book-stage, perspective(2200px) spine hinge,
-   hover corner lift peel, and velocity-driven spring physics.
+   and spring motion on tab switches.
    ─────────────────────────────────────────────────────────── */
 .bench-book {
   position: relative;
@@ -66,10 +66,6 @@
   flex-direction: column;
 }
 
-/* Keep Mute button clear of the bottom-right tactile dog-ear corner peel */
-.vx-posters .bench-layout .bench-book .room-bottom-bar {
-  padding-right: 68px;
-}
 
 .bench-book .vx-room-panel {
   animation: none;
@@ -245,96 +241,6 @@
   );
 }
 
-/* Tactile Dog-Ear Corner Lift & Drag Zone (bottom-right of page) */
-.book-corner-peel {
-  position: absolute;
-  right: 1px;
-  bottom: 1px;
-  width: 54px;
-  height: 54px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  z-index: 6;
-  cursor: grab;
-  touch-action: none;
-  overflow: hidden;
-  border-bottom-right-radius: 7px;
-}
-
-.book-corner-peel:focus-visible {
-  outline: 2px solid #0c0c0e;
-  outline-offset: -3px;
-}
-
-.book-corner-peel:active {
-  cursor: grabbing;
-}
-
-.book-peel-under {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 54px;
-  height: 54px;
-  background: linear-gradient(135deg, transparent 50%, #0c0c0e 50.5%, #232328 100%);
-  transform: translate3d(34px, 34px, 0);
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
-}
-
-.book-peel-fold {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 48px;
-  height: 48px;
-  background: linear-gradient(
-    315deg,
-    transparent 49.5%,
-    #e8dfd2 50%,
-    #fffdf9 66%,
-    #faf4ec 100%
-  );
-  filter: drop-shadow(-3px -3px 5px rgba(12, 12, 14, 0.24));
-  transform: translate3d(30px, 30px, 0);
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
-}
-
-.book-corner-peel.is-lifted .book-peel-under,
-.book-corner-peel:hover .book-peel-under {
-  transform: translate3d(8px, 8px, 0);
-}
-
-.book-corner-peel.is-lifted .book-peel-fold,
-.book-corner-peel:hover .book-peel-fold {
-  transform: translate3d(4px, 4px, 0);
-}
-
-/* Slim edge grab strips so users can drag forward from the right edge or back from the spine */
-.book-edge-strip {
-  position: absolute;
-  top: 56px;
-  bottom: 56px;
-  width: 18px;
-  z-index: 5;
-  cursor: grab;
-  touch-action: none;
-}
-
-.book-edge-strip.is-next {
-  right: -8px;
-}
-
-.book-edge-strip.is-prev {
-  left: -8px;
-}
-
-.book-edge-strip:active {
-  cursor: grabbing;
-}
-
 /* Folio Footer Bar */
 .book-folio {
   height: 40px;
@@ -357,11 +263,6 @@
   margin-right: 10px;
 }
 
-.book-folio em {
-  font: 700 19px/1 var(--font-script);
-  transform: rotate(-3deg);
-  color: #c72f0c;
-}
 
 /* Keep the spiral rings crisply grounded along the fold */
 .vx-posters .bench-layout {
@@ -388,23 +289,6 @@
   .vx-posters .bench-layout .bench-book .book-stage > .room-frame {
     min-height: 0;
   }
-  .vx-posters .bench-layout .bench-book .room-bottom-bar {
-    padding-right: 58px;
-  }
-  .book-corner-peel {
-    width: 44px;
-    height: 44px;
-  }
-  .book-peel-under {
-    width: 44px;
-    height: 44px;
-    transform: translate3d(26px, 26px, 0);
-  }
-  .book-peel-fold {
-    width: 40px;
-    height: 40px;
-    transform: translate3d(24px, 24px, 0);
-  }
   .book-stage {
     margin: 12px 12px 0;
     perspective-origin: 50% 0%;
@@ -426,15 +310,8 @@
       transparent 100%
     );
   }
-  .book-edge-strip {
-    display: none;
-  }
   .book-folio {
     padding-inline: 12px;
-  }
-  .book-folio em {
-    font-size: 16px;
-    margin-right: 4px;
   }
 }
 
@@ -449,19 +326,10 @@
   .book-folio::before {
     display: none;
   }
-  .book-folio em {
-    display: none;
-  }
   .book-folio span {
     font-size: 11px;
     margin-right: auto;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .book-corner-peel,
-  .book-edge-strip,
-  .book-folio em {
-    display: none;
-  }
-}
+

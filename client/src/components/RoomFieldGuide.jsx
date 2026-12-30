@@ -659,7 +659,7 @@ export function RoomLayers() {
             <Radio size={13} aria-hidden="true" />{" "}
             <TextMotion text="ROOM ARCHITECTURE" preset="scramble" delay={0.04} duration={0.36} stagger={0.018} />
           </span>
-          <h3 id="vx-layers-title">
+          <h3 id="vx-layers-title" tabIndex={-1}>
             <TextMotion text="Inside the" preset="rise" delay={0.08} duration={0.66} />{" "}
             <em>
               <TextMotion text="room." preset="wave" delay={0.22} duration={0.64} stagger={0.038} />

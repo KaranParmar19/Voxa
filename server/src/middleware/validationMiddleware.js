@@ -25,19 +25,19 @@ const isValidPassword = (password) => {
 // Middleware to validate auth inputs
 export const validateAuthInput = (req, res, next) => {
     try {
-        const { email, password, name, confirmPassword } = req.body;
+        const { email, password, name, confirmPassword } = req.body || {};
 
         // Validate email if present
-        if (email) {
-            if (!isValidEmail(email)) {
+        if (email !== undefined && email !== '') {
+            if (typeof email !== 'string' || !isValidEmail(email.trim())) {
                 return res.status(400).json({ message: 'Invalid email format' });
             }
             req.body.email = email.toLowerCase().trim();
         }
 
         // Validate password if present
-        if (password) {
-            if (!isValidPassword(password)) {
+        if (password !== undefined && password !== '') {
+            if (typeof password !== 'string' || !isValidPassword(password)) {
                 return res.status(400).json({ 
                     message: 'Password must be between 6 and 128 characters' 
                 });
@@ -50,13 +50,17 @@ export const validateAuthInput = (req, res, next) => {
         }
 
         // Sanitize name if present
-        if (name) {
-            if (name.length < 2 || name.length > 100) {
+        if (name !== undefined && name !== '') {
+            if (typeof name !== 'string') {
+                return res.status(400).json({ message: 'Name must be between 2 and 100 characters' });
+            }
+            const trimmedName = name.trim();
+            if (trimmedName.length < 2 || trimmedName.length > 100) {
                 return res.status(400).json({ 
                     message: 'Name must be between 2 and 100 characters' 
                 });
             }
-            req.body.name = sanitizeString(name);
+            req.body.name = sanitizeString(trimmedName);
         }
 
         next();
@@ -69,7 +73,7 @@ export const validateAuthInput = (req, res, next) => {
 // Middleware to validate room inputs
 export const validateRoomInput = (req, res, next) => {
     try {
-        const { name, roomId } = req.body;
+        const { name, roomId } = req.body || {};
 
         if (name) {
             if (typeof name !== 'string' || name.length < 1 || name.length > 100) {

@@ -3,6 +3,7 @@ import { Link, NavLink } from "react-router-dom";
 import { ArrowRight, ArrowUpRight, ChevronDown, Search, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import Logo from "../components/Logo";
+import { useSmoothScroll } from "../context/SmoothScrollContext";
 import "./library.css";
 
 function EditionArt({ kind }) {
@@ -117,6 +118,7 @@ export default function Library({
   const [current, setCurrent] = useState(entries[0]?.id || "");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
+  const { scrollTo, subscribe } = useSmoothScroll();
   const field = useRef(null);
   const index = useRef(null);
 
@@ -154,22 +156,23 @@ export default function Library({
     const jump = () => {
       const hashId = window.location.hash.slice(1);
       if (hashId) {
-        document.getElementById(hashId)?.scrollIntoView({ behavior: "instant" });
+        const target = document.getElementById(hashId);
+        if (target) scrollTo(target, { immediate: true });
       }
       sync();
     };
     const frame = requestAnimationFrame(jump);
+    const unsubScroll = subscribe(sync);
     window.addEventListener("hashchange", jump);
-    window.addEventListener("scroll", sync, { passive: true });
     window.addEventListener("resize", sync);
     return () => {
       document.title = previousTitle;
       cancelAnimationFrame(frame);
+      unsubScroll();
       window.removeEventListener("hashchange", jump);
-      window.removeEventListener("scroll", sync);
       window.removeEventListener("resize", sync);
     };
-  }, [results, title]);
+  }, [results, title, scrollTo, subscribe]);
 
   function closeIndex() {
     setOpen(false);

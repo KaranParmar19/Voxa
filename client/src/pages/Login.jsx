@@ -1,20 +1,56 @@
-import { roomDestination } from "../utils/roomDestination";
-import { useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { oauthErrorMessage, roomDestination } from "../utils/roomDestination";
+import { useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import AuthLayout from "./AuthLayout";
-import { requestGoogleAccessToken } from "../services/googleAuth";
+import { authAPI, buildGoogleAuthUrl } from "../services/api";
 import { ArrowRight, Check, Eye, EyeOff, Loader2 } from "lucide-react";
 
 function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
-  const { login, googleAuth } = useAuth();
+  const { login } = useAuth();
   const [formData, setFormData] = useState({ email: "", password: "" });
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState(() => searchParams.get("error") || "");
+  const [error, setError] = useState(() =>
+    oauthErrorMessage(searchParams.get("oauth_error") || searchParams.get("error") || "")
+  );
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleAvailable, setGoogleAvailable] = useState(true);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("oauth_error") || url.searchParams.has("error")) {
+      url.searchParams.delete("oauth_error");
+      url.searchParams.delete("error");
+      const cleanSearch = url.searchParams.toString();
+      window.history.replaceState(
+        {},
+        document.title,
+        `${url.pathname}${cleanSearch ? `?${cleanSearch}` : ""}${url.hash}`
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    authAPI
+      .getProviders()
+      .then(({ data }) => {
+        if (active && data?.google === false) {
+          setGoogleAvailable(false);
+        }
+      })
+      .catch(() => {
+        // Keep Google entry enabled on transient capability check errors
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const emailDone = /\S+@\S+\.\S+/.test(formData.email.trim());
   const passwordDone = formData.password.trim().length > 0;
@@ -49,35 +85,31 @@ function Login() {
     setLoading(true);
     const result = await login(formData.email, formData.password);
     if (result.success) {
-      navigate(roomDestination(window.location.search), { replace: true });
+      navigate(roomDestination(location.search || window.location.search), { replace: true });
     } else {
       setError(result.error);
     }
     setLoading(false);
   };
 
-  const handleGoogleLogin = async () => {
+  const handleGoogleLogin = () => {
+    if (loading || googleLoading) return;
+    if (!googleAvailable) {
+      setError("Google sign-in is not configured on this server. Use email and password instead.");
+      return;
+    }
     setError("");
     setGoogleLoading(true);
-    try {
-      const accessToken = await requestGoogleAccessToken();
-      const result = await googleAuth({ accessToken });
-      if (result.success) {
-        navigate(roomDestination(window.location.search), { replace: true });
-      } else {
-        setError(result.error);
-      }
-    } catch (err) {
-      setError(err.message || "Google sign-in failed. Please try again.");
-    } finally {
-      setGoogleLoading(false);
-    }
+    window.location.assign(
+      buildGoogleAuthUrl({ from: "login", search: location.search || window.location.search })
+    );
   };
 
   return (
     <AuthLayout
       onGoogle={handleGoogleLogin}
       googleLoading={googleLoading}
+      googleAvailable={googleAvailable}
       loading={loading}
       error={error}
       passState={passState}

@@ -166,8 +166,85 @@
 .trace-signal {stroke-dasharray:9 91}
 .vx-posters .vx-workbench {
   background:var(--lemon); padding:clamp(28px,3vw,54px) 0 clamp(54px,5.4vw,94px);
-  border-bottom:2px solid var(--bg);
+  border-bottom:0;
 }
+.notebook-turn-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  isolation: isolate;
+  background: var(--paper);
+}
+.notebook-turn-under-track {
+  grid-area: 1 / 1;
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+}
+.notebook-turn-under-sticky {
+  position: sticky;
+  top: 0;
+  background: var(--paper);
+}
+.notebook-turn-under-content {
+  will-change: transform;
+  transform-origin: 50% 24%;
+}
+.notebook-turn-top-track {
+  grid-area: 1 / 1;
+  position: relative;
+  z-index: 3;
+  align-self: start;
+  min-width: 0;
+  pointer-events: none;
+}
+.notebook-turn-top-sticky {
+  position: sticky;
+  top: var(--top-sticky-y, 0px);
+  pointer-events: auto;
+}
+.notebook-turn-top-clip {
+  position: relative;
+  min-height: 100svh;
+  background: var(--lemon);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  will-change: clip-path;
+}
+.notebook-curl-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 12;
+  will-change: opacity;
+}
+.notebook-turn-stage[data-reduced="true"] .notebook-turn-top-clip {
+  min-height: 0;
+}
+.notebook-turn-stage[data-reduced="true"] {
+  display: flex;
+  flex-direction: column;
+}
+.notebook-turn-stage[data-reduced="true"] .notebook-turn-top-track {
+  order: 1;
+  pointer-events: auto;
+}
+.notebook-turn-stage[data-reduced="true"] .notebook-turn-under-track {
+  order: 2;
+}
+.notebook-turn-stage[data-reduced="true"] .notebook-turn-top-sticky,
+.notebook-turn-stage[data-reduced="true"] .notebook-turn-under-sticky {
+  position: static;
+}
+.notebook-turn-stage[data-reduced="true"] .notebook-curl-svg {
+  display: none;
+}
+#vx-layers-title {scroll-margin-top:48px}
 .vx-posters .bench-layout {
   display:grid; grid-template-columns:minmax(270px,28%) 26px minmax(0,1fr);
   gap:0;align-items:stretch;position:relative; isolation:isolate;

@@ -34,6 +34,12 @@ export const renderWithProviders = (
     });
   }
 
+  if (!vi.isMockFunction(apiModule.authAPI.getProviders)) {
+    vi.spyOn(apiModule.authAPI, 'getProviders').mockResolvedValue({
+      data: { google: true, googleTokenAuth: true },
+    });
+  }
+
   // Preserve test-defined spies; only provide default fallback mocks if not already mocked
   if (roomsList !== null) {
     vi.spyOn(apiModule, 'getMyRooms').mockResolvedValue(roomsList);

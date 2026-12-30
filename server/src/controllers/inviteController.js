@@ -3,16 +3,22 @@ import crypto from 'crypto';
 import Invite from '../models/Invite.js';
 import Room from '../models/Room.js';
 import logger from '../lib/logger.js';
+import { getPrimaryClientUrl } from '../config/env.js';
 
 export const updateAccess = async (req, res) => {
-    const { roomId, inviteOnly } = req.body;
-    if (typeof roomId !== 'string' || typeof inviteOnly !== 'boolean') {
-        return res.status(400).json({ message: 'Invalid room access setting' });
+    try {
+        const { roomId, inviteOnly } = req.body || {};
+        if (typeof roomId !== 'string' || typeof inviteOnly !== 'boolean') {
+            return res.status(400).json({ message: 'Invalid room access setting' });
+        }
+        const result = await Room.updateOne({ roomId, host: req.user._id, isActive: true }, { $set: { inviteOnly } });
+        if (!result.matchedCount) return res.status(403).json({ message: 'Only the host can change access' });
+        req.app.get('io')?.to(roomId).emit('access-changed', { inviteOnly });
+        return res.json({ inviteOnly });
+    } catch (error) {
+        logger.error({ err: error }, 'update_access_error');
+        return res.status(500).json({ message: 'Server error updating room access' });
     }
-    const result = await Room.updateOne({ roomId, host: req.user._id, isActive: true }, { $set: { inviteOnly } });
-    if (!result.matchedCount) return res.status(403).json({ message: 'Only the host can change access' });
-    req.app.get('io')?.to(roomId).emit('access-changed', { inviteOnly });
-    res.json({ inviteOnly });
 };
 
 // @desc    Create an invite link for a room
@@ -56,7 +62,7 @@ export const createInvite = async (req, res) => {
             role: invite.role,
             expiresAt: invite.expiresAt,
             maxUses: invite.maxUses,
-            inviteUrl: `${process.env.CLIENT_URL || 'http://localhost:5173'}/join/${roomId}?invite=${token}`,
+            inviteUrl: `${getPrimaryClientUrl()}/join/${roomId}?invite=${token}`,
         });
     } catch (error) {
         logger.error({ err: error }, 'create_invite_error');

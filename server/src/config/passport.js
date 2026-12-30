@@ -2,73 +2,80 @@ import passport from 'passport';
 import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
 import User from '../models/User.js';
 import logger from '../lib/logger.js';
+import { getGoogleCallbackUrl, isGoogleOAuthConfigured } from './env.js';
+import { findOrCreateGoogleUser } from '../services/googleAuthService.js';
 
-// Only initialize Google OAuth if credentials are properly configured
-const isGoogleConfigured =
-    process.env.GOOGLE_CLIENT_ID &&
-    process.env.GOOGLE_CLIENT_SECRET &&
-    process.env.GOOGLE_CLIENT_ID.length > 20 &&
-    process.env.GOOGLE_CLIENT_SECRET.length > 20;
+export const handleGoogleVerifyProfile = async (profile, done) => {
+    try {
+        const emails = Array.isArray(profile?.emails) ? profile.emails : [];
+        const verifiedEntry = emails.find((entry) => entry?.value && entry?.verified !== false);
+        const primaryEntry = verifiedEntry || emails.find((entry) => entry?.value);
 
-if (isGoogleConfigured) {
-    logger.info('google_oauth_configured');
+        if (!profile?.id || !primaryEntry?.value) {
+            return done(null, false, { message: 'Incomplete Google account information', code: 'incomplete_profile' });
+        }
 
-    passport.use(
-        new GoogleStrategy(
-            {
-                clientID: process.env.GOOGLE_CLIENT_ID,
-                clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-                callbackURL: `${process.env.SERVER_URL}/api/auth/google/callback`,
-                scope: ['profile', 'email'],
-            },
-            async (accessToken, refreshToken, profile, done) => {
-                try {
-                    // Check if user exists
-                    let user = await User.findOne({ googleId: profile.id });
+        if (primaryEntry.verified === false) {
+            return done(null, false, {
+                message: 'Please verify your Google account email before signing in',
+                code: 'email_not_verified',
+            });
+        }
 
-                    if (user) {
-                        return done(null, user);
-                    }
+        const photos = Array.isArray(profile?.photos) ? profile.photos : [];
+        const picture = photos.find((p) => p?.value)?.value;
 
-                    // Check if user exists with same email (link accounts)
-                    user = await User.findOne({ email: profile.emails[0].value });
+        const user = await findOrCreateGoogleUser({
+            googleId: profile.id,
+            email: primaryEntry.value,
+            displayName: profile.displayName,
+            picture,
+        });
 
-                    if (user) {
-                        user.googleId = profile.id;
-                        await user.save();
-                        return done(null, user);
-                    }
+        return done(null, user);
+    } catch (error) {
+        return done(error, null);
+    }
+};
 
-                    // Create new user
-                    const newUser = await User.create({
-                        name: profile.displayName,
-                        email: profile.emails[0].value,
-                        googleId: profile.id,
-                        avatar: profile.photos[0].value,
-                    });
+export const configurePassport = () => {
+    if (isGoogleOAuthConfigured()) {
+        const callbackURL = getGoogleCallbackUrl();
+        logger.info({ callbackURL }, 'google_oauth_configured');
 
-                    done(null, newUser);
-                } catch (error) {
-                    done(error, null);
+        passport.use(
+            new GoogleStrategy(
+                {
+                    clientID: process.env.GOOGLE_CLIENT_ID.trim(),
+                    clientSecret: process.env.GOOGLE_CLIENT_SECRET.trim(),
+                    callbackURL,
+                    scope: ['profile', 'email'],
+                },
+                async (_accessToken, _refreshToken, profile, done) => {
+                    await handleGoogleVerifyProfile(profile, done);
                 }
-            }
-        )
-    );
+            )
+        );
+    } else {
+        logger.warn('google_oauth_not_configured — using email/password only');
+    }
 
     passport.serializeUser((user, done) => {
-        done(null, user.id);
+        done(null, user.id || user._id?.toString?.());
     });
 
     passport.deserializeUser(async (id, done) => {
         try {
-            const user = await User.findById(id);
+            const user = await User.findById(id).select('-password');
             done(null, user);
         } catch (error) {
             done(error, null);
         }
     });
-} else {
-    logger.warn('google_oauth_not_configured — using email/password only');
-}
+
+    return passport;
+};
+
+configurePassport();
 
 export default passport;

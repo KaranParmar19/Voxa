@@ -199,6 +199,7 @@ const useYjsSync = ({ socket, roomId, user, readOnly }) => {
 
     return {
         bindEditor,
+        getSharedText: () => ydocRef.current?.getText('monaco'),
         isReady,
         saveState,
         peerCount,

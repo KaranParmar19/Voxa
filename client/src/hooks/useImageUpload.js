@@ -1,5 +1,5 @@
 import { useCallback, useRef } from 'react';
-import { uploadFile } from '../services/api';
+import { resolveAssetUrl, uploadFile } from '../services/api';
 
 /**
  * Hook that handles drag-and-drop / paste image upload on the whiteboard canvas.
@@ -22,6 +22,7 @@ const useImageUpload = ({ fabricCanvas, socket, roomId, onError, onSuccess }) =>
         try {
             // Upload to server
             const result = await uploadFile(file);
+            const imageUrl = resolveAssetUrl(result.path || result.url);
 
             // Add to Fabric.js canvas
             const canvas = fabricCanvas.current;
@@ -30,7 +31,7 @@ const useImageUpload = ({ fabricCanvas, socket, roomId, onError, onSuccess }) =>
             const fabric = await import('fabric');
             const FabricImage = fabric.FabricImage || fabric.Image;
 
-            const img = await FabricImage.fromURL(result.url, { crossOrigin: 'anonymous' });
+            const img = await FabricImage.fromURL(imageUrl, { crossOrigin: 'anonymous' });
             if (canvas.disposed || canvas.destroyed) return;
             const center = canvas.getVpCenter();
             const zoom = canvas.getZoom();
@@ -59,7 +60,7 @@ const useImageUpload = ({ fabricCanvas, socket, roomId, onError, onSuccess }) =>
 
             // Broadcast to other users via socket
             const objData = img.toObject(['id']);
-            objData._imageUrl = result.url;
+            objData._imageUrl = imageUrl;
             socket.emit('draw-data', {
                 roomId,
                 data: objData,

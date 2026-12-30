@@ -116,6 +116,71 @@ const connect = async (userId) => {
   return client;
 };
 
+test('a late follower can request the current presentation frame', async () => {
+  const roomId = 'TOUR01';
+  await Room.create({ roomId, host: userA, participants: [userA, userB] });
+  const a = await connect(userA);
+  const b = await connect(userB);
+  try {
+    await Promise.all([a, b].map(client => new Promise(resolve => {
+      client.once('room-ready', resolve);
+      client.emit('join-room', { roomId });
+    })));
+    const viewport = { zoom: 2, offsetX: -120, offsetY: 30, stageWidth: 960, stageHeight: 600 };
+    const request = new Promise(resolve => a.once('request-stage', resolve));
+    b.emit('request-stage', { roomId, presenter: String(userA) });
+    expect(await request).toEqual({ roomId });
+    const frame = new Promise(resolve => b.once('viewport-change', resolve));
+    a.emit('viewport-change', { roomId, viewport });
+    expect(await frame).toEqual({ ...viewport, userId: String(userA) });
+  } finally {
+    a.disconnect();
+    b.disconnect();
+  }
+}, 15000);
+
+test('object threads reach peers, survive board moves and stay separate from unrelated chat', async () => {
+  const roomId = 'PINS01';
+  const shape = { id: 'step-1', type: 'Rect', left: 10 };
+  await Room.create({ roomId, host: userA, participants: [userA, userB], whiteboardObjects: [shape] });
+  const a = await connect(userA);
+  const b = await connect(userB);
+  try {
+    await Promise.all([a, b].map(client => new Promise(resolve => {
+      client.once('room-ready', resolve);
+      client.emit('join-room', { roomId });
+    })));
+    const anchor = { objectId: shape.id, label: 'Sync', code: {
+      start: { client: 42, clock: 2 }, end: { client: 42, clock: 9 }, title: 'Line 3',
+    } };
+    const send = (client, message) => client.timeout(3000).emitWithAck('chat-message', { roomId, message });
+    const incoming = new Promise(resolve => b.once('chat-message', resolve));
+    const first = await send(a, { text: 'Retry here?', clientId: 'q1', anchor });
+    expect(first.message.anchor).toEqual(anchor);
+    expect((await incoming).anchor).toEqual(anchor);
+    expect((await send(a, { text: 'Retry here?', clientId: 'q1', anchor })).message._id).toBe(first.message._id);
+    a.emit('draw-data', { roomId, data: { ...shape, left: 90 } });
+    await waitFor(() => Room.exists({ roomId, 'whiteboardObjects.left': 90 }));
+    await send(b, { text: 'Yes', anchor: { objectId: shape.id, label: 'Sync' } });
+    await send(a, { text: 'General chat' });
+    const history = async (query, user = userB) => {
+      const res = { status(n) { this.code = n; return this; }, json(data) { this.data = data; } };
+      await getMessages({ params: { roomId }, query, user: { _id: user } }, res);
+      return res;
+    };
+    expect((await history({ pins: '1' })).data.pins).toEqual([shape.id]);
+    expect((await history({ pins: '1' }, new mongoose.Types.ObjectId())).code).toBe(403);
+    const page = (await history({ objectId: shape.id })).data;
+    expect(page.messages.map(m => m.text)).toEqual(['Retry here?', 'Yes']);
+    expect(page.messages[0].anchor).toEqual(anchor);
+    expect((await send(a, { text: 'Bad', anchor: { ...anchor, objectId: 'missing' } })).error).toBeTruthy();
+    expect((await send(a, { text: 'Bad', anchor: { ...anchor, code: {} } })).error).toBeTruthy();
+  } finally {
+    a.disconnect();
+    b.disconnect();
+  }
+}, 20000);
+
 test('the online roster excludes absent members and keeps a teammate until their last tab leaves', async () => {
   const roomId = 'TABS01';
   await Room.create({ roomId, name: 'Tabs', host: userA, participants: [userA, userB] });

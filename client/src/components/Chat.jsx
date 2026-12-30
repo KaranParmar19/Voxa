@@ -3,6 +3,7 @@ import pilot from '../assets/studio/pilot.webp';
 import { Send, Loader2, X, Code2 } from 'lucide-react';
 import socket from '../services/socket';
 import { getMessages } from '../services/api';
+import { ArrowLeft, Crosshair, Link2 } from 'lucide-react';
 
 const defaultT = {
     surface: 'var(--bg-surface, #ffffff)',
@@ -23,7 +24,7 @@ function renderMessageText(text) {
     const segments = text.split(/(```[\s\S]*?```)/g);
     return segments.map((seg, idx) => {
         if (seg.startsWith('```') && seg.endsWith('```') && seg.length >= 6) {
-            const inner = seg.slice(3, -3).replace(/^[a-zA-Z0-9+#-]+\n/, '');
+            const inner = seg.slice(3, -3).replace(/^[a-zA-Z0-9+#-]*\n/, '').replace(/\n$/, '');
             return (
                 <pre key={idx} className="thread-code-block">
                     <code>{inner}</code>
@@ -44,7 +45,10 @@ function renderMessageText(text) {
     });
 }
 
-const Chat = ({ roomId, user, draft, onClose, t = defaultT }) => {
+const Chat = ({ roomId, user, draft, onClose, snippetDraft, onSnippetAdded, threads, t = defaultT }) => {
+    const thread = threads?.thread;
+    const objectId = thread?.objectId;
+    const attachment = thread?.draft.code;
     const [messages, setMessages] = useState([]);
     const [newMessage, setNewMessage] = useState(() => draft?.current || '');
     const updateDraft = value => {
@@ -57,6 +61,15 @@ const Chat = ({ roomId, user, draft, onClose, t = defaultT }) => {
     const messagesEndRef = useRef(null);
     const scrollContainerRef = useRef(null);
     const inputRef = useRef(null);
+    const caret = useRef(null);
+
+    useLayoutEffect(() => {
+        if (!snippetDraft) return;
+        if (draft) draft.current = snippetDraft.text;
+        caret.current = snippetDraft.text.length;
+        setNewMessage(snippetDraft.text);
+        onSnippetAdded(null);
+    }, [snippetDraft, draft, onSnippetAdded]);
     const [historyError, setHistoryError] = useState(false);
     const [reload, setReload] = useState(0);
     const anchor = useRef(null);
@@ -76,7 +89,7 @@ const Chat = ({ roomId, user, draft, onClose, t = defaultT }) => {
         const loadMessages = async () => {
             try {
                 if (!reload) setLoadingHistory(true);
-                const data = await getMessages(roomId);
+                const data = await getMessages(roomId, undefined, objectId);
                 if (cancelled) return;
                 const history = data.messages.map(msg => ({
                     _id: msg._id,
@@ -86,6 +99,7 @@ const Chat = ({ roomId, user, draft, onClose, t = defaultT }) => {
                     senderId: msg.senderId,
                     timestamp: new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
                     isSystem: msg.isSystem,
+                    anchor: msg.anchor,
                 }));
                 const loaded = new Set(history.map(msg => msg._id));
                 const sent = new Set(data.messages.filter(m => m.senderId === user?._id).map(m => m.clientId));
@@ -102,7 +116,7 @@ const Chat = ({ roomId, user, draft, onClose, t = defaultT }) => {
         };
         if (roomId) loadMessages();
         return () => { cancelled = true; };
-    }, [roomId, reload, user?._id]);
+    }, [roomId, reload, user?._id, objectId]);
 
     useLayoutEffect(() => {
         const el = scrollContainerRef.current;
@@ -117,11 +131,17 @@ const Chat = ({ roomId, user, draft, onClose, t = defaultT }) => {
     }, [lastMessage, loadingHistory]);
 
     // Auto-resize composer textarea cleanly
-    useEffect(() => {
+    useLayoutEffect(() => {
         const el = inputRef.current;
         if (!el) return;
         el.style.height = 'auto';
         el.style.height = `${Math.min(el.scrollHeight, 110)}px`;
+        if (caret.current !== null) {
+            el.focus();
+            el.setSelectionRange(caret.current, caret.current);
+            if (caret.current === el.value.length) el.scrollTop = el.scrollHeight;
+            caret.current = null;
+        }
     }, [newMessage]);
 
     const handleScroll = useCallback(async () => {
@@ -137,8 +157,9 @@ const Chat = ({ roomId, user, draft, onClose, t = defaultT }) => {
             const cursor = oldestMessage.createdAt + '|' + oldestMessage._id;
             const position = { height: container.scrollHeight, top: container.scrollTop };
             try {
-                const data = await getMessages(roomId, cursor);
+                const data = await getMessages(roomId, cursor, objectId);
                 const olderMessages = data.messages.map(msg => ({
+                    anchor: msg.anchor,
                     _id: msg._id,
                     text: msg.text,
                     user: msg.user,
@@ -157,12 +178,13 @@ const Chat = ({ roomId, user, draft, onClose, t = defaultT }) => {
                 setLoadingMore(false);
             }
         }
-    }, [loadingMore, loadingHistory, hasMore, messages, roomId]);
+    }, [loadingMore, loadingHistory, hasMore, messages, roomId, objectId]);
 
     useEffect(() => {
         if (!socket) return;
         const handleMessage = (message) => {
             if (message.roomId && message.roomId !== roomId) return;
+            if (objectId && message.anchor?.objectId !== objectId) return;
             setMessages(prev => prev.some(m => m._id === message._id) ? prev : [...prev, {
                 ...message,
                 timestamp: message.timestamp || new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -170,10 +192,11 @@ const Chat = ({ roomId, user, draft, onClose, t = defaultT }) => {
         };
         socket.on('chat-message', handleMessage);
         return () => { socket.off('chat-message', handleMessage); };
-    }, [roomId]);
+    }, [roomId, objectId]);
 
     const deliver = message => {
         const finish = (error, result) => {
+            if (result?.message?.anchor) threads?.remember(result.message);
             setMessages(prev => {
                 if (result?.message && prev.some(m => m._id !== message._id && m._id === result.message._id)) {
                     return prev.filter(m => m._id !== message._id);
@@ -191,10 +214,11 @@ const Chat = ({ roomId, user, draft, onClose, t = defaultT }) => {
     };
 
     const submitMessage = () => {
-        if (!newMessage.trim()) return;
+        if (!newMessage.trim() && !attachment) return;
         const messageData = {
             _id: crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
-            text: newMessage.trim(),
+            text: newMessage.trim() || `Linked code to ${thread.label}.`,
+            ...(thread && { anchor: { objectId, label: thread.label, code: attachment || undefined } }),
             user: user?.name || 'Anonymous',
             senderId: user?._id,
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -204,6 +228,7 @@ const Chat = ({ roomId, user, draft, onClose, t = defaultT }) => {
         setMessages(prev => [...prev, { ...messageData, pending: true }]);
         deliver(messageData);
         updateDraft('');
+        if (attachment) threads.attach(null);
     };
 
     const handleSendMessage = (e) => {
@@ -212,22 +237,30 @@ const Chat = ({ roomId, user, draft, onClose, t = defaultT }) => {
     };
 
     const handleComposerKeyDown = (e) => {
-        if (e.key === 'Enter' && !e.shiftKey) {
+        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            const before = newMessage.slice(0, e.currentTarget.selectionStart);
+            if (before.split('```').length % 2 === 0) return;
             e.preventDefault();
             submitMessage();
         }
     };
 
     const insertCodeSnippet = () => {
-        const next = newMessage ? `${newMessage}\n\`\`\`\n\n\`\`\`` : '```\n\n```';
-        updateDraft(next);
-        inputRef.current?.focus();
+        const { selectionStart: start, selectionEnd: end } = inputRef.current;
+        const before = newMessage.slice(0, start);
+        const after = newMessage.slice(end);
+        const prefix = before + (before && !before.endsWith('\n') ? '\n' : '') + '```\n';
+        const block = prefix + newMessage.slice(start, end) + '\n```\n';
+        caret.current = start === end ? prefix.length : block.length;
+        updateDraft(block + after);
     };
 
     return (
         <div className="studio-chat">
             <div className="thread-head">
-                <h2>Room <em>chat</em></h2>
+                {thread ? <button className="room-return" type="button" onClick={() => threads.open(null)}>
+                    <ArrowLeft size={16} /> Room chat
+                </button> : <h2>Room <em>chat</em></h2>}
                 <span>{messages.length}</span>
                 {onClose && (
                     <button type="button" onClick={onClose} title="Close chat" aria-label="Close chat">
@@ -235,13 +268,20 @@ const Chat = ({ roomId, user, draft, onClose, t = defaultT }) => {
                     </button>
                 )}
             </div>
+            {thread && <section className="thread-anchor" aria-label="Board discussion">
+                <h3>{thread.label}</h3>
+                <div>
+                    <button type="button" onClick={threads.jumpToBoard}><Crosshair size={15} /> Show on board</button>
+                    <button type="button" onClick={threads.pick}><Link2 size={15} /> {attachment ? 'Change link' : 'Link code'}</button>
+                </div>
+            </section>}
             {historyError && (
                 <button
                     type="button"
                     className="thread-retry-banner"
                     onClick={() => setReload(n => n + 1)}
                 >
-                    History unavailable. Retry
+                    We couldn’t load the chat. Try again
                 </button>
             )}
 
@@ -255,20 +295,21 @@ const Chat = ({ roomId, user, draft, onClose, t = defaultT }) => {
             >
                 {loadingMore && (
                     <div style={{ display: 'flex', justifyContent: 'center', padding: '8px' }}>
-                        <Loader2 style={{ width: '16px', height: '16px', color: t.text3, animation: 'spin 1s linear infinite' }} />
+                        <Loader2 role="status" aria-label="Loading earlier messages" style={{ width: '16px', height: '16px', color: t.text3, animation: 'spin 1s linear infinite' }} />
                     </div>
                 )}
 
                 {loadingHistory ? (
                     <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <Loader2 style={{ width: '20px', height: '20px', color: t.text3, animation: 'spin 1s linear infinite' }} />
+                        <Loader2 role="status" aria-label="Loading chat" style={{ width: '20px', height: '20px', color: t.text3, animation: 'spin 1s linear infinite' }} />
                     </div>
-                ) : messages.length === 0 ? (
+                ) : messages.length === 0 && !historyError ? (
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px' }}>
                         <img className="thread-pilot" alt="" src={pilot} draggable={false} />
                         <div style={{ textAlign: 'center' }}>
-                            <p className="thread-welcome">No messages yet</p>
-                            <p className="thread-tip">Say hello to the room! Use the code button to share a snippet.</p>
+                            <p className="thread-welcome">{thread ? 'What should we change?' : 'No messages yet'}</p>
+                            <p className="thread-tip">{thread ? 'Send the first message to pin this discussion to the board. Everyone in the room can read it.' :
+                                <>Say hello to the room! To ask about a few lines, select them in the editor and choose <strong>Discuss</strong>.</>}</p>
                         </div>
                     </div>
                 ) : (
@@ -283,7 +324,18 @@ const Chat = ({ roomId, user, draft, onClose, t = defaultT }) => {
                                         <span style={{ fontSize: '11px', fontWeight: 700, color: t.text2 }}>{userName}</span>
                                         <span style={{ fontSize: '10px', fontWeight: 500, fontFamily: 'var(--font-mono)', color: t.text4 }}>{msg.timestamp}</span>
                                     </div>
+                                    {msg.anchor && threads && !thread && (
+                                        <button type="button" className="anchor-ref" onClick={() => threads.open(msg.anchor)}>
+                                            <Crosshair size={14} /> {msg.anchor.label}
+                                        </button>
+                                    )}
                                     <div className="thread-bubble" data-own={isMe}>
+                                        {msg.anchor?.code && threads && (
+                                            <button type="button" className="anchor-source" onClick={() => threads.jumpToCode(msg.anchor)}
+                                                title={`Open linked code. Originally ${msg.anchor.code.title.toLowerCase()}.`}>
+                                                <Code2 size={15} /> Open code · {msg.anchor.code.title}
+                                            </button>
+                                        )}
                                         {renderMessageText(msg.text)}
                                     </div>
                                     {msg.pending && <small className="thread-status" role="status">Sending…</small>}
@@ -308,13 +360,17 @@ const Chat = ({ roomId, user, draft, onClose, t = defaultT }) => {
             </div>
 
             {/* Composer with Shift+Enter newline & quick code block */}
+            {attachment && <div className="anchor-draft">
+                <span><Link2 size={14} /> {attachment.title}</span>
+                <button type="button" aria-label="Remove code link" onClick={() => threads.attach(null)}><X size={16} /></button>
+            </div>}
             <form onSubmit={handleSendMessage} className="thread-compose">
                 <textarea
                     ref={inputRef}
                     rows={1}
                     maxLength={5000}
                     aria-label="Message"
-                    placeholder="Type a message..."
+                    placeholder={thread ? 'Reply to this thread' : 'Type a message...'}
                     value={newMessage}
                     onChange={e => updateDraft(e.target.value)}
                     onKeyDown={handleComposerKeyDown}
@@ -323,17 +379,19 @@ const Chat = ({ roomId, user, draft, onClose, t = defaultT }) => {
                     type="button"
                     className="thread-code-btn"
                     onClick={insertCodeSnippet}
-                    title="Insert fenced snippet"
-                    aria-label="Insert fenced snippet"
+                    disabled={newMessage.length > 4990}
+                    title="Format a snippet"
+                    aria-label="Format a snippet"
                 >
                     <Code2 size={15} />
                 </button>
-                <button type="submit" title="Send message (Enter)" disabled={!newMessage.trim()}>
+                <button type="submit" title="Send message (Enter)" disabled={!newMessage.trim() && !attachment}>
                     <Send size={15} />
                 </button>
             </form>
             <div className="thread-hint">
-                <span>Enter to send · Shift+Enter for newline · `code`</span>
+                <span>{newMessage.length > 4990 ? `${5000 - newMessage.length} characters left` :
+                    newMessage.includes('```') ? 'Enter adds a line inside a snippet. Use the arrow to send.' : 'Enter to send · Shift+Enter for a new line'}</span>
             </div>
         </div>
     );

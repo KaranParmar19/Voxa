@@ -1,42 +1,44 @@
 import { RateLimiterMemory } from 'rate-limiter-flexible';
 import logger from '../lib/logger.js';
 
-// Create rate limiters for different endpoints
+const isProduction = process.env.NODE_ENV === 'production';
+
+// Strict in production; generous in local development/test so smoke tests and local dev don't hit false 429s
 const authLimiter = new RateLimiterMemory({
-    points: 5, // 5 requests per window
-    duration: 15 * 60, // 15 minutes
+    points: isProduction ? 10 : 120,
+    duration: 15 * 60,
 });
 
 const loginLimiter = new RateLimiterMemory({
-    points: 5, // 5 login attempts per window
-    duration: 15 * 60, // 15 minutes
+    points: isProduction ? 10 : 120,
+    duration: 15 * 60,
 });
 
 const signupLimiter = new RateLimiterMemory({
-    points: 3, // 3 signup attempts per window
-    duration: 60 * 60, // 1 hour
+    points: isProduction ? 5 : 60,
+    duration: 60 * 60,
 });
 
 // Middleware to apply rate limiting
 const createRateLimitMiddleware = (limiter, message = 'Too many requests, please try again later') => {
     return async (req, res, next) => {
         try {
-            const key = req.ip || req.connection.remoteAddress;
+            const key = req.ip || req.socket?.remoteAddress || 'unknown';
             await limiter.consume(key);
             next();
         } catch (error) {
             logger.warn(
-                { 
-                    ip: req.ip, 
+                {
+                    ip: req.ip,
                     endpoint: req.originalUrl,
                     remaining: error.remainingPoints,
-                    resetTime: error.msBeforeNext 
+                    resetTime: error.msBeforeNext,
                 },
                 'rate_limit_exceeded'
             );
-            res.status(429).json({ 
+            res.status(429).json({
                 message,
-                retryAfter: Math.ceil(error.msBeforeNext / 1000),
+                retryAfter: Math.ceil((error.msBeforeNext || 60000) / 1000),
             });
         }
     };

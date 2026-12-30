@@ -16,6 +16,14 @@ export const SmoothScrollContext = createContext({
       });
     }
   },
+  subscribe: (listener) => {
+    if (typeof window === "undefined" || typeof listener !== "function") {
+      return () => {};
+    }
+    const handler = () => listener({ scroll: window.scrollY || 0 });
+    window.addEventListener("scroll", handler, { passive: true });
+    return () => window.removeEventListener("scroll", handler);
+  },
 });
 
 export function useSmoothScroll() {

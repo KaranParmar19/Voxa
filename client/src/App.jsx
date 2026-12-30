@@ -52,9 +52,27 @@ function PublicRoute({ children }) {
   return user ? <Navigate to={roomDestination(search)} replace /> : children;
 }
 
+// OAuth callback route: waits while AuthProvider exchanges code/token, then routes cleanly
+function OAuthCallbackRoute() {
+  const { search } = useLocation();
+  const { user, loading } = useAuth();
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[var(--color-paper)]">
+        <p role="status" className="text-sm text-[var(--color-muted)] font-mono">
+          Completing sign-in...
+        </p>
+      </div>
+    );
+  }
+  return user ? <Navigate to={roomDestination(search)} replace /> : <Navigate to="/login" replace />;
+}
+
 function SmoothScrollShell({ children }) {
   const location = useLocation();
-  const isRoomWorkspace = location.pathname.startsWith('/room/');
+  const isRoomWorkspace =
+    location.pathname.startsWith('/room/') ||
+    location.pathname.startsWith('/join/');
 
   return (
     <NextSmoothScroll
@@ -69,7 +87,7 @@ function SmoothScrollShell({ children }) {
       resetScrollOnPageChange={true}
       smoothAnchors={true}
       anchorOffset={16}
-      preventSelectors=".chat-scroll, .chat-messages-scroll, .monaco-editor, [data-lenis-prevent], [role='dialog']"
+      preventSelectors="dialog, .studio-tour-card, .desk-dialog, .chat-scroll, .chat-messages-scroll, .bench-messages, .vx-code-pre, .monaco-editor, [data-lenis-prevent], [role='dialog']"
       showProgress={true}
       progressColor="#F23B13"
       progressHeight={3}
@@ -97,6 +115,7 @@ function App() {
           <SmoothScrollShell>
             <Routes>
               <Route path="/" element={<Home />} />
+              <Route path="/auth/callback" element={<OAuthCallbackRoute />} />
               <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
               <Route path="/signup" element={<PublicRoute><Signup /></PublicRoute>} />
               <Route path="/docs" element={<Docs />} />

@@ -8,6 +8,7 @@ import { useAuth } from "../context/AuthContext";
 import { useToast } from "../components/Toast";
 import { loadPrefs, resetPrefs, savePrefs } from "../utils/preferences";
 import Logo from "../components/Logo";
+import UserAvatar from "../components/UserAvatar";
 
 const CANVAS_STYLES = [
   { id: "plain", label: "Plain white", desc: "Clean studio sheet" },
@@ -73,7 +74,8 @@ export default function Settings() {
   const navigate = useNavigate();
   const toast = useToast();
 
-  const [displayName, setDisplayName] = useState(() => user?.name || "");
+  const [draftDisplayName, setDraftDisplayName] = useState(null);
+  const displayName = draftDisplayName ?? (user?.name || "");
   const [prefs, setPrefs] = useState(readInitialPrefs);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -134,6 +136,7 @@ export default function Settings() {
       return;
     }
     setDirty(false);
+    setDraftDisplayName(null);
     setSavedAt(new Date());
     toast?.success("Studio preferences saved");
   };
@@ -141,7 +144,7 @@ export default function Settings() {
   const handleReset = () => {
     const defaults = resetPrefs();
     setPrefs({ ...defaults, editorTheme: "sync" });
-    setDisplayName(user?.name || "");
+    setDraftDisplayName(null);
     setDirty(false);
     setSavedAt(new Date());
     toast?.info("Preferences reset to studio defaults");
@@ -198,7 +201,12 @@ export default function Settings() {
   };
 
   const displayTitle = displayName.trim() || user?.name || "Studio Member";
-  const initial = (displayTitle[0] || "V").toUpperCase();
+  const isGoogleOnly = Boolean(user?.googleLinked) && user?.hasPassword === false;
+  const authMethodLabel = isGoogleOnly
+    ? "Google sign-in"
+    : user?.googleLinked
+      ? "Google + Email"
+      : "Email & Password";
 
   return (
     <div className="vx-settings">
@@ -471,13 +479,24 @@ export default function Settings() {
             <section className="vx-set-id-card" aria-labelledby="set-account-heading">
               <div className="vx-set-id-top">
                 <span className="vx-set-avatar" aria-hidden="true">
-                  {user?.avatar ? <img src={user.avatar} alt="" /> : initial}
+                  <UserAvatar avatar={user?.avatar} name={displayTitle} email={user?.email} />
                 </span>
                 <div>
                   <span className="vx-set-id-tag">ACTIVE MEMBER</span>
                   <h2 id="set-account-heading">{displayTitle}</h2>
                   <p>{user?.email || "studio@voxa.dev"}</p>
                 </div>
+              </div>
+
+              <div className="vx-set-id-auth">
+                <span className="vx-set-id-auth-badge">{authMethodLabel}</span>
+                <p className="vx-set-id-auth-note">
+                  {isGoogleOnly
+                    ? "Signed in through Google with no local Voxa password. Manage your password in your Google Account."
+                    : user?.googleLinked
+                      ? "Your account accepts both Google sign-in and your local email password."
+                      : "Signed in with your Voxa email and password."}
+                </p>
               </div>
 
               <div className="vx-set-id-field">
@@ -488,7 +507,7 @@ export default function Settings() {
                   maxLength={60}
                   value={displayName}
                   onChange={(e) => {
-                    setDisplayName(e.target.value);
+                    setDraftDisplayName(e.target.value);
                     setDirty(true);
                   }}
                   placeholder="Your display name"
@@ -1018,6 +1037,30 @@ export default function Settings() {
           font: 500 12.5px/1.4 var(--font-mono);
           color: #B8B2A9;
           overflow-wrap: anywhere;
+        }
+        .vx-set-id-auth {
+          padding: 12px 14px;
+          border-radius: 10px;
+          border: 1px solid #2D2D33;
+          background: #141418;
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+        }
+        .vx-set-id-auth-badge {
+          align-self: flex-start;
+          padding: 3px 8px;
+          border-radius: 6px;
+          background: var(--lemon);
+          color: var(--ink);
+          font: 700 10.5px/1.2 var(--font-mono);
+          letter-spacing: 0.06em;
+          text-transform: uppercase;
+        }
+        .vx-set-id-auth-note {
+          font-size: 12.5px;
+          line-height: 1.45;
+          color: #D6CFC5;
         }
         .vx-set-id-field { display: flex; flex-direction: column; gap: 6px; }
         .vx-set-id-field label {

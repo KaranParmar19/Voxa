@@ -1,6 +1,10 @@
 import { useEffect, useState, useRef } from 'react';
 import socket from '../services/socket';
-import { MousePointer2 } from 'lucide-react';
+import { AudioLines, MousePointer2 } from 'lucide-react';
+import StudioGlyph from './StudioGlyph';
+
+const tools = new Set(['pencil', 'eraser', 'hand', 'square', 'circle', 'triangle',
+    'arrow', 'text', 'sticky', 'flowchart', 'wireframe', 'comment']);
 
 /* ──────────────────────────────────────────────
    LIVE CURSORS COMPONENT
@@ -9,7 +13,7 @@ import { MousePointer2 } from 'lucide-react';
    to the Fabric.js canvas coordinate system.
 */
 
-export default function LiveCursors({ roomId, viewport, onJump }) {
+export default function LiveCursors({ roomId, viewport, onJump, presence = {} }) {
     const layer = useRef(null);
     const [bounds, setBounds] = useState(null);
     useEffect(() => {
@@ -28,12 +32,13 @@ export default function LiveCursors({ roomId, viewport, onJump }) {
         const timers = timeoutsRef.current;
         const handleCursorMove = (data) => {
             const { socketId, x, y } = data;
-            const user = { name: data.user?.name || data.name || data.user || 'Teammate' };
+            if (!socketId || !Number.isFinite(x) || !Number.isFinite(y)) return;
+            const user = { name: data.user?.name || data.name || (typeof data.user === 'string' && data.user) || 'Teammate' };
             const color = data.color || data.user?.color;
 
             setCursors((prev) => ({
                 ...prev,
-                [socketId]: { x, y, user, color, lastUpdate: Date.now() },
+                [socketId]: { x, y, user, color, userId: data.userId, tool: data.tool },
             }));
 
             // Auto-remove cursor after 3 seconds of inactivity
@@ -41,6 +46,7 @@ export default function LiveCursors({ roomId, viewport, onJump }) {
                 clearTimeout(timers[socketId]);
             }
             timers[socketId] = setTimeout(() => {
+                delete timers[socketId];
                 setCursors((prev) => {
                     const newCursors = { ...prev };
                     delete newCursors[socketId];
@@ -51,6 +57,8 @@ export default function LiveCursors({ roomId, viewport, onJump }) {
 
         const handleUserLeft = (data) => {
             if (data.socketId) {
+                clearTimeout(timers[data.socketId]);
+                delete timers[data.socketId];
                 setCursors(prev => {
                     const next = { ...prev };
                     delete next[data.socketId];
@@ -59,11 +67,17 @@ export default function LiveCursors({ roomId, viewport, onJump }) {
             }
         };
 
+        const clear = () => {
+            Object.values(timers).forEach(clearTimeout);
+            setCursors({});
+        };
+        socket.on('disconnect', clear);
         socket.on('cursor-move', handleCursorMove);
         socket.on('user-left', handleUserLeft);
 
         return () => {
             socket.off('cursor-move', handleCursorMove);
+            socket.off('disconnect', clear);
             socket.off('user-left', handleUserLeft);
             Object.values(timers).forEach(clearTimeout);
         };
@@ -74,7 +88,8 @@ export default function LiveCursors({ roomId, viewport, onJump }) {
             position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 31, overflow: 'hidden'
         }}>
             {Object.entries(cursors).map(([socketId, cursor]) => {
-                if (cursor.x == null || cursor.y == null) return null;
+                const speaking = presence[cursor.userId]?.speaking;
+                const showTool = tools.has(cursor.tool);
 
                 // Calculate position relative to viewport pan/zoom
                 const screenX = (cursor.x * viewport.zoom) + viewport.offsetX;
@@ -147,11 +162,10 @@ export default function LiveCursors({ roomId, viewport, onJump }) {
                             }}
                         />
                         {/* Name Badge */}
-                        <div style={{
+                        <div className="studio-cursor-label" style={{
                             position: 'absolute',
-                            top: screenY > h - 46 ? '-24px' : '18px',
-                            ...(screenX > w - 148 ? { right: '12px' } : { left: '12px' }),
-                            maxWidth: 'min(132px, 42cqw)', overflow: 'hidden', textOverflow: 'ellipsis',
+                            top: screenY > h - 50 ? '-28px' : '18px',
+                            ...(screenX > w - 185 && screenX > w / 2 ? { right: '14px' } : { left: '12px' }),
                             backgroundColor: '#111114',
                             color: '#FFFFFF',
                             padding: '2px 8px',
@@ -164,7 +178,9 @@ export default function LiveCursors({ roomId, viewport, onJump }) {
                             boxShadow: '0 0 0 1px #fff',
                             whiteSpace: 'nowrap',
                         }}>
-                            {cursor.user?.name || 'Anonymous'}
+                            {showTool && <StudioGlyph tool={cursor.tool} />}
+                            <span>{cursor.user.name}</span>
+                            {speaking && <AudioLines size={14} aria-label="Speaking" />}
                         </div>
                     </div>
                 );

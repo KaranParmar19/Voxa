@@ -5,13 +5,48 @@ import {
   Play, Plus, Settings,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useSmoothScroll } from "../context/SmoothScrollContext";
 import { createRoom, joinRoom } from "../services/api";
 import { useToast } from "../components/Toast";
 import LaunchMotionModal from "../components/LaunchMotionModal";
 import Logo from "../components/Logo";
 import RecentRooms from "../components/RecentRooms";
+import UserAvatar from "../components/UserAvatar";
 import VoxaBuddy from "../components/VoxaBuddy";
 import "./dashboard.css";
+
+function RoomSketch({ name }) {
+  return (
+    <div className="room-sketch">
+      <svg viewBox="0 0 240 150" aria-hidden="true" fill="none" stroke="#0c0c0e" strokeWidth="2.6" strokeLinejoin="round" strokeLinecap="round">
+        <g transform="rotate(-6 120 75)">
+          <rect x="32" y="22" width="172" height="119" rx="5" fill="#0c0c0e"/>
+          <rect x="29" y="18" width="172" height="119" rx="5" fill="#ffe600"/>
+          <rect x="26" y="13" width="172" height="119" rx="5" fill="#fffdf8"/>
+          <path d="M27 55H197" strokeWidth="1.5" strokeDasharray="4 4"/>
+          {[49, 74, 99, 124, 149, 174].map(x => <g key={x}>
+            <circle cx={x} cy="20" r="3" fill="#101014"/>
+            <path d={`M${x} 20v-9q0-9 6-6q3 1 3 7`} strokeWidth="3.5"/>
+          </g>)}
+          <path className="sketch-line" pathLength="1" d="M39 103q-9-14 9-21c25-10 21 18 5 10S65 66 83 72"/>
+          <path d="M73 64l11 8-12 5M148 79q10 0 10-13 1 13 11 13-10 0-11 12-1-12-10-12" fill="#ffe600"/>
+        </g>
+        <path d="M15 55l-9-4m12-4-9-12m17 8-1-10"/>
+        <g className="sketch-pencil">
+          <g transform="translate(159 119) rotate(-48)">
+            <path d="M0 0l23-12h85q7 0 7 7V5q0 7-7 7H23Z" fill="#ffe600"/>
+            <path d="M0 0l23-12 4 6-4 6 4 6-4 6Z" fill="#fcd7a2"/>
+            <path d="M0 0l9-5V5Z" fill="#101014"/>
+            <path d="M27-6h60M27 6h60"/>
+            <path d="M86-12h12v24H86Z" fill="#fff"/>
+            <path d="M98-12h10q7 0 7 7V5q0 7-7 7H98Z" fill="#ff8066"/>
+          </g>
+        </g>
+      </svg>
+      <span aria-hidden="true" dir="auto">{name.trim() || "Your sketchbook"}</span>
+    </div>
+  );
+}
 
 function TemplatePrint({ type }) {
   return (
@@ -102,7 +137,7 @@ function Account({ user, logout }) {
         aria-expanded={open} aria-controls={open ? "desk-profile" : undefined}
         aria-label={`Account for ${name}`}>
         <span className="desk-avatar">
-          {user.avatar ? <img src={user.avatar} alt="" /> : name[0].toUpperCase()}
+          <UserAvatar avatar={user.avatar} name={user.name} email={user.email} />
         </span>
         <ChevronDown size={16} aria-hidden="true" />
       </button>
@@ -110,6 +145,9 @@ function Account({ user, logout }) {
         <div className="desk-profile" id="desk-profile">
           <strong>{user.name || "Team member"}</strong>
           <span>{user.email}</span>
+          {user.googleLinked && (
+            <span className="desk-auth-method">Signed in with Google</span>
+          )}
           <Link to="/settings"><Settings size={17} aria-hidden="true" /> Preferences</Link>
           <button type="button" onClick={logout}><LogOut size={17} aria-hidden="true" /> Sign out</button>
         </div>
@@ -154,6 +192,7 @@ function inviteCode(value) {
 
 export default function Dashboard() {
   const { user, logout } = useAuth();
+  const { scrollTo } = useSmoothScroll();
   const navigate = useNavigate();
   const toast = useToast();
   const [roomName, setRoomName] = useState("");
@@ -181,20 +220,24 @@ export default function Dashboard() {
       if (event.key === "/") {
         if (searchInputRef.current) {
           event.preventDefault();
-          searchInputRef.current.focus();
-          searchInputRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+          searchInputRef.current.focus({ preventScroll: true });
+          scrollTo(searchInputRef.current, {
+            offset: -Math.round((window.innerHeight || 800) * 0.35),
+          });
         }
       } else if (event.key === "n" || event.key === "N") {
         if (roomNameRef.current) {
           event.preventDefault();
-          roomNameRef.current.focus();
-          roomNameRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+          roomNameRef.current.focus({ preventScroll: true });
+          scrollTo(roomNameRef.current, {
+            offset: -Math.round((window.innerHeight || 800) * 0.35),
+          });
         }
       }
     }
     document.addEventListener("keydown", handleKeydown);
     return () => document.removeEventListener("keydown", handleKeydown);
-  }, [showTour]);
+  }, [showTour, scrollTo]);
 
   async function openRoom(action, preset = null) {
     if (busy || (action === "join" && !roomCode)) return;
@@ -245,9 +288,13 @@ export default function Dashboard() {
             e.preventDefault();
             openRoom("create");
           }}>
-            <VoxaBuddy variant="surfer" className="desk-mascot" loading="eager" />
-            <h2>New room.</h2>
-            <p>Start with a blank whiteboard.</p>
+            <div className="sketch-intro">
+              <div>
+                <h2>New room.</h2>
+                <p>Start with a blank whiteboard.</p>
+              </div>
+              <RoomSketch name={roomName} />
+            </div>
             <div className="desk-entry">
               <input ref={roomNameRef} aria-label="Room name (optional)" placeholder="Room name (optional)"
                 maxLength={100} value={roomName} onChange={(e) => setRoomName(e.target.value)} />

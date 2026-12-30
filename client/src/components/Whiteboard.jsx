@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import * as fabric from 'fabric';
-import { motion as Motion, AnimatePresence, MotionConfig } from 'framer-motion';
+import { motion as Motion, MotionConfig } from 'framer-motion';
+import BoardTour from './BoardTour';
 import {
     Pencil, Trash2, Moon, Sun, Minus, Plus, Copy, Clipboard, ArrowUp, ArrowDown,
     Layout, StickyNote,
-    Undo2, Redo2, Play, Sparkles, X, Grid3X3, Download, Keyboard,
+    Undo2, Redo2, Play, Sparkles, Grid3X3, Download, Keyboard,
     Maximize2, RotateCcw, FileImage, FileCode2
 } from 'lucide-react';
 import { paintLinks, boardPaths, fitBoard } from '../utils/boardLinks';
+import { resolveAssetUrl } from '../services/api';
 import socket from '../services/socket';
 import { initSnapping } from '../utils/snapping';
 import { useAuth } from '../context/AuthContext';
@@ -15,6 +17,8 @@ import StudioGlyph from './StudioGlyph';
 import surfer from '../assets/studio/surfer.webp';
 import LiveCursors from './LiveCursors';
 import ContextualToolbar from './ContextualToolbar';
+import BoardPins from './BoardPins';
+import { objectAnchor } from '../utils/objectAnchor';
 import useImageUpload from '../hooks/useImageUpload';
 
 /* ──────────────────────────────────────────────
@@ -129,7 +133,11 @@ const readInitialGridMode = () => {
     return 'plain';
 };
 
-export default function Whiteboard({ roomId, onError, active = true, readOnly = false, followingId, initialData, isDarkMode, onToggleTheme, onOpenShortcuts }) {
+export default function Whiteboard({ roomId, onError, active = true, readOnly: viewer = false, followingId, presence, initialData, isDarkMode, onToggleTheme, onOpenShortcuts, threads, presenting, onTogglePresentation, modeActive }) {
+    const [localTour, setLocalTour] = useState(false);
+    const isPresenting = presenting ?? localTour;
+    const readOnly = viewer || isPresenting;
+    const startTour = onTogglePresentation || (() => setLocalTour(true));
     const { user } = useAuth();
     const canvasRef = useRef(null);
     const wrapperRef = useRef(null);
@@ -166,7 +174,6 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
     const [wireframePreset, setWireframePreset] = useState('mobile');
     const wireframePresetRef = useRef(wireframePreset);
     useEffect(() => { wireframePresetRef.current = wireframePreset; }, [wireframePreset]);
-    const [isPresenting, setIsPresenting] = useState(false);
     const undoStackRef = useRef([]);
     const redoStackRef = useRef([]);
     const [historyCounts, setHistoryCounts] = useState({ undo: 0, redo: 0 });
@@ -209,18 +216,51 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
     const remotePathsRef = useRef({});
 
     // Live Cursors
-    const [, setCursors] = useState({});
     const remoteSelectionsRef = useRef({});
     // Invalidate unfinished Fabric image/group loads when a newer mutation arrives.
     const loadingObjects = useRef(new Map());
-    const applyVp = (c, vp) => {
+    const applyVp = useCallback((c, vp) => {
         if (!c || c.disposed || c.destroyed) return;
         c.setViewportTransform([vp.zoom, 0, 0, vp.zoom, vp.offsetX, vp.offsetY]);
         c.calcOffset();
         c.requestRenderAll();
         setViewport(vp);
+    }, []);
 
-    };
+    const savedView = useRef(null);
+    const broadcastStage = useCallback(view => {
+        const stage = wrapperRef.current;
+        if (!stage) return;
+        socket.emit('viewport-change', { roomId, viewport: {
+            ...view, stageWidth: stage.clientWidth, stageHeight: stage.clientHeight,
+        } });
+    }, [roomId]);
+
+    useEffect(() => {
+        const answer = request => {
+            if (request.roomId === roomId && savedView.current) broadcastStage(viewportRef.current);
+        };
+        socket.on('request-stage', answer);
+        return () => socket.off('request-stage', answer);
+    }, [roomId, broadcastStage]);
+
+    const showTourView = useCallback(next => {
+        if (!canvas || canvas.disposed) return;
+        savedView.current ??= { viewport: viewportRef.current, fit: autoFrame.current };
+        autoFrame.current = false;
+        viewportRef.current = next;
+        applyVp(canvas, next);
+        broadcastStage(next);
+    }, [canvas, broadcastStage, applyVp]);
+    const restoreTourView = useCallback(() => {
+        const saved = savedView.current;
+        savedView.current = null;
+        if (!saved || !canvas || canvas.disposed) return;
+        autoFrame.current = saved.fit;
+        viewportRef.current = saved.viewport;
+        applyVp(canvas, saved.viewport);
+        socket.emit('viewport-change', { roomId, viewport: saved.viewport });
+    }, [canvas, roomId, applyVp]);
 
     const vpEmitTimer = useRef(0);
     const emitVp = useCallback((vp) => {
@@ -228,8 +268,9 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
         const now = Date.now();
         if (now - vpEmitTimer.current < 30) return;
         vpEmitTimer.current = now;
-        socket.emit('viewport-change', { roomId, viewport: vp });
-    }, [roomId]);
+        if (savedView.current) broadcastStage(vp);
+        else socket.emit('viewport-change', { roomId, viewport: vp });
+    }, [roomId, broadcastStage]);
 
     const resetBoard = useCallback(() => {
         loadingObjects.current.clear();
@@ -249,7 +290,15 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
     const restoreObjects = useCallback((board, entries, frame = false) => {
         const loads = loadingObjects.current;
         const tasks = entries.map(async entry => {
-            const data = entry.object || entry;
+            const rawData = entry.object || entry;
+            const data =
+                rawData && (rawData.src || rawData._imageUrl)
+                    ? {
+                          ...rawData,
+                          ...(rawData.src ? { src: resolveAssetUrl(rawData.src) } : {}),
+                          ...(rawData._imageUrl ? { _imageUrl: resolveAssetUrl(rawData._imageUrl) } : {}),
+                      }
+                    : rawData;
             const token = Symbol();
             loads.set(data.id, token);
             try {
@@ -568,6 +617,10 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
     const handleReturnToContent = useCallback(() => {
         if (!canvas) return;
         const objects = canvas.getObjects();
+        if (savedView.current) {
+            showTourView(objects.length ? fitBoard(canvas) : { zoom: 1, offsetX: 0, offsetY: 0 });
+            return;
+        }
         const { zoom: targetZoom, offsetX: targetOffsetX, offsetY: targetOffsetY } =
             objects.length ? fitBoard(canvas) : { zoom: 1, offsetX: 0, offsetY: 0 };
 
@@ -579,7 +632,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
         const easeOutQuart = (t) => 1 - Math.pow(1 - t, 4);
 
         const animateVp = (now) => {
-            if (canvas.disposed || canvas.destroyed) return;
+            if (canvas.disposed || canvas.destroyed || savedView.current) return;
             const elapsed = now - startTime;
             const progress = Math.min(elapsed / duration, 1);
             const ease = easeOutQuart(progress);
@@ -601,7 +654,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
             }
         };
         requestAnimationFrame(animateVp);
-    }, [canvas, emitVp]);
+    }, [canvas, emitVp, applyVp, showTourView]);
 
     /* ═══════════════════════════════════════════
        FABRIC STENCIL, FLOWCHART & COMMENT BUILDERS
@@ -1069,6 +1122,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
 
         // Force IText editing inside groups on double click
         const handleDblClick = (opt) => {
+            if (toolRef.current === 'hand') return;
             let target = opt.target;
             // Fabric 7 supports subTargets for groups with subTargetCheck = true
             if (opt.subTargets && opt.subTargets.length > 0) {
@@ -1158,14 +1212,9 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
         socket.on('delete-object', handleDeleteObject);
 
         // --- Live Cursors ---
-        const handleCursorMove = ({ socketId, x, y, name, color, userId }) => {
-            setCursors(prev => ({
-                ...prev,
-                [socketId]: { x, y, name, color }
-            }));
-
+        const handleCursorMove = ({ x, y, userId }) => {
             // Follow Mode: Pan viewport to center on this user's cursor
-            if (followingIdRef.current && userId === followingIdRef.current && Number.isFinite(x) && Number.isFinite(y)) {
+            if (followingIdRef.current && userId === followingIdRef.current && !viewportRef.current.stageWidth && Number.isFinite(x) && Number.isFinite(y)) {
                 const zoom = viewportRef.current.zoom;
                 viewportRef.current = {
                     zoom, offsetX: canvas.getWidth() / 2 - x * zoom, offsetY: canvas.getHeight() / 2 - y * zoom,
@@ -1175,11 +1224,6 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
         };
         const handleUserLeft = ({ socketId }) => {
             handleRemoteEnd({ socketId });
-            setCursors(prev => {
-                const newCursors = { ...prev };
-                delete newCursors[socketId];
-                return newCursors;
-            });
             // Clear their selections
             const prevSel = remoteSelectionsRef.current[socketId]?.objectIds || [];
             if (prevSel.length) {
@@ -1220,31 +1264,28 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
         };
         socket.on('selection-change', handleRemoteSelection);
 
-        const staleInterval = setInterval(() => {
-            // we could clean up cursors here if needed, but skipping for now to keep it simple.
-        }, 10000);
-
-        const handleCanvasMouseMove = (opt) => {
-            if (!opt.e) return;
-            const pointer = canvas.getScenePoint(opt.e);
-
-            // Generate a simple hash from user ID to pick a consistent color
-            let hash = 0;
-            const idStr = user?._id || '';
-            for (let i = 0; i < idStr.length; i++) {
-                hash = idStr.charCodeAt(i) + ((hash << 5) - hash);
-            }
-            const userColor = TEAM_INKS[Math.abs(hash) % TEAM_INKS.length];
-
-            socket.emit('cursor-move', {
-                roomId,
-                x: pointer.x,
-                y: pointer.y,
-                name: user?.name || 'Anonymous',
-                color: userColor,
-                userId: user?._id
-            });
+        // The pencil uses a separate pointer layer, so Fabric never sees its movement.
+        const pencilLayer = activeCanvasRef.current;
+        let hash = 0;
+        for (const char of user?._id || '') hash = char.charCodeAt(0) + ((hash << 5) - hash);
+        const cursorColor = TEAM_INKS[Math.abs(hash) % TEAM_INKS.length];
+        let lastSent = -Infinity;
+        let trailing;
+        const sendPoint = ({ x, y }) => {
+            if (!socket.connected) return;
+            lastSent = performance.now();
+            (socket.volatile ?? socket).emit('cursor-move', { roomId, x, y, color: cursorColor, tool: toolRef.current });
         };
+        const trackPointer = event => {
+            if (!event || !socket.connected) return;
+            const point = canvas.getScenePoint(event);
+            const wait = 40 - (performance.now() - lastSent);
+            clearTimeout(trailing);
+            if (wait <= 0) sendPoint(point);
+            else trailing = setTimeout(() => sendPoint(point), wait);
+        };
+        const handleCanvasMouseMove = opt => trackPointer(opt.e);
+        pencilLayer?.addEventListener('pointermove', trackPointer);
         canvas.on('mouse:move', handleCanvasMouseMove);
 
         const handleGlobalEnd = () => {
@@ -1283,7 +1324,8 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
             socket.off('user-disconnected', handleUserLeft);
             socket.off('user-left', handleUserLeft);
             socket.off('selection-change', handleRemoteSelection);
-            clearInterval(staleInterval);
+            clearTimeout(trailing);
+            pencilLayer?.removeEventListener('pointermove', trackPointer);
             window.removeEventListener('mouseup', handleGlobalEnd);
             window.removeEventListener('blur', handleGlobalEnd);
             Object.values(remotePathsRef.current).forEach(r => r.lines.forEach(l => canvas.remove(l)));
@@ -1427,12 +1469,21 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
             if (!followingIdRef.current || followingIdRef.current !== vp.userId) return;
             autoFrame.current = false;
             if (![vp.zoom, vp.offsetX, vp.offsetY].every(Number.isFinite) || vp.zoom <= 0) return;
-            viewportRef.current = vp;
-            applyVp(canvas, vp);
+            const next = { zoom: vp.zoom, offsetX: vp.offsetX, offsetY: vp.offsetY };
+            if (Number.isFinite(vp.stageWidth) && Number.isFinite(vp.stageHeight) && vp.stageWidth > 0 && vp.stageHeight > 0) {
+                const scale = Math.min(canvas.getWidth() / vp.stageWidth, canvas.getHeight() / vp.stageHeight);
+                next.zoom = Math.max(.1, Math.min(8, scale * vp.zoom));
+                next.offsetX = canvas.getWidth() / 2 + (vp.offsetX - vp.stageWidth / 2) * next.zoom / vp.zoom;
+                next.offsetY = canvas.getHeight() / 2 + (vp.offsetY - vp.stageHeight / 2) * next.zoom / vp.zoom;
+                next.stageWidth = vp.stageWidth;
+            }
+            viewportRef.current = next;
+            applyVp(canvas, next);
         };
         socket.on('viewport-change', handler);
+        if (followingId) socket.emit('request-stage', { roomId, presenter: followingId });
         return () => socket.off('viewport-change', handler);
-    }, [canvas]);
+    }, [canvas, followingId, roomId]);
 
     /* ═══ Brush settings ═══ */
     useEffect(() => {
@@ -1745,24 +1796,28 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
             if (commandId === 'view-grid-cycle') cycleGridMode();
             if (commandId === 'action-clear') handleClearWithNativeConfirm();
             if (commandId === 'action-template') loadSprintTemplateRef.current?.();
-            if (commandId === 'action-present') setIsPresenting(prev => !prev);
+            if (commandId === 'action-present' && presenting == null) setLocalTour(prev => !prev);
             if (commandId === 'action-export') handleExportPng();
             if (commandId === 'action-export-svg') handleExportSvg();
         };
 
         window.addEventListener('voxa-command', handleCommand);
         return () => window.removeEventListener('voxa-command', handleCommand);
-    }, [canvas, roomId, readOnly, cycleGridMode, handleClearWithNativeConfirm, handleResetZoom, handleReturnToContent, handleZoom, handleExportPng, handleExportSvg]);
+    }, [canvas, roomId, readOnly, presenting, cycleGridMode, handleClearWithNativeConfirm, handleResetZoom, handleReturnToContent, handleZoom, handleExportPng, handleExportSvg]);
 
     /* ═══ Keyboard shortcuts ═══ */
     useEffect(() => {
         const onKey = (e) => {
+            if (document.querySelector('dialog[open], .studio-shortcuts-backdrop')) return;
+            if (modeActive && e.key === 'Escape') return;
+            if (e.shiftKey && ['p', 'f'].includes(e.key.toLowerCase()) && presenting != null) return;
+            if (localTour && (e.key === 'Escape' || (e.shiftKey && e.key === 'P'))) return setLocalTour(false);
             if (!active || readOnly || !canvas || e.defaultPrevented) return;
             if (e.key === ' ' && e.target?.closest?.('button')) return;
             if (e.target?.closest?.('input, textarea, select, [contenteditable], .monaco-editor, [role="dialog"]')) return;
             if (canvas.getActiveObject()?.isEditing || e.altKey) return;
             if ((e.ctrlKey || e.metaKey) && !['z', 'y', 'delete', 'backspace', 'c', 'v'].includes(e.key.toLowerCase())) return;
-            if (e.shiftKey && e.key === 'P') return setIsPresenting(prev => !prev);
+            if (e.shiftKey && e.key === 'P') return setLocalTour(true);
             if (e.shiftKey && e.key === 'T') return loadSprintTemplateRef.current?.();
             if (e.shiftKey && e.code === 'Digit1') return handleReturnToContent();
             if (e.shiftKey && e.code === 'Digit0') return handleResetZoom();
@@ -1824,7 +1879,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [canvas, active, readOnly, roomId, cycleGridMode, handleUndo, handleRedo, handleResetZoom, handleReturnToContent, handleCopy, handleClearWithNativeConfirm, syncHistory]);
+    }, [canvas, active, readOnly, modeActive, presenting, localTour, roomId, cycleGridMode, handleUndo, handleRedo, handleResetZoom, handleReturnToContent, handleCopy, handleClearWithNativeConfirm, syncHistory]);
 
     // Image Upload Handlers
     const { handleDragOver, handleDrop, handlePaste: handleImagePaste } = useImageUpload({
@@ -1858,6 +1913,30 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
 
     const menuActions = { handleCopy, handlePaste, handleBringForward, handleSendBackward, handleDelete };
 
+    const { boardJump: jump, toast, setBoardJump } = threads || {};
+    useEffect(() => {
+        if (!jump || !active || !canvas || restoring) return;
+        // Wait for the previously hidden board to regain its pane dimensions.
+        const frame = requestAnimationFrame(() => {
+            setBoardJump(null);
+            const object = canvas.getObjects().find(item => item.id === jump.id);
+            if (!object) {
+                toast('This object is no longer on the board. The discussion is still in chat.', 'warning');
+                return;
+            }
+            const box = object.getBoundingRect();
+            const zoom = Math.max(.1, Math.min(1.5, canvas.getWidth() * .6 / Math.max(1, box.width),
+                canvas.getHeight() * .6 / Math.max(1, box.height)));
+            autoFrame.current = false;
+            viewportRef.current = {
+                zoom, offsetX: canvas.getWidth() / 2 - (box.left + box.width / 2) * zoom,
+                offsetY: canvas.getHeight() / 2 - (box.top + box.height / 2) * zoom,
+            };
+            applyVp(canvas, viewportRef.current);
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [jump, active, canvas, restoring, toast, setBoardJump]);
+
     const activeGridMeta = GRID_MODES.find(g => g.id === gridMode) || GRID_MODES[0];
     const gridCell = Math.max(12, Math.round(24 * vp.zoom));
     const gridStyle = gridMode === 'dot'
@@ -1879,13 +1958,15 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
         }}>
             {/* Canvas Grid Layer (Plain White / Subtle Dot / Blueprint Grid) */}
             <div className="board-grid-layer" data-grid={gridMode} style={gridStyle} aria-hidden="true" />
-            <LiveCursors roomId={roomId} viewport={vp} onJump={(x, y) => {
+            <LiveCursors key={roomId} roomId={roomId} viewport={vp} presence={presence} onJump={(x, y) => {
                 if (!canvas) return;
                 const zoom = viewportRef.current.zoom;
                 viewportRef.current = { zoom, offsetX: canvas.getWidth() / 2 - x * zoom, offsetY: canvas.getHeight() / 2 - y * zoom };
                 applyVp(canvas, viewportRef.current);
             }} />
+            {active && !isPresenting && threads?.pins.size > 0 && <BoardPins canvas={canvas} threads={threads} />}
             {!readOnly && !isPresenting && <ContextualToolbar
+                onThread={threads && (object => threads.open(objectAnchor(object)))}
                 canvas={canvas}
                 isDarkMode={dm}
                 onDelete={handleDelete}
@@ -2281,7 +2362,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
                 <ToolBtn onClick={loadSprintTemplate} title="Load Sprint & Wireframe Template">
                     <Sparkles size={16} color={dm ? "#ff9878" : "#b72b0e"} />
                 </ToolBtn>
-                <ToolBtn onClick={() => setIsPresenting(true)} title="Presentation Mode">
+                <ToolBtn onClick={startTour} title="Presentation Mode">
                     <Play size={16} color={dm ? "#73e3be" : "#06684c"} />
                 </ToolBtn>
 
@@ -2360,53 +2441,13 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
                 </div>
             )}
 
-            {/* ══════ PRESENTATION MODE HUD ══════ */}
-            <AnimatePresence>
-                {isPresenting && (
-                    <Motion.div
-                        initial={{ opacity: 0, y: 20 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: 20 }}
-                        style={{
-                            position: 'absolute', bottom: '108px', left: '50%', transform: 'translateX(-50%)',
-                            zIndex: 60, display: 'flex', alignItems: 'center', gap: '12px',
-                            padding: '8px 14px', borderRadius: '9999px',
-                            backgroundColor: '#0F172A', color: '#FFFFFF',
-                            border: '1px solid rgba(255,255,255,0.14)',
-                            boxShadow: '0 12px 32px rgba(15,23,42,0.28)',
-                        }}
-                    >
-                        <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#10B981', boxShadow: '0 0 8px #10B981' }} />
-                        <span style={{ fontSize: '12px', fontWeight: 600, letterSpacing: '0.04em' }}>Presentation Mode</span>
-                        <button
-                            onClick={() => {
-                                const nv = { zoom: 1, offsetX: 0, offsetY: 0 };
-                                viewportRef.current = nv; applyVp(canvas, nv); emitVp(nv);
-                            }}
-                            style={{
-                                padding: '4px 10px', borderRadius: '9999px', border: '1px solid rgba(255,255,255,0.18)',
-                                background: 'rgba(255,255,255,0.08)', color: '#E2E8F0', fontSize: '11px', fontWeight: 600, cursor: 'pointer',
-                            }}
-                        >
-                            Reset View
-                        </button>
-                        <button
-                            onClick={() => setIsPresenting(false)}
-                            style={{
-                                display: 'inline-flex', alignItems: 'center', gap: '4px',
-                                padding: '4px 10px', borderRadius: '9999px', border: 'none',
-                                background: '#EF4444', color: '#FFFFFF', fontSize: '11px', fontWeight: 600, cursor: 'pointer',
-                            }}
-                        >
-                            <X size={12} /> Exit
-                        </button>
-                    </Motion.div>
-                )}
-            </AnimatePresence>
+            {isPresenting && canvas && !restoring && (
+                <BoardTour canvas={canvas} show={showTourView} restore={restoreTourView} />
+            )}
 
             {/* ══════ RETURN TO CONTENT OVERLAY (BOTTOM CENTER) ══════ */}
             {
-                isLost && (
+                isLost && !isPresenting && (
                     <div style={{
                         position: 'absolute', bottom: '24px', left: '50%', transform: 'translateX(-50%)',
                         zIndex: 40, pointerEvents: 'none', animation: 'fade-up 0.4s cubic-bezier(0.16,1,0.3,1)'
@@ -2476,7 +2517,7 @@ export default function Whiteboard({ roomId, onError, active = true, readOnly = 
 
             {/* ══════ CONTEXT MENU ══════ */}
             {
-                contextMenu && (
+                contextMenu && !readOnly && (
                     <div style={{
                         position: 'fixed',
                         left: Math.min(contextMenu.x, window.innerWidth - 160),

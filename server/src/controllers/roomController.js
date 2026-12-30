@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { validObjectId } from '../services/threadAnchor.js';
 import { roomTemplate } from '../services/roomTemplates.js';
 import Room from '../models/Room.js';
 import Message from '../models/Message.js';
@@ -89,12 +90,18 @@ export const joinRoom = async (req, res) => {
     }
 };
 
+const roomIdCandidates = (rawId) => {
+    const trimmed = String(rawId || '').trim();
+    const upper = trimmed.toUpperCase();
+    return trimmed === upper ? [trimmed] : [trimmed, upper];
+};
+
 // @desc    Get room details
 // @route   GET /api/rooms/:roomId
 // @access  Private
 export const getRoom = async (req, res) => {
     try {
-        const room = await Room.findOne({ roomId: req.params.roomId, isActive: true })
+        const room = await Room.findOne({ roomId: { $in: roomIdCandidates(req.params.roomId) }, isActive: true })
             .populate('host', 'name email avatar')
             .populate('participants', 'name email avatar');
 
@@ -136,7 +143,7 @@ export const getMyRooms = async (req, res) => {
 // @access  Private
 export const deleteRoom = async (req, res) => {
     try {
-        const room = await Room.findOne({ roomId: req.params.roomId });
+        const room = await Room.findOne({ roomId: { $in: roomIdCandidates(req.params.roomId) } });
         if (!room) return res.status(404).json({ message: 'Room not found' });
 
         // Remove user from participants
@@ -147,7 +154,7 @@ export const deleteRoom = async (req, res) => {
         if (room.participants.length === 0) {
             await Room.deleteOne({ _id: room._id });
             // Also clean up messages for the deleted room
-            await Message.deleteMany({ roomId: req.params.roomId });
+            await Message.deleteMany({ roomId: room.roomId });
         } else {
             await room.save();
         }
@@ -190,12 +197,25 @@ export const deleteAllRooms = async (req, res) => {
 // @access  Private
 export const getMessages = async (req, res) => {
     try {
-        const { roomId } = req.params;
-        if (!await Room.exists({ roomId, participants: req.user._id, isActive: true })) {
+        const roomDoc = await Room.findOne({
+            roomId: { $in: roomIdCandidates(req.params.roomId) },
+            participants: req.user._id,
+            isActive: true,
+        }).select('roomId').lean();
+        if (!roomDoc) {
             return res.status(403).json({ message: 'Join this room first.' });
         }
+        const roomId = roomDoc.roomId;
         const limit = Math.max(1, Math.min(Number.parseInt(req.query.limit, 10) || 50, 100));
         const query = { roomId };
+        if (req.query.pins === '1') {
+            const pins = await Message.distinct('anchor.objectId', { roomId, 'anchor.objectId': { $exists: true } });
+            return res.json({ pins });
+        }
+        if (req.query.objectId !== undefined) {
+            if (!validObjectId(req.query.objectId)) return res.status(400).json({ message: 'Invalid board object.' });
+            query['anchor.objectId'] = req.query.objectId;
+        }
         if (req.query.before) {
             const [date, id] = String(req.query.before).split('|');
             const time = new Date(date);
