@@ -6,7 +6,6 @@ import { mockSocket } from '../mocks/mockSocket';
 import Chat from '../../components/Chat';
 import Room from '../../pages/Room';
 import useVoiceChat from '../../hooks/useVoiceChat';
-import * as apiModule from '../../services/api';
 
 // Helper component to test useVoiceChat hook
 function VoiceTestComponent({ roomId, user }) {

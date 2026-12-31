@@ -5,7 +5,7 @@ export const setupWandboxMock = (scenario = 'success', customData = {}) => {
 
   global.fetch = vi.fn(async (url, options) => {
     if (typeof url === 'string' && url.includes('wandbox.org/api/compile.json')) {
-      const body = options?.body ? JSON.parse(options.body) : {};
+      if (options?.body) JSON.parse(options.body);
 
       switch (scenario) {
         case 'stderr_warn':

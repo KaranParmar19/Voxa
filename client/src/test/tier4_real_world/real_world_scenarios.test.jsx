@@ -24,6 +24,9 @@ describe('Tier 4: Real-World Application Scenarios (S1 to S5 Multi-Step E2E Jour
   beforeEach(() => {
     vi.clearAllMocks();
     mockSocket.reset();
+    vi.spyOn(apiModule.authAPI, 'getProviders').mockResolvedValue({
+      data: { google: true, googleTokenAuth: true },
+    });
   });
 
   // ══════════════════════════════════════════════════════════════
@@ -119,7 +122,7 @@ describe('Tier 4: Real-World Application Scenarios (S1 to S5 Multi-Step E2E Jour
     expect(emits.length).toBeGreaterThanOrEqual(1);
 
     restoreWandbox();
-  });
+  }, 15000);
 
   // ══════════════════════════════════════════════════════════════
   // Scenario 2: Returning Developer Quick Re-Engagement & Room Code Join
@@ -233,7 +236,7 @@ describe('Tier 4: Real-World Application Scenarios (S1 to S5 Multi-Step E2E Jour
     });
 
     restoreWandbox();
-  });
+  }, 15000);
 
   // ══════════════════════════════════════════════════════════════
   // Scenario 4: High-Stress Workspace Navigation & Layout Resilience

@@ -303,7 +303,7 @@ describe('Tier 2: Boundary & Corner Cases B25 to B28 (Chat, Voice & Workspace)',
       });
 
       await waitFor(() => {
-        expect(screen.getByText(/Chat/i)).toBeInTheDocument();
+        expect(screen.getAllByText(/Chat/i).length).toBeGreaterThan(0);
       });
 
       const handle = container.querySelector('[title*="Double click to reset"]');

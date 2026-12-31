@@ -459,7 +459,7 @@ describe('Tier 1: Features F16 to F21 (Advanced Whiteboard Subsystems)', () => {
 
     it('T1.20.3: interaction-end commits final stroke and cleans active buffer', () => {
       let isCommitted = false;
-      mockSocket.on('interaction-end', (data) => {
+      mockSocket.on('interaction-end', () => {
         isCommitted = true;
       });
 

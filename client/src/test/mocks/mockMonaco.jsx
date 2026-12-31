@@ -30,7 +30,7 @@ export class MockMonacoModel {
     };
   }
 
-  pushEditOperations(beforeCursorState, editOperations, cursorStateComputer) {
+  pushEditOperations(beforeCursorState, editOperations) {
     for (const op of editOperations) {
       if (op.text !== undefined) {
         this.setValue(op.text);
@@ -122,23 +122,20 @@ export const MockMonacoEditor = ({
   defaultValue,
   onMount,
   onChange,
-  options,
 }) => {
   const [val, setVal] = React.useState(value || defaultValue || '');
-  const editorRef = useRef(null);
-
-  if (!editorRef.current) {
-    editorRef.current = new MockEditorInstance(val);
-    editorRef.current.getModel().onDidChangeContent(() => {
-      setVal(editorRef.current.getValue());
-    });
-  }
+  const [editorInstance] = React.useState(() => new MockEditorInstance(value || defaultValue || ''));
+  const editorRef = useRef(editorInstance);
 
   useEffect(() => {
+    const sub = editorInstance.getModel().onDidChangeContent(() => {
+      setVal(editorInstance.getValue());
+    });
     if (onMount) {
-      onMount(editorRef.current, mockMonacoNamespace);
+      onMount(editorInstance, mockMonacoNamespace);
     }
-  }, [onMount]);
+    return () => sub.dispose();
+  }, [editorInstance, onMount]);
 
   return (
     <div

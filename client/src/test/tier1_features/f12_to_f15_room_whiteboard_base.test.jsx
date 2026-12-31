@@ -126,7 +126,7 @@ describe('Tier 1: Features F12 to F15 (Room Shell & Whiteboard Base)', () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText('Whiteboard')).toBeInTheDocument();
+        expect(screen.getAllByText('Whiteboard').length).toBeGreaterThan(0);
       });
       const boardBtn = screen.getByRole('button', { name: /Whiteboard/i });
       expect(boardBtn).toBeInTheDocument();

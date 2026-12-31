@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 const U = (id) =>
   `https://images.unsplash.com/${id}?auto=format&fit=crop&w=1080&h=1520&q=85`;
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const VOXA_STUDIO_CARDS = [
   { image: U("photo-1551808290-73c0fba381ce"), title: "Canvas v7", subtitle: "INFINITE BOARD" },
   { image: U("photo-1659390048264-9e4103d8c0b4"), title: "Monaco Sync", subtitle: "YJS CRDT ENGINE" },
@@ -950,7 +951,9 @@ export default function CardRibbon3D(props) {
           try {
             paintCard(ctx, TW, TH, item, no, img, q.showLabels);
             upload(i);
-          } catch {}
+          } catch {
+            // Ignore cross-origin canvas upload failures
+          }
         };
         img.src = src;
       });

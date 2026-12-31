@@ -2,7 +2,6 @@ import { simulateYjsInitialSync } from '../utils/yjsSimulation';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import * as fabric from 'fabric';
 import { renderWithProviders } from '../utils/renderWithProviders';
 import { mockSocket } from '../mocks/mockSocket';
 import { setupWandboxMock } from '../mocks/mockWandbox';

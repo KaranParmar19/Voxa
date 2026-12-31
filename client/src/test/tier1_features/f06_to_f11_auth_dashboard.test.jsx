@@ -482,7 +482,7 @@ describe('Tier 1: Features F06 to F11 (Auth & Dashboard)', () => {
     });
 
     it('T1.11.3: verifies clean 2-card action layout', async () => {
-      const { container } = renderWithProviders(<Dashboard />, {
+      renderWithProviders(<Dashboard />, {
         route: '/dashboard',
         user: mockUser,
       });

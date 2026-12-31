@@ -275,7 +275,7 @@ describe('Tier 2: Boundary & Corner Cases B16 to B21 (Advanced Whiteboard)', () 
     it('T2.18.5: supports dark mode styling flag cleanly', async () => {
       mockCanvas.getActiveObject.mockReturnValue(mockActiveObject);
 
-      const { container } = renderWithProviders(
+      renderWithProviders(
         <ContextualToolbar
           canvas={mockCanvas}
           isDarkMode={true}

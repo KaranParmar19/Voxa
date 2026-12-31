@@ -1,5 +1,4 @@
 import { EventEmitter } from 'events';
-import { vi } from 'vitest';
 
 export class MockSimplePeer extends EventEmitter {
   constructor(options = {}) {

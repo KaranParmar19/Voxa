@@ -23,7 +23,7 @@ vi.mock('@monaco-editor/react', () => ({
 
 vi.mock('y-monaco', () => ({
   MonacoBinding: class {
-    constructor(ytext, model, editors, awareness) {
+    constructor(ytext, model) {
       this.ytext = ytext;
       this.model = model;
       this.destroy = vi.fn();

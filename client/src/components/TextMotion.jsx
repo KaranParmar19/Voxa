@@ -1,40 +1,33 @@
 import { startTransition, useEffect, useId, useMemo, useRef, useState } from "react";
+// eslint-disable-next-line no-unused-vars
 import { motion, useReducedMotion } from "framer-motion";
 import "./TextMotion.css";
 
 function useSafeInView(ref, threshold, once, enabled) {
-  const [inView, setInView] = useState(
-    () => !enabled || typeof IntersectionObserver === "undefined"
-  );
+  const [observedInView, setObservedInView] = useState(false);
+  const immediate = !enabled || typeof IntersectionObserver === "undefined";
 
   useEffect(() => {
-    if (!enabled) {
-      setInView(true);
-      return;
-    }
-    if (typeof IntersectionObserver === "undefined") {
-      setInView(true);
-      return;
-    }
+    if (immediate) return;
     const node = ref.current;
     if (!node) return;
     const observer = new IntersectionObserver(
       (entries) => {
         const visible = entries.some((entry) => entry.isIntersecting);
         if (visible) {
-          setInView(true);
+          setObservedInView(true);
           if (once) observer.disconnect();
         } else if (!once) {
-          setInView(false);
+          setObservedInView(false);
         }
       },
       { threshold }
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [ref, threshold, once, enabled]);
+  }, [ref, threshold, once, immediate]);
 
-  return inView;
+  return immediate || observedInView;
 }
 
 const BASE = {
@@ -65,6 +58,7 @@ const BASE = {
 };
 
 /** All 37 TextMotion presets grouped by family, tuned for crisp 60fps compositing. */
+// eslint-disable-next-line react-refresh/only-export-components
 export const TEXT_MOTION_PRESETS = {
   // Movement
   fade: { y: 18, duration: 0.56, stagger: 0.032 },

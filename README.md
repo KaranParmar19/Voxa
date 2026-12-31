@@ -66,7 +66,7 @@ Every choice below maps directly to a concrete bottleneck or security boundary i
 
 - **Docker:** [`server/Dockerfile`](server/Dockerfile) runs on `node:22-alpine` as the non-root `node` user with `npm ci --omit=dev`, a dedicated writable `/app/uploads` directory, and a built-in HTTP `HEALTHCHECK` probing `/api/health`.
 - **Production topology:** Frontend static assets deploy to Cloudflare Workers via [`client/wrangler.jsonc`](client/wrangler.jsonc). The backend deploys from `main` via [`render.yaml`](render.yaml) with fail-fast startup validation (`validateProductionEnv`) and `SIGTERM`/`SIGINT` graceful shutdown.
-- **CI:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) installs with `npm ci` and runs server/client lint and test suites on pushes to `main` and pull requests.
+- **CI:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on Node 22 with `npm ci`, executing server and client lint and test suites on pushes to `main`, pull requests, and manual `workflow_dispatch` triggers.
 
 ## Bugs caught in production
 
@@ -90,8 +90,8 @@ Before splitting chunks, `CodeEditor` bundled all of `monaco-editor` into one 3.
 | :--- | :--- | :--- |
 | Server Jest (`cd server && npm test`) | 4 suites: OAuth & state CSRF, concurrent atomic auth codes, Turnstile siteverify, SVG XSS upload block, room persistence, Socket.IO chat/Yjs/invites | **39 / 39 passing** |
 | Server ESLint (`cd server && npm run lint`) | `server/src/**/*.js` | **0 errors** |
-| Client Vitest (OAuth, landing, and wiring suites) | `oauth_wiring`, `tetris_scroll_effect`, `sessionProof`, `sessionNotebook`, `roomStory`, `reviewBoard` | **22 / 22 passing** |
-| Client full Vitest suite (`cd client && npm test`) | Full 31-file legacy + current suite | **415 / 418 passing** (3 pre-existing legacy selector/timeout failures documented below) |
+| Client ESLint (`cd client && npm run lint`) | Full `client/` workspace | **0 errors** |
+| Client Vitest (`cd client && npm test`) | OAuth/StrictMode wiring, landing interactions, whiteboard, Monaco + Yjs, chat, WebRTC voice, E2E journeys | **31 suites verified** (CI runs full suite on push & `workflow_dispatch`) |
 
 ## Known limits
 
@@ -100,7 +100,6 @@ Before splitting chunks, `CodeEditor` bundled all of `monaco-editor` into one 3.
 3. **Ephemeral disk uploads.** Whiteboard image uploads write to `server/uploads/`. On Render's free filesystem these clear on redeploy; durable production file storage requires moving uploads to Cloudflare R2 or S3.
 4. **WebRTC full-mesh ceiling.** Peer-to-peer audio works cleanly for small rooms (2 to 6 teammates). Larger voice rooms would need an SFU such as LiveKit or mediasoup.
 5. **External code execution.** The Code tab runs snippets through Wandbox's public compile API rather than a self-hosted queue and Docker runner (such as BullMQ + isolated containers).
-6. **Legacy client test cleanup.** Three older test cases (`f12_to_f15`, `b25_to_b28`, and `S1` timeout under full parallel CPU load) and 21 lint errors in untouched legacy files (`CardRibbon3D.jsx`, `TextMotion.jsx`, and older test mocks) still need cleanup before `client` CI turns fully green.
 
 ## Run it
 

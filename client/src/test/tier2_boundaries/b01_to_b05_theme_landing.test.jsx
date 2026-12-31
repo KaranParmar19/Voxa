@@ -145,7 +145,7 @@ describe('Tier 2: Boundary & Corner Cases B01 to B05 (Theme, Pruning, Styles, La
     });
 
     it('T2.04.2: accommodates mobile viewport width without layout breaking', () => {
-      const { container } = renderWithProviders(<Home />, { route: '/' });
+      renderWithProviders(<Home />, { route: '/' });
       expect(screen.getByRole('banner')).toBeInTheDocument();
     });
 
