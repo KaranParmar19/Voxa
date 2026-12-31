@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUpRight, Code2, Shuffle } from "lucide-react";
 import { useSmoothScroll } from "../context/SmoothScrollContext";
 import "./tetris-scroll-effect.css";
 
@@ -1792,6 +1793,8 @@ export default function TetrisScrollEffect({
   rowMerge = true,
   seed = 7,
   id = "room-assembly",
+  onTryCode,
+  onOpenRoom,
 }) {
   const reducedMotion = usePrefersReducedMotion();
   const { scrollTo } = useSmoothScroll();
@@ -1802,7 +1805,10 @@ export default function TetrisScrollEffect({
   const progressBarRef = useRef(null);
 
   const [activeStage, setActiveStage] = useState(0);
+  const [layoutSeed, setLayoutSeed] = useState(seed);
+  const [shuffling, setShuffling] = useState(false);
   const activeStageRef = useRef(0);
+  const shuffleRafRef = useRef(0);
 
   const engineRef = useRef(null);
   const getEngine = useCallback(() => {
@@ -1840,21 +1846,21 @@ export default function TetrisScrollEffect({
     (grid, salt) => {
       const eng = getEngine();
       if (!eng) return null;
-      const layoutSeed = mixSeed(seed, salt);
-      const key = `${grid.columns}|${grid.virtualRows}|${layoutSeed}|${stackRange}|${fallSpacing}`;
+      const mixedSeed = mixSeed(layoutSeed, salt);
+      const key = `${grid.columns}|${grid.virtualRows}|${mixedSeed}|${stackRange}|${fallSpacing}`;
       const hit = eng.layoutCache.get(key);
       if (hit) {
         eng.layoutCache.delete(key);
         eng.layoutCache.set(key, hit);
         return hit;
       }
-      const layout = buildLayout(grid, layoutSeed);
+      const layout = buildLayout(grid, mixedSeed);
       const schedule = buildAnimationSchedule(
         layout,
         grid,
         stackRange,
         fallSpacing,
-        layoutSeed
+        mixedSeed
       );
       const entry = { key, grid, layout, schedule };
       eng.layoutCache.set(key, entry);
@@ -1865,7 +1871,7 @@ export default function TetrisScrollEffect({
       }
       return entry;
     },
-    [seed, stackRange, fallSpacing, getEngine]
+    [layoutSeed, stackRange, fallSpacing, getEngine]
   );
 
   const paintAtProgress = useCallback(
@@ -2063,12 +2069,66 @@ export default function TetrisScrollEffect({
         window.cancelAnimationFrame(scrollState.rafId);
         scrollState.rafId = 0;
       }
+      if (shuffleRafRef.current) {
+        window.cancelAnimationFrame(shuffleRafRef.current);
+        shuffleRafRef.current = 0;
+      }
       resizeObserver?.disconnect();
       intersectionObserver?.disconnect();
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onResize);
     };
   }, [reducedMotion, measureSectionProgress, paintAtProgress, getEngine]);
+
+  // Repaint with a crisp tetromino drop replay whenever the user shuffles the block pattern
+  const handleShuffleBlocks = useCallback(() => {
+    const eng = getEngine();
+    if (!eng || reducedMotion) return;
+    if (shuffleRafRef.current) {
+      window.cancelAnimationFrame(shuffleRafRef.current);
+      shuffleRafRef.current = 0;
+    }
+    eng.lastPaintKey = "";
+    setShuffling(true);
+    setLayoutSeed((prev) => prev + 13);
+  }, [getEngine, reducedMotion]);
+
+  useEffect(() => {
+    if (!shuffling || reducedMotion) return undefined;
+    const eng = getEngine();
+    if (!eng) return undefined;
+
+    const currentProgress = measureSectionProgress();
+    // Pick the active pass range to replay a crisp 620ms tetromino cascade in place
+    const endProgress =
+      currentProgress < 0.08 ? 0.5 : currentProgress <= 0.6 ? Math.max(currentProgress, 0.44) : Math.max(currentProgress, 0.96);
+    const startProgress = endProgress <= 0.58 ? 0.01 : 0.58;
+    const duration = 620;
+    const startedAt = performance.now();
+
+    const tick = (now) => {
+      const t = clamp((now - startedAt) / duration, 0, 1);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const sampleP = startProgress + (endProgress - startProgress) * eased;
+      paintAtProgress(sampleP, true);
+      if (t < 1) {
+        shuffleRafRef.current = window.requestAnimationFrame(tick);
+      } else {
+        shuffleRafRef.current = 0;
+        // Settle cleanly back to actual scroll progress
+        paintAtProgress(measureSectionProgress(), true);
+        setShuffling(false);
+      }
+    };
+
+    shuffleRafRef.current = window.requestAnimationFrame(tick);
+    return () => {
+      if (shuffleRafRef.current) {
+        window.cancelAnimationFrame(shuffleRafRef.current);
+        shuffleRafRef.current = 0;
+      }
+    };
+  }, [layoutSeed, shuffling, reducedMotion, getEngine, measureSectionProgress, paintAtProgress]);
 
   const jumpToChapter = useCallback(
     (targetProgress) => {
@@ -2087,6 +2147,21 @@ export default function TetrisScrollEffect({
     },
     [scrollTo]
   );
+
+  const handleChapterKeyDown = useCallback((event, index) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const target = {
+      ArrowLeft: (index + CHAPTERS.length - 1) % CHAPTERS.length,
+      ArrowRight: (index + 1) % CHAPTERS.length,
+      Home: 0,
+      End: CHAPTERS.length - 1,
+    }[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    const buttons = event.currentTarget.parentElement?.querySelectorAll(".vx-tetris-chapter");
+    buttons?.[target]?.focus({ preventScroll: true });
+    jumpToChapter(CHAPTERS[target].progress);
+  }, [jumpToChapter]);
 
   const hudTone = useMemo(() => {
     if (activeStage === 0) return "paper";
@@ -2160,32 +2235,76 @@ export default function TetrisScrollEffect({
           aria-hidden="true"
         />
 
-        {/* Top-right quiet chapter bar: completely clear of bottom-roaming elements */}
+        {/* Top-right quiet chapter bar + interactive block shuffle */}
         <div className="vx-tetris-hud" data-tone={hudTone}>
-          <div
-            className="vx-tetris-chapters"
-            role="group"
-            aria-label="Scroll reveal stages"
-          >
-            {CHAPTERS.map((chapter, index) => {
-              const isActive = activeStage === index;
-              return (
-                <button
-                  key={chapter.id}
-                  type="button"
-                  className={`vx-tetris-chapter${isActive ? " is-active" : ""}`}
-                  aria-pressed={isActive}
-                  onClick={() => jumpToChapter(chapter.progress)}
-                >
-                  {chapter.label}
-                </button>
-              );
-            })}
+          <div className="vx-tetris-hud-row">
+            <div
+              className="vx-tetris-chapters"
+              role="group"
+              aria-label="Scroll reveal stages"
+            >
+              {CHAPTERS.map((chapter, index) => {
+                const isActive = activeStage === index;
+                return (
+                  <button
+                    key={chapter.id}
+                    type="button"
+                    className={`vx-tetris-chapter${isActive ? " is-active" : ""}`}
+                    aria-pressed={isActive}
+                    onClick={() => jumpToChapter(chapter.progress)}
+                    onKeyDown={(event) => handleChapterKeyDown(event, index)}
+                  >
+                    {chapter.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              className={`vx-tetris-shuffle${shuffling ? " is-spinning" : ""}`}
+              onClick={handleShuffleBlocks}
+              aria-label="Shuffle falling block pattern"
+              title="Shuffle 4x4 block pattern"
+            >
+              <Shuffle size={14} aria-hidden="true" />
+              <span>Shuffle</span>
+            </button>
           </div>
           <div className="vx-tetris-progress-rail" aria-hidden="true">
             <span ref={progressBarRef} className="vx-tetris-progress-fill" />
           </div>
         </div>
+
+        {(onTryCode || onOpenRoom) && (
+          <div
+            className={`vx-tetris-finale-actions${activeStage === 2 ? " is-visible" : ""}`}
+            aria-hidden={activeStage !== 2}
+          >
+            {onTryCode && (
+              <button
+                type="button"
+                className="vx-tetris-action vx-tetris-action-code"
+                tabIndex={activeStage === 2 ? 0 : -1}
+                onClick={onTryCode}
+              >
+                <Code2 size={16} aria-hidden="true" />
+                <span>Try live code</span>
+              </button>
+            )}
+            {onOpenRoom && (
+              <button
+                type="button"
+                className="vx-tetris-action vx-tetris-action-room"
+                tabIndex={activeStage === 2 ? 0 : -1}
+                onClick={onOpenRoom}
+              >
+                <span>Open a live room</span>
+                <ArrowUpRight size={16} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </section>
   );

@@ -12,6 +12,7 @@ import NotebookTurn from "../components/NotebookTurn";
 import PaperCut from "../components/PaperCut";
 import TextMotion from "../components/TextMotion";
 import SessionProof from "../components/SessionProof";
+import TetrisScrollEffect from "../components/TetrisScrollEffect";
 import Logo from "../components/Logo";
 import { useSmoothScroll } from "../context/SmoothScrollContext";
 import {
@@ -1855,6 +1856,12 @@ export default function Home() {
         <SessionNotebook onSelect={selectToolAndScroll} />
 
         <SessionProof onTryBoard={() => selectToolAndScroll("board")} />
+
+        <TetrisScrollEffect
+          id="tetris-reveal"
+          onTryCode={() => selectToolAndScroll("code")}
+          onOpenRoom={() => navigate("/signup")}
+        />
 
         <section className="vx-close" id="start" aria-labelledby="vx-close-title">
           <div className="wrap vx-wrap">

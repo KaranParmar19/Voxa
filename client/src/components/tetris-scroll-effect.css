@@ -57,11 +57,148 @@
   pointer-events: none;
 }
 
+.vx-tetris-hud-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  pointer-events: auto;
+}
+
 .vx-tetris-chapters {
   display: flex;
   align-items: center;
   gap: 18px;
   pointer-events: auto;
+}
+
+.vx-tetris-shuffle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(12, 12, 14, 0.28);
+  background: rgba(250, 244, 236, 0.85);
+  color: #0C0C0E;
+  font: 700 12px/1 var(--font-mono, "JetBrains Mono", monospace);
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: transform 150ms ease, background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.vx-tetris-shuffle:hover {
+  transform: translateY(-1px);
+  border-color: #0C0C0E;
+  background: #FFE600;
+}
+
+.vx-tetris-shuffle:focus-visible {
+  outline: 2px solid #0C0C0E;
+  outline-offset: 2px;
+}
+
+.vx-tetris-shuffle.is-spinning svg {
+  transform: rotate(180deg);
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vx-tetris-hud[data-tone="ink"] .vx-tetris-shuffle {
+  border-color: rgba(250, 244, 236, 0.28);
+  background: rgba(20, 20, 23, 0.82);
+  color: #FAF4EC;
+}
+
+.vx-tetris-hud[data-tone="ink"] .vx-tetris-shuffle:hover {
+  border-color: #FFE600;
+  background: #FFE600;
+  color: #0C0C0E;
+}
+
+.vx-tetris-hud[data-tone="ink"] .vx-tetris-shuffle:focus-visible {
+  outline-color: #FFE600;
+}
+
+.vx-tetris-hud[data-tone="vermilion"] .vx-tetris-shuffle {
+  border-color: rgba(12, 12, 14, 0.36);
+  background: rgba(250, 244, 236, 0.92);
+  color: #0C0C0E;
+}
+
+.vx-tetris-hud[data-tone="vermilion"] .vx-tetris-shuffle:hover {
+  border-color: #0C0C0E;
+  background: #0C0C0E;
+  color: #FAF4EC;
+}
+
+.vx-tetris-hud[data-tone="vermilion"] .vx-tetris-shuffle:focus-visible {
+  outline-color: #FAF4EC;
+}
+
+/* ── Vermilion Finale Action Bar (clear of bottom-left Buddy & bottom-right scroll-top) ── */
+
+.vx-tetris-finale-actions {
+  position: absolute;
+  left: clamp(22px, 5.5vw, 80px);
+  bottom: clamp(78px, 11vh, 118px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  z-index: 4;
+  opacity: 0;
+  transform: translateY(10px);
+  pointer-events: none;
+  transition: opacity 220ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vx-tetris-finale-actions.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.vx-tetris-action {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 2px solid #0C0C0E;
+  font: 700 14px/1 var(--font-sans, "DM Sans", sans-serif);
+  cursor: pointer;
+  transition: transform 150ms ease, box-shadow 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+
+.vx-tetris-action-room {
+  background: #0C0C0E;
+  color: #FAF4EC;
+  box-shadow: 3px 3px 0 #FFE600;
+}
+
+.vx-tetris-action-room:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 #FFE600;
+}
+
+.vx-tetris-action-code {
+  background: #FAF4EC;
+  color: #0C0C0E;
+  box-shadow: 3px 3px 0 #0C0C0E;
+}
+
+.vx-tetris-action-code:hover {
+  background: #FFE600;
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 #0C0C0E;
+}
+
+.vx-tetris-action:focus-visible {
+  outline: 3px solid #FAF4EC;
+  outline-offset: 2px;
 }
 
 .vx-tetris-chapter {
@@ -295,12 +432,27 @@
     right: 20px;
   }
 
+  .vx-tetris-hud-row {
+    gap: 8px;
+  }
+
   .vx-tetris-chapters {
     gap: 12px;
   }
 
   .vx-tetris-chapter {
     font-size: 12px;
+  }
+
+  .vx-tetris-shuffle {
+    padding: 0 9px;
+    font-size: 11px;
+  }
+
+  .vx-tetris-finale-actions {
+    left: 20px;
+    right: 20px;
+    bottom: 84px;
   }
 
   .vx-tetris-static-inner,
