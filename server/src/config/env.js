@@ -26,7 +26,13 @@ export const getPrimaryClientUrl = () => getAllowedOrigins()[0];
 
 export const getServerUrl = () => {
     const fallbackPort = process.env.PORT || 5001;
-    const raw = process.env.SERVER_URL || `http://localhost:${fallbackPort}`;
+    const candidates = [
+        process.env.SERVER_URL,
+        process.env.RENDER_EXTERNAL_URL,
+        process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '',
+    ];
+    const resolved = candidates.find((val) => typeof val === 'string' && val.trim().length > 0 && !isPlaceholderValue(val));
+    const raw = resolved || `http://localhost:${fallbackPort}`;
     return raw.trim().replace(/\/+$/, '');
 };
 
