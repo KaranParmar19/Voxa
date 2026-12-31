@@ -1,0 +1,58 @@
+/* ============================================================================
+   TextMotion — 60fps GPU-Composited Kinetic Typography Primitives
+   ============================================================================ */
+
+.tm-root {
+  position: relative;
+  display: inline-block;
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+}
+
+.tm-root.is-inline {
+  display: inline;
+}
+
+.tm-svg-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.tm-visual {
+  display: inline;
+}
+
+.tm-line {
+  display: inline;
+}
+
+.tm-line.is-block {
+  display: block;
+}
+
+.tm-word {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.tm-token {
+  display: inline-block;
+  will-change: transform, opacity;
+}
+
+.tm-clip {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: bottom;
+  padding: 0.08em 0.04em 0.16em;
+  margin: -0.08em -0.04em -0.16em;
+}
+
+.tm-ghost {
+  visibility: hidden;
+}

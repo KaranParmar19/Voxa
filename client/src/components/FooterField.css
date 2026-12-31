@@ -1,0 +1,140 @@
+/* ============================================================================
+   FooterField — Interactive Spring-Physics Studio Colophon for Voxa
+   Obsidian Ink + Vermilion Red two-plate editorial typography, tight rhythm.
+   ============================================================================ */
+
+.voxa-site .vx-footer.vx-footer-field {
+  position: relative;
+  background: #faf4ec;
+  color: #0c0c0e;
+  padding: clamp(22px, 2.4vw, 30px) 0 clamp(16px, 1.8vw, 22px);
+  border-top: 2px solid #0c0c0e;
+  overflow: hidden;
+  box-shadow: none;
+}
+
+/* Tie column indices into the red + black editorial register */
+.vx-footer-field .vx-index nav {
+  border-top: 1.5px solid rgba(12, 12, 14, 0.22);
+}
+
+.vx-footer-field .vx-index nav strong em {
+  color: #f23b13;
+}
+
+.vx-footer-field .vxf-rule {
+  height: 1px;
+  width: 100%;
+  margin: clamp(16px, 1.8vw, 22px) 0 clamp(8px, 0.9vw, 12px);
+  background: linear-gradient(
+    90deg,
+    #0c0c0e 0%,
+    #0c0c0e 34%,
+    #f23b13 34%,
+    #f23b13 62%,
+    rgba(12, 12, 14, 0.16) 62%,
+    rgba(12, 12, 14, 0.16) 100%
+  );
+}
+
+.vx-footer-field .vxf-wordmark-band {
+  container-type: inline-size;
+  position: relative;
+  width: 100%;
+  margin: 0;
+  padding: clamp(6px, 0.7vw, 12px) 0 clamp(4px, 0.45vw, 8px);
+  line-height: 0.96;
+  user-select: none;
+  cursor: default;
+}
+
+.vx-footer-field .vxf-wordmark-line {
+  display: inline-block;
+  white-space: nowrap;
+  font-family: var(--font-poster);
+  font-weight: 400;
+  font-size: var(--vxf-wm-fs, calc(100cqi / (var(--vxf-chars, 12) * 0.44)));
+  line-height: 0.96;
+  letter-spacing: -0.02em;
+  padding-right: 0.02em;
+  text-transform: uppercase;
+}
+
+.vx-footer-field .vxf-letter {
+  display: inline-block;
+  white-space: pre;
+  transform-origin: center bottom;
+  transition: color 180ms ease;
+}
+
+/* VOXA: grounded Obsidian Black with Vermilion letterpress plate on physics push */
+.vx-footer-field .vxf-letter.is-obsidian {
+  color: #0c0c0e;
+  text-shadow: var(--vxf-sx, 0px) var(--vxf-sy, 0px) 0
+    rgba(242, 59, 19, calc(var(--vxf-shift, 0) * 0.95));
+}
+
+/* STUDIO: bold Vermilion Red with crisp Obsidian ink plate on physics push */
+.vx-footer-field .vxf-letter.is-vermilion {
+  color: #f23b13;
+  text-shadow: var(--vxf-sx, 0px) var(--vxf-sy, 0px) 0
+    rgba(12, 12, 14, calc(var(--vxf-shift, 0) * 0.9));
+}
+
+/* Trailing period: Obsidian anchor with Vermilion registration split on push */
+.vx-footer-field .vxf-letter.is-dot {
+  color: #0c0c0e;
+  text-shadow: var(--vxf-sx, 0px) var(--vxf-sy, 0px) 0
+    rgba(242, 59, 19, calc(var(--vxf-shift, 0) * 0.95));
+}
+
+.vx-footer-field .vx-footer-base.vxf-colophon {
+  margin-top: clamp(8px, 0.9vw, 12px);
+  padding-top: 12px;
+  border-top: 1px solid rgba(12, 12, 14, 0.14);
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px 20px;
+}
+
+@media (max-width: 940px) {
+  .vx-footer-field .vx-footer-base.vxf-colophon {
+    grid-template-columns: 1fr auto;
+    gap: 8px 14px;
+  }
+
+  .vx-footer-field .vx-footer-legal-links {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+    order: 3;
+  }
+}
+
+@media (max-width: 700px) {
+  .voxa-site .vx-footer.vx-footer-field {
+    padding: 18px 0 24px;
+  }
+
+  .vx-footer-field .vxf-rule {
+    margin: 14px 0 8px;
+  }
+
+  .vx-footer-field .vxf-wordmark-band {
+    padding: 4px 0 2px;
+  }
+
+  .vx-footer-field .vxf-base.vxf-colophon,
+  .vx-footer-field .vx-footer-base.vxf-colophon {
+    margin-top: 8px;
+    padding-top: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vx-footer-field .vxf-letter {
+    transform: none !important;
+    opacity: 1 !important;
+    text-shadow: none !important;
+  }
+}

@@ -1,0 +1,128 @@
+.drop-nav {
+  --size:48px;
+  --gap:9px;
+  position:relative;
+  margin-left:auto;
+  isolation:isolate;
+  --drop:#fff;
+  color:var(--ink);
+}
+.drop-nav button {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  height:var(--size);
+  min-width:var(--size);
+  padding:0 22px;
+  color:inherit;
+  font:inherit;
+  font-weight:800;
+  letter-spacing:-.01em;
+  background:var(--drop);
+  border:0;
+  border-radius:99px;
+  box-shadow:0 0 0 1px #0c0c0e24,0 4px 14px #54120229;
+  cursor:pointer;
+}
+.drop-nav[data-open=true] button {
+  box-shadow:0 0 0 1.5px #0c0c0e,0 6px 16px #54120233;
+}
+.drop-trigger-label {
+  line-height:1;
+}
+.drop-list {
+  position:absolute;
+  top:calc(100% + var(--gap));
+  right:0;
+  display:grid;
+  justify-items:end;
+  gap:var(--gap);
+  width:max-content;
+  z-index:-1;
+}
+.drop-list[inert] {pointer-events:none}
+.drop-list a {
+  position:relative;
+  display:grid;
+  place-items:center;
+  height:var(--size);
+  padding:0 24px;
+  border-radius:99px;
+  background:var(--drop);
+  box-shadow:0 0 0 1px #0c0c0e29,0 3px 9px #54120221;
+  isolation:isolate;
+  transform-origin:calc(100% - var(--size)/2) center;
+  opacity:0;
+  transform:translateY(calc((-1 - var(--step)) * (var(--size) + var(--gap)))) scale(.25,.8);
+}
+.drop-list a.drop-signup {background:#000;color:white;font-weight:800}
+.drop-list a.drop-signup:is(:hover,:focus-visible) {color:var(--signal)}
+.drop-list a:not(.drop-signup)::after {
+  content:"";
+  position:absolute;
+  inset:0;
+  background:var(--signal);
+  border-radius:inherit;
+  clip-path:circle(0 at var(--x,50%) var(--y,50%));
+  z-index:-1;
+}
+.drop-list a:is(:hover,:focus-visible)::after {clip-path:circle(150% at var(--x,50%) var(--y,50%))}
+.drop-list a:is(:hover,:focus-visible) {color:var(--ink)}
+.drop-nav[data-open=true] a {transform:none;opacity:1}
+.drop-nav a:focus-visible,.drop-nav button:focus-visible {
+  outline:3px solid var(--ink);
+  outline-offset:3px;
+  box-shadow:0 0 0 3px var(--cream);
+}
+@media(prefers-reduced-motion:no-preference) {
+  .drop-nav button {transition:transform .22s ease,box-shadow .22s ease,background-color .2s ease,color .2s ease}
+  .drop-nav[data-open=false] button:hover {transform:translateY(-1px);box-shadow:0 0 0 1px #0c0c0e2e,0 7px 18px #54120238}
+  .drop-nav[data-open=true] button {animation:drop-release .52s ease-out}
+  /* A concave ink bridge stretches under the plus until the last drop clears. */
+  .drop-nav[data-open=true]::before {
+    content:"";
+    position:absolute;
+    pointer-events:none;
+    z-index:-1;
+    right:calc(var(--size)/2 - 17px);
+    top:calc(100% - 9px);
+    width:34px;
+    height:36px;
+    background:
+      radial-gradient(ellipse 13px 18px at left,transparent 96%,var(--drop)) left / 51% 100% no-repeat,
+      radial-gradient(ellipse 13px 18px at right,transparent 96%,var(--drop)) right / 51% 100% no-repeat;
+    transform-origin:50% 0;
+    animation:drop-neck .43s both;
+  }
+  @keyframes drop-neck {
+    0%,100% {transform:scale(.4,0)}
+    18%,58% {transform:scale(1,1.45)}
+    78% {transform:scale(.56,1.12)}
+  }
+  .drop-list a {
+    transition:transform .3s cubic-bezier(.65,0,.8,.3) var(--delay),opacity .08s calc(var(--delay) + .21s),color .12s;
+  }
+  .drop-list a span {transition:opacity .1s;opacity:0}
+  .drop-nav[data-open=true] a {
+    animation:drop-fall .54s var(--delay) cubic-bezier(.23,.66,.34,1) backwards;
+    transition:color .14s;
+  }
+  .drop-nav[data-open=true] a span {opacity:1;transition-delay:calc(var(--delay) + .23s)}
+  .drop-list a::after {transition:clip-path .33s cubic-bezier(.2,.7,.25,1)}
+  .drop-nav[data-open=true] a:focus-visible,
+  .drop-nav[data-open=true] a:focus-visible span {animation:none;transition:none}
+  @keyframes drop-release {
+    28% {transform:scale(.94,1.1)}
+    60% {transform:scale(1.06,.94)}
+  }
+  @keyframes drop-fall {
+    0% {opacity:0;transform:translateY(calc((-1 - var(--step)) * (var(--size) + var(--gap)))) scale(.2,.7)}
+    9% {opacity:1}
+    25% {transform:translateY(calc((-.58 - var(--step) * .61) * (var(--size) + var(--gap)))) scale(.32,1.5)}
+    65% {transform:translateY(4px) scale(1.04,.93)}
+    85% {transform:translateY(-2px) scale(.99,1.025)}
+  }
+}
+@media(max-width:730px) {
+  .drop-nav {--size:44px;--gap:7px}
+}

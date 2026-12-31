@@ -1,57 +1,40 @@
-import { useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { oauthErrorMessage, roomDestination } from "../utils/roomDestination";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { motion } from "framer-motion";
-import Logo from "../components/Logo";
+import AuthLayout from "./AuthLayout";
+import SignupDispatchButton from "../components/SignupDispatchButton";
+import TurnstileWidget from "../components/TurnstileWidget";
+import { authAPI, buildGoogleAuthUrl } from "../services/api";
+import { Check, Eye, EyeOff } from "lucide-react";
 
-// Defined OUTSIDE Signup so React doesn't remount it on every render
-const FloatingInput = ({ type, name, label, value, isFocused, onChange, onFocus, onBlur }) => {
-  const isActive = value !== "" || isFocused;
-  return (
-    <div style={{ position: "relative" }}>
-      <label
-        style={{
-          position: "absolute",
-          left: "14px",
-          top: isActive ? "8px" : "50%",
-          transform: isActive ? "none" : "translateY(-50%)",
-          fontSize: isActive ? "10px" : "14px",
-          color: isFocused ? "rgba(167,139,250,0.8)" : "rgba(255,255,255,0.3)",
-          transition: "all 0.2s ease",
-          pointerEvents: "none",
-          letterSpacing: isActive ? "0.05em" : "normal",
-          textTransform: isActive ? "uppercase" : "none",
-        }}
-      >
-        {label}
-      </label>
-      <input
-        type={type}
-        name={name}
-        value={value}
-        onChange={onChange}
-        required
-        onFocus={onFocus}
-        onBlur={onBlur}
-        style={{
-          width: "100%",
-          boxSizing: "border-box",
-          padding: isActive ? "24px 14px 10px" : "16px 14px",
-          fontSize: "14px",
-          color: "white",
-          backgroundColor: "rgba(255,255,255,0.03)",
-          border: `1px solid ${isFocused ? "rgba(139,92,246,0.4)" : "rgba(255,255,255,0.08)"}`,
-          borderRadius: "12px",
-          outline: "none",
-          transition: "all 0.2s ease",
-        }}
-      />
-    </div>
-  );
-};
+function evaluatePasswordStrength(password) {
+  if (!password) return null;
+  let score = 0;
+  if (password.length >= 6) score += 1;
+  if (password.length >= 10) score += 1;
+  if (/[A-Z]/.test(password) && /[a-z]/.test(password)) score += 1;
+  if (/\d/.test(password) || /[^A-Za-z0-9]/.test(password)) score += 1;
+
+  if (password.length < 6) {
+    return { level: 1, label: "Too short", hint: "Use at least 6 characters", tone: "weak" };
+  }
+  if (score <= 1) {
+    return { level: 1, label: "Weak", hint: "Add numbers or mixed case", tone: "weak" };
+  }
+  if (score === 2) {
+    return { level: 2, label: "Fair", hint: "Longer passphrases are stronger", tone: "fair" };
+  }
+  if (score === 3) {
+    return { level: 3, label: "Good", hint: "Solid studio password", tone: "good" };
+  }
+  return { level: 4, label: "Strong", hint: "Excellent password strength", tone: "strong" };
+}
 
 function Signup() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
   const { signup } = useAuth();
   const [formData, setFormData] = useState({
     name: "",
@@ -59,18 +42,110 @@ function Signup() {
     password: "",
     confirmPassword: "",
   });
-  const [error, setError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [error, setError] = useState(() =>
+    oauthErrorMessage(searchParams.get("oauth_error") || searchParams.get("error") || "")
+  );
   const [loading, setLoading] = useState(false);
-  const [focused, setFocused] = useState("");
+  const [dispatchStatus, setDispatchStatus] = useState("idle");
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleAvailable, setGoogleAvailable] = useState(true);
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("oauth_error") || url.searchParams.has("error")) {
+      url.searchParams.delete("oauth_error");
+      url.searchParams.delete("error");
+      const cleanSearch = url.searchParams.toString();
+      window.history.replaceState(
+        {},
+        document.title,
+        `${url.pathname}${cleanSearch ? `?${cleanSearch}` : ""}${url.hash}`
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    authAPI
+      .getProviders()
+      .then(({ data }) => {
+        if (!active) return;
+        if (data?.google === false) {
+          setGoogleAvailable(false);
+        }
+        if (data?.turnstile?.enabled && data?.turnstile?.siteKey) {
+          setTurnstileSiteKey(data.turnstile.siteKey);
+        }
+      })
+      .catch(() => {
+        // Keep Google entry enabled on transient capability check errors
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const strength = useMemo(
+    () => evaluatePasswordStrength(formData.password),
+    [formData.password]
+  );
+
+  const nameDone = formData.name.trim().length > 0;
+  const emailDone = /\S+@\S+\.\S+/.test(formData.email.trim());
+  const passwordDone = formData.password.length >= 6;
+  const confirmMatches =
+    formData.confirmPassword.length > 0 &&
+    formData.password === formData.confirmPassword;
+
+  const passState = useMemo(
+    () => ({
+      name: formData.name,
+      email: formData.email,
+      issued: dispatchStatus === "success",
+      steps: [
+        { id: "name", num: "01", label: "NAME", done: nameDone },
+        { id: "email", num: "02", label: "EMAIL", done: emailDone },
+        { id: "key", num: "03", label: "KEY", done: passwordDone && confirmMatches },
+      ],
+    }),
+    [formData.name, formData.email, dispatchStatus, nameDone, emailDone, passwordDone, confirmMatches]
+  );
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
+    if (error) setError("");
+    if (dispatchStatus === "error") {
+      setDispatchStatus("idle");
+    }
   };
+
+  const handleDispatchComplete = useCallback(() => {
+    navigate(roomDestination(location.search || window.location.search), { replace: true });
+  }, [navigate, location.search]);
+
+  const handleDispatchRewind = useCallback(() => {
+    setDispatchStatus("idle");
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading || dispatchStatus === "success") return;
     setError("");
 
+    if (!formData.name.trim()) {
+      setError("Enter your name to create an account");
+      return;
+    }
+    if (!formData.email.trim()) {
+      setError("Enter your work email to continue");
+      return;
+    }
     if (formData.password !== formData.confirmPassword) {
       setError("Passwords do not match");
       return;
@@ -79,411 +154,252 @@ function Signup() {
       setError("Password must be at least 6 characters");
       return;
     }
+    if (turnstileSiteKey && !turnstileToken) {
+      setError("Complete the verification check before creating an account.");
+      return;
+    }
 
     setLoading(true);
+    setDispatchStatus("pending");
     const result = await signup(
       formData.name,
       formData.email,
       formData.password,
+      turnstileToken
     );
     if (result.success) {
-      navigate("/dashboard");
+      setDispatchStatus("success");
     } else {
       setError(result.error);
+      setDispatchStatus("error");
+      setLoading(false);
+      if (turnstileSiteKey) {
+        setTurnstileToken("");
+        setTurnstileResetKey((k) => k + 1);
+      }
     }
-    setLoading(false);
   };
 
   const handleGoogleSignup = () => {
-    window.location.href = `${import.meta.env.VITE_SERVER_URL}/api/auth/google`;
+    if (loading || googleLoading) return;
+    if (!googleAvailable) {
+      setError("Google sign-in is not configured on this server. Create an account with email and password instead.");
+      return;
+    }
+    setError("");
+    setGoogleLoading(true);
+    window.location.assign(
+      buildGoogleAuthUrl({ from: "signup", search: location.search || window.location.search })
+    );
   };
 
+  const nameInvalid = !!error && !formData.name.trim();
+  const emailInvalid = !!error && !formData.email.trim();
 
   return (
-    <div
-      className="min-h-screen relative overflow-hidden flex items-center justify-center"
-      style={{ backgroundColor: "#06060a", padding: "24px" }}
+    <AuthLayout
+      signup
+      onGoogle={handleGoogleSignup}
+      googleLoading={googleLoading}
+      googleAvailable={googleAvailable}
+      loading={loading}
+      error={error}
+      passState={passState}
     >
-      {/* Ambient background */}
-      <div className="absolute inset-0 pointer-events-none">
-        <div
-          style={{
-            position: "absolute",
-            top: "-30%",
-            right: "-20%",
-            width: "70%",
-            height: "70%",
-            background:
-              "radial-gradient(ellipse, rgba(124,58,237,0.1) 0%, transparent 60%)",
-            animation: "ambient-drift 20s ease-in-out infinite",
-          }}
-        />
-        <div
-          style={{
-            position: "absolute",
-            bottom: "-20%",
-            left: "-20%",
-            width: "60%",
-            height: "60%",
-            background:
-              "radial-gradient(ellipse, rgba(99,102,241,0.08) 0%, transparent 60%)",
-            animation: "ambient-drift 25s ease-in-out infinite reverse",
-          }}
-        />
-      </div>
-
-      {/* Stars */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        {[...Array(50)].map((_, i) => (
-          <div
-            key={i}
-            className="absolute rounded-full"
-            style={{
-              width: `${Math.random() * 2 + 0.5}px`,
-              height: `${Math.random() * 2 + 0.5}px`,
-              top: `${Math.random() * 100}%`,
-              left: `${Math.random() * 100}%`,
-              backgroundColor: "white",
-              opacity: Math.random() * 0.4 + 0.1,
-              animation: `twinkle ${3 + Math.random() * 4}s ease-in-out ${Math.random() * 5}s infinite`,
-            }}
-          />
-        ))}
-      </div>
-
-      {/* ==================== CARD ==================== */}
-      <motion.div
-        initial={{ opacity: 0, y: 40, scale: 0.95 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-        className="w-full relative"
-        style={{ maxWidth: "400px", zIndex: 10 }}
-      >
-        {/* Back button */}
-        <Link
-          to="/"
-          className="inline-flex items-center transition-colors"
-          style={{
-            gap: "8px",
-            color: "rgba(255,255,255,0.35)",
-            fontSize: "13px",
-            marginBottom: "28px",
-            display: "inline-flex",
-          }}
-          onMouseEnter={(e) =>
-            (e.currentTarget.style.color = "rgba(255,255,255,0.7)")
-          }
-          onMouseLeave={(e) =>
-            (e.currentTarget.style.color = "rgba(255,255,255,0.35)")
-          }
-        >
-          <svg
-            style={{ width: "16px", height: "16px" }}
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M10 19l-7-7m0 0l7-7m-7 7h18"
-            />
-          </svg>
-          Back to home
-        </Link>
-
-        {/* Glass card */}
-        <div
-          style={{
-            borderRadius: "20px",
-            padding: "36px 32px",
-            border: "1px solid rgba(255,255,255,0.06)",
-            backgroundColor: "rgba(255,255,255,0.025)",
-            backdropFilter: "blur(20px)",
-            boxShadow:
-              "0 24px 64px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.03)",
-            position: "relative",
-            overflow: "hidden",
-          }}
-        >
-          {/* Top glow line */}
-          <div
-            style={{
-              position: "absolute",
-              top: 0,
-              left: "20%",
-              right: "20%",
-              height: "1px",
-              background:
-                "linear-gradient(90deg, transparent, rgba(99,102,241,0.4), transparent)",
-            }}
-          />
-
-          {/* ---- HEADER ---- */}
-          <div className="text-center" style={{ marginBottom: "32px" }}>
-            <div style={{ display: "flex", justifyContent: "center", marginBottom: "20px" }}>
-              <Logo style={{ height: "48px", width: "auto" }} />
-            </div>
-            <h1
-              className="font-bold"
-              style={{
-                fontSize: "1.5rem",
-                color: "rgba(255,255,255,0.9)",
-                marginBottom: "8px",
-              }}
-            >
-              Create your account
-            </h1>
-            <p style={{ fontSize: "14px", color: "rgba(255,255,255,0.35)" }}>
-              Start collaborating on VOXA today
-            </p>
-          </div>
-
-          {/* ---- ERROR ---- */}
-          {error && (
-            <div
-              style={{
-                marginBottom: "24px",
-                padding: "12px 16px",
-                borderRadius: "10px",
-                backgroundColor: "rgba(239,68,68,0.08)",
-                border: "1px solid rgba(239,68,68,0.2)",
-                fontSize: "13px",
-                color: "#f87171",
-                display: "flex",
-                alignItems: "center",
-                gap: "8px",
-              }}
-            >
-              <svg
-                style={{ width: "16px", height: "16px", flexShrink: 0 }}
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
-              {error}
-            </div>
-          )}
-
-          {/* ---- GOOGLE BTN ---- */}
-          <button
-            onClick={handleGoogleSignup}
-            type="button"
-            className="w-full flex items-center justify-center transition-all duration-200"
-            style={{
-              padding: "13px 16px",
-              fontSize: "14px",
-              fontWeight: 500,
-              color: "rgba(255,255,255,0.85)",
-              borderRadius: "12px",
-              border: "1px solid rgba(255,255,255,0.1)",
-              backgroundColor: "rgba(255,255,255,0.04)",
-              cursor: "pointer",
-              gap: "12px",
-              marginBottom: "24px",
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.borderColor = "rgba(255,255,255,0.18)";
-              e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.07)";
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.borderColor = "rgba(255,255,255,0.1)";
-              e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.04)";
-            }}
-          >
-            <svg style={{ width: "18px", height: "18px" }} viewBox="0 0 24 24">
-              <path
-                fill="#4285F4"
-                d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-              />
-              <path
-                fill="#34A853"
-                d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-              />
-              <path
-                fill="#FBBC05"
-                d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-              />
-              <path
-                fill="#EA4335"
-                d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-              />
-            </svg>
-            Continue with Google
-          </button>
-
-          {/* ---- DIVIDER ---- */}
-          <div className="relative" style={{ marginBottom: "24px" }}>
-            <div
-              style={{
-                position: "absolute",
-                top: "50%",
-                left: 0,
-                right: 0,
-                height: "1px",
-                backgroundColor: "rgba(255,255,255,0.06)",
-              }}
-            />
-            <div className="relative flex justify-center">
-              <span
-                style={{
-                  padding: "0 16px",
-                  fontSize: "12px",
-                  color: "rgba(255,255,255,0.25)",
-                  backgroundColor: "rgba(6,6,10,0.9)",
-                  textTransform: "uppercase",
-                  letterSpacing: "0.1em",
-                }}
-              >
-                or
-              </span>
-            </div>
-          </div>
-
-          {/* ---- FORM ---- */}
-          <form onSubmit={handleSubmit}>
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: "14px",
-                marginBottom: "24px",
-              }}
-            >
-              <FloatingInput type="text" name="name" label="Full Name"
-                value={formData.name} isFocused={focused === "name"}
-                onChange={handleChange} onFocus={() => setFocused("name")} onBlur={() => setFocused("")} />
-              <FloatingInput type="email" name="email" label="Email"
-                value={formData.email} isFocused={focused === "email"}
-                onChange={handleChange} onFocus={() => setFocused("email")} onBlur={() => setFocused("")} />
-              <FloatingInput type="password" name="password" label="Password"
-                value={formData.password} isFocused={focused === "password"}
-                onChange={handleChange} onFocus={() => setFocused("password")} onBlur={() => setFocused("")} />
-              <FloatingInput type="password" name="confirmPassword" label="Confirm Password"
-                value={formData.confirmPassword} isFocused={focused === "confirmPassword"}
-                onChange={handleChange} onFocus={() => setFocused("confirmPassword")} onBlur={() => setFocused("")} />
-            </div>
-
-            {/* Password hint */}
-            <p
-              style={{
-                fontSize: "11px",
-                color: "rgba(255,255,255,0.2)",
-                marginBottom: "20px",
-              }}
-            >
-              Password must be at least 6 characters long
-            </p>
-
-            {/* Submit */}
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full transition-all duration-300"
-              style={{
-                padding: "14px",
-                fontSize: "14px",
-                fontWeight: 600,
-                color: "white",
-                borderRadius: "12px",
-                border: "none",
-                cursor: loading ? "wait" : "pointer",
-                background: loading
-                  ? "rgba(124,58,237,0.3)"
-                  : "linear-gradient(135deg, #7c3aed, #6366f1)",
-                boxShadow: loading
-                  ? "none"
-                  : "0 8px 24px rgba(124,58,237,0.25), inset 0 1px 0 rgba(255,255,255,0.1)",
-              }}
-              onMouseEnter={(e) => {
-                if (!loading)
-                  e.currentTarget.style.boxShadow =
-                    "0 12px 32px rgba(124,58,237,0.35), inset 0 1px 0 rgba(255,255,255,0.15)";
-              }}
-              onMouseLeave={(e) => {
-                if (!loading)
-                  e.currentTarget.style.boxShadow =
-                    "0 8px 24px rgba(124,58,237,0.25), inset 0 1px 0 rgba(255,255,255,0.1)";
-              }}
-            >
-              {loading ? (
-                <span
-                  className="flex items-center justify-center"
-                  style={{ gap: "8px" }}
-                >
-                  <svg
-                    style={{
-                      width: "18px",
-                      height: "18px",
-                      animation: "spin 1s linear infinite",
-                    }}
-                    viewBox="0 0 24 24"
-                  >
-                    <circle
-                      style={{ opacity: 0.25 }}
-                      cx="12"
-                      cy="12"
-                      r="10"
-                      stroke="currentColor"
-                      strokeWidth="4"
-                      fill="none"
-                    />
-                    <path
-                      style={{ opacity: 0.75 }}
-                      fill="currentColor"
-                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                    />
-                  </svg>
-                  Creating account...
+      <form onSubmit={handleSubmit} noValidate className="vx-auth-form">
+        <div className="vx-ledger-grid">
+          <div className={`vx-ledger-cell${nameInvalid ? " is-invalid" : ""}`}>
+            <div className="vx-ledger-cell-head">
+              <label htmlFor="signup-name">
+                <span className="vx-ledger-num">01</span> Your name
+              </label>
+              {nameDone && (
+                <span className="vx-ledger-cell-done" aria-hidden="true">
+                  <Check size={12} strokeWidth={3} />
                 </span>
-              ) : (
-                "Create account"
               )}
-            </button>
-          </form>
+            </div>
+            <input
+              id="signup-name"
+              type="text"
+              name="name"
+              autoComplete="name"
+              value={formData.name}
+              onChange={handleChange}
+              aria-invalid={nameInvalid}
+              required
+              placeholder="Full name"
+              className="vx-auth-input"
+            />
+          </div>
 
-          {/* ---- FOOTER ---- */}
-          <div className="text-center" style={{ marginTop: "24px" }}>
-            <p style={{ fontSize: "13px", color: "rgba(255,255,255,0.3)" }}>
-              Already have an account?{" "}
-              <Link
-                to="/login"
-                className="transition-colors"
-                style={{ color: "#a78bfa", fontWeight: 500 }}
-                onMouseEnter={(e) => (e.target.style.color = "#c4b5fd")}
-                onMouseLeave={(e) => (e.target.style.color = "#a78bfa")}
+          <div className={`vx-ledger-cell${emailInvalid ? " is-invalid" : ""}`}>
+            <div className="vx-ledger-cell-head">
+              <label htmlFor="signup-email">
+                <span className="vx-ledger-num">02</span> Work email
+              </label>
+              {emailDone && (
+                <span className="vx-ledger-cell-done" aria-hidden="true">
+                  <Check size={12} strokeWidth={3} />
+                </span>
+              )}
+            </div>
+            <input
+              id="signup-email"
+              type="email"
+              name="email"
+              autoComplete="email"
+              value={formData.email}
+              onChange={handleChange}
+              aria-invalid={emailInvalid}
+              required
+              placeholder="email@example.com"
+              className="vx-auth-input"
+            />
+          </div>
+
+          <div className="vx-ledger-cell">
+            <div className="vx-ledger-cell-head">
+              <label htmlFor="signup-password">
+                <span className="vx-ledger-num">03</span> Password
+              </label>
+              {passwordDone && (
+                <span className="vx-ledger-cell-done" aria-hidden="true">
+                  <Check size={12} strokeWidth={3} />
+                </span>
+              )}
+            </div>
+            <div className="vx-auth-input-wrap">
+              <input
+                id="signup-password"
+                type={showPassword ? "text" : "password"}
+                name="password"
+                autoComplete="new-password"
+                value={formData.password}
+                onChange={handleChange}
+                aria-describedby={strength ? "signup-pw-strength" : undefined}
+                required
+                placeholder="6+ characters"
+                className="vx-auth-input has-toggle"
+              />
+              <button
+                type="button"
+                className="vx-auth-eye"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                onClick={() => setShowPassword((v) => !v)}
               >
-                Sign in
-              </Link>
-            </p>
+                {showPassword ? (
+                  <EyeOff size={16} aria-hidden="true" />
+                ) : (
+                  <Eye size={16} aria-hidden="true" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="vx-ledger-cell">
+            <div className="vx-ledger-cell-head">
+              <label htmlFor="signup-confirm">
+                <span className="vx-ledger-num">04</span> Confirm
+              </label>
+              {confirmMatches && (
+                <span className="vx-ledger-cell-done" aria-hidden="true">
+                  <Check size={12} strokeWidth={3} />
+                </span>
+              )}
+            </div>
+            <div className="vx-auth-input-wrap">
+              <input
+                id="signup-confirm"
+                type={showConfirm ? "text" : "password"}
+                name="confirmPassword"
+                autoComplete="new-password"
+                value={formData.confirmPassword}
+                onChange={handleChange}
+                required
+                placeholder="Type again"
+                className="vx-auth-input has-toggle"
+              />
+              <button
+                type="button"
+                className="vx-auth-eye"
+                aria-label={
+                  showConfirm ? "Hide confirm password" : "Show confirm password"
+                }
+                onClick={() => setShowConfirm((v) => !v)}
+              >
+                {showConfirm ? (
+                  <EyeOff size={16} aria-hidden="true" />
+                ) : (
+                  <Eye size={16} aria-hidden="true" />
+                )}
+              </button>
+            </div>
           </div>
         </div>
-      </motion.div>
 
-      {/* ==================== ANIMATIONS ==================== */}
-      <style>{`
-                @keyframes twinkle {
-                    0%,100% { opacity:0.1; }
-                    50% { opacity:0.6; }
-                }
-                @keyframes ambient-drift {
-                    0%,100% { transform: translate(0,0) scale(1); }
-                    50% { transform: translate(30px,-30px) scale(1.1); }
-                }
-                @keyframes spin {
-                    from { transform: rotate(0deg); }
-                    to { transform: rotate(360deg); }
-                }
-            `}</style>
-    </div>
+        {strength && (
+          <div
+            className={`vx-pw-strength is-${strength.tone}`}
+            id="signup-pw-strength"
+            aria-live="polite"
+          >
+            <div className="vx-pw-bars" aria-hidden="true">
+              {[1, 2, 3, 4].map((step) => (
+                <span
+                  key={step}
+                  className={step <= strength.level ? "is-filled" : ""}
+                />
+              ))}
+            </div>
+            <div className="vx-pw-meta">
+              <strong>{strength.label}</strong>
+              <span>{strength.hint}</span>
+              {confirmMatches && (
+                <em className="vx-pw-match">
+                  <Check size={13} aria-hidden="true" /> Matched
+                </em>
+              )}
+            </div>
+          </div>
+        )}
+
+        {turnstileSiteKey && (
+          <TurnstileWidget
+            siteKey={turnstileSiteKey}
+            action="signup"
+            resetKey={turnstileResetKey}
+            onToken={(token) => {
+              setTurnstileToken(token);
+              if (token && error) setError("");
+            }}
+            onExpire={() => setError("Verification expired. Please confirm again.")}
+            onError={() => setError("Verification could not load. Reload the page and try again.")}
+          />
+        )}
+
+        <div className="vx-ledger-action">
+          <div className="vx-ledger-hint">
+            <strong>Instant studio access</strong>
+            <span>Starts a private workspace with board, code, and voice.</span>
+          </div>
+
+          <div className="vx-ledger-cta-wrap">
+            <SignupDispatchButton
+              status={dispatchStatus}
+              disabled={googleLoading}
+              label="Create account"
+              pendingLabel="Opening your workspace…"
+              endText="Workspace ready"
+              srHint="Create studio account"
+              ariaLabel="Create account - Create workspace account or Create studio account"
+              onComplete={handleDispatchComplete}
+              onRewind={handleDispatchRewind}
+            />
+          </div>
+        </div>
+      </form>
+    </AuthLayout>
   );
 }
 

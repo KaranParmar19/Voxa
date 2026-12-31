@@ -31,3 +31,18 @@ pnpm-debug.log*
 *.njsproj
 *.sln
 *.sw?
+
+# Cloudflare / Wrangler
+.wrangler
+.dev.vars*
+
+# Local agent tooling & runtime uploads
+.agents/
+.hallmark/
+.taste-skill/
+ORIGINAL_REQUEST.md
+skills-lock.json
+server/uploads/
+studio-tour/
+voxa-launch-video/
+voxa-launch-video-mobile/

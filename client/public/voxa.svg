@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <clipPath id="voxa-fav">
+      <path d="M 32 2 C 53.5 2 62 10.5 62 32 C 62 53.5 53.5 62 32 62 C 10.5 62 2 53.5 2 32 C 2 10.5 10.5 2 32 2 Z" />
+    </clipPath>
+  </defs>
+  <g clip-path="url(#voxa-fav)">
+    <path d="M 32 2 C 53.5 2 62 10.5 62 32 C 62 53.5 53.5 62 32 62 C 10.5 62 2 53.5 2 32 C 2 10.5 10.5 2 32 2 Z" fill="#0C0C0E" />
+    <path d="M 11 17.5 H 20.2 L 32 39.8 L 27.4 48.2 Z" fill="#FAF4EC" />
+    <path d="M 43.8 17.5 H 53 L 36.6 48.2 H 27.4 Z" fill="#F23B13" />
+    <circle cx="32" cy="22.4" r="4.7" fill="#FFE600" />
+  </g>
+</svg>

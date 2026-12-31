@@ -1,0 +1,258 @@
+.voxa-buddy {
+  --bx: 0px;
+  --by: 0px;
+  --b-rot: 0deg;
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  display: grid;
+  place-items: center;
+  overflow: visible;
+  outline: none;
+}
+
+.voxa-buddy:focus-visible .voxa-buddy-img {
+  filter: drop-shadow(0 0 0 #0c0c0e) drop-shadow(0 0 6px rgba(12, 12, 14, 0.45));
+  outline: 2.5px dashed #0c0c0e;
+  outline-offset: 4px;
+  border-radius: 16px;
+}
+
+.voxa-buddy-magnet,
+.voxa-buddy-rig {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: center 68%;
+  will-change: transform;
+}
+
+.voxa-buddy-magnet {
+  transform: translate3d(var(--bx), var(--by), 0) rotate(var(--b-rot));
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.voxa-buddy-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), filter 0.24s ease;
+}
+
+.voxa-buddy:hover .voxa-buddy-img {
+  transform: scale(1.06) translateY(-3px);
+  filter: drop-shadow(0 8px 12px rgba(12, 12, 14, 0.16));
+}
+
+.voxa-buddy:active .voxa-buddy-img {
+  transform: scale(0.94, 1.04) translateY(2px);
+}
+
+/* Comic studio speech bubble */
+.voxa-buddy-bubble {
+  position: absolute;
+  bottom: calc(100% - 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  white-space: nowrap;
+  padding: 7px 12px;
+  border-radius: 12px;
+  border: 2px solid #0c0c0e;
+  box-shadow: 3px 3px 0 #0c0c0e;
+  font: 750 12.5px/1.2 var(--font-sans, "DM Sans", sans-serif);
+  letter-spacing: -0.02em;
+  pointer-events: none;
+  animation: vb-bubble-pop 0.28s cubic-bezier(0.2, 1.35, 0.4, 1) both;
+}
+
+.voxa-buddy-bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 10px;
+  height: 10px;
+  transform: translateX(-50%) rotate(45deg);
+  border-right: 2px solid #0c0c0e;
+  border-bottom: 2px solid #0c0c0e;
+  background: inherit;
+}
+
+.voxa-buddy-bubble.tone-lemon {
+  background: #ffe600;
+  color: #0c0c0e;
+}
+
+.voxa-buddy-bubble.tone-paper {
+  background: #faf4ec;
+  color: #0c0c0e;
+}
+
+.voxa-buddy-bubble.tone-ink {
+  background: #0c0c0e;
+  color: #faf4ec;
+  box-shadow: 3px 3px 0 #f23b13;
+}
+
+.voxa-buddy-bubble.is-hyper {
+  background: #f23b13;
+  color: #faf4ec;
+  box-shadow: 3px 3px 0 #0c0c0e;
+}
+
+/* Feature sparks burst on click */
+.voxa-buddy-sparks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 15;
+}
+
+.voxa-buddy-spark {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  font-style: normal;
+  font: 800 13px/1 var(--font-mono, monospace);
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1.5px solid #0c0c0e;
+  box-shadow: 1.5px 2px 0 #0c0c0e;
+  animation: vb-spark-fly 0.78s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.voxa-buddy-spark.tone-lemon {
+  background: #ffe600;
+  color: #0c0c0e;
+}
+
+.voxa-buddy-spark.tone-red {
+  background: #f23b13;
+  color: #faf4ec;
+}
+
+.voxa-buddy-spark.tone-ink {
+  background: #0c0c0e;
+  color: #ffe600;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Variant-specific organic idle loops */
+  .voxa-buddy.is-runner .voxa-buddy-rig {
+    animation: vb-idle-runner 2.8s ease-in-out infinite;
+  }
+
+  .voxa-buddy.is-surfer .voxa-buddy-rig {
+    animation: vb-idle-surfer 3.4s ease-in-out infinite;
+  }
+
+  .voxa-buddy.is-pilot .voxa-buddy-rig {
+    animation: vb-idle-pilot 3.8s ease-in-out infinite;
+  }
+
+  /* Joyful click reactions per pose */
+  .voxa-buddy.is-runner.is-excited .voxa-buddy-rig {
+    animation: vb-hop-runner 0.6s cubic-bezier(0.22, 1.3, 0.36, 1) both;
+  }
+
+  .voxa-buddy.is-surfer.is-excited .voxa-buddy-rig {
+    animation: vb-hop-surfer 0.62s cubic-bezier(0.22, 1.25, 0.36, 1) both;
+  }
+
+  .voxa-buddy.is-pilot.is-excited .voxa-buddy-rig {
+    animation: vb-hop-pilot 0.64s cubic-bezier(0.22, 1.2, 0.36, 1) both;
+  }
+
+  .voxa-buddy.is-hyper.is-excited .voxa-buddy-rig {
+    animation: vb-hop-hyper 0.62s cubic-bezier(0.2, 1.35, 0.35, 1) both;
+  }
+}
+
+@keyframes vb-idle-runner {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  25% { transform: translateY(-4px) rotate(-2.2deg); }
+  50% { transform: translateY(0.5px) rotate(0.8deg); }
+  75% { transform: translateY(-3px) rotate(1.8deg); }
+}
+
+@keyframes vb-idle-surfer {
+  0%, 100% { transform: translateY(0) rotate(-2deg); }
+  50% { transform: translateY(-6px) rotate(2.5deg); }
+}
+
+@keyframes vb-idle-pilot {
+  0%, 100% { transform: translate(0, 0) rotate(-1.5deg); }
+  35% { transform: translate(-4px, -6px) rotate(-4deg); }
+  70% { transform: translate(2px, -2px) rotate(2deg); }
+}
+
+@keyframes vb-hop-runner {
+  0% { transform: scale(1, 1) translateY(0) rotate(0deg); }
+  18% { transform: scale(1.1, 0.88) translateY(5px) rotate(-4deg); }
+  48% { transform: scale(0.95, 1.09) translateY(-18px) rotate(7deg); }
+  74% { transform: scale(1.04, 0.96) translateY(2px) rotate(-3deg); }
+  100% { transform: scale(1, 1) translateY(0) rotate(0deg); }
+}
+
+@keyframes vb-hop-surfer {
+  0% { transform: translateY(0) rotate(0deg) scale(1); }
+  20% { transform: translateY(4px) rotate(-8deg) scale(1.06, 0.92); }
+  52% { transform: translateY(-18px) rotate(16deg) scale(1.06); }
+  78% { transform: translateY(2px) rotate(-5deg) scale(1.02); }
+  100% { transform: translateY(0) rotate(0deg) scale(1); }
+}
+
+@keyframes vb-hop-pilot {
+  0% { transform: translate(0, 0) rotate(0deg); }
+  25% { transform: translate(6px, 4px) rotate(8deg); }
+  55% { transform: translate(-14px, -16px) rotate(-14deg) scale(1.08); }
+  80% { transform: translate(-3px, -2px) rotate(4deg); }
+  100% { transform: translate(0, 0) rotate(0deg); }
+}
+
+@keyframes vb-hop-hyper {
+  0% { transform: scale(1) rotate(0deg); }
+  25% { transform: translateY(-16px) rotate(-18deg) scale(1.14); }
+  55% { transform: translateY(-20px) rotate(360deg) scale(1.12); }
+  82% { transform: translateY(3px) rotate(356deg) scale(1.06, 0.94); }
+  100% { transform: translateY(0) rotate(360deg) scale(1); }
+}
+
+@keyframes vb-bubble-pop {
+  0% { opacity: 0; transform: translateX(-50%) translateY(8px) scale(0.75); }
+  100% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+}
+
+@keyframes vb-spark-fly {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.4) rotate(0deg);
+  }
+  70% {
+    opacity: 1;
+    transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(1.05) rotate(var(--rot));
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--tx) * 1.18), calc(-50% + var(--ty) * 1.18 - 8px)) scale(0.7) rotate(var(--rot));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voxa-buddy-magnet,
+  .voxa-buddy-rig,
+  .voxa-buddy-img,
+  .voxa-buddy-bubble,
+  .voxa-buddy-spark {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,26 +1,68 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import * as fabric from 'fabric';
-import { motion } from 'framer-motion';
-import { Pencil, Eraser, Trash2, Moon, Sun, Hand, Minus, Plus, MousePointer2, Square, Circle, Triangle, Type, Copy, Clipboard, ArrowUp, ArrowDown, ArrowUpRight } from 'lucide-react';
+import { motion as Motion, MotionConfig } from 'framer-motion';
+import BoardTour from './BoardTour';
+import {
+    Pencil, Trash2, Moon, Sun, Minus, Plus, Copy, Clipboard, ArrowUp, ArrowDown,
+    Layout, StickyNote,
+    Undo2, Redo2, Play, Sparkles, Grid3X3, Download, Keyboard,
+    Maximize2, RotateCcw, FileImage, FileCode2
+} from 'lucide-react';
+import { paintLinks, boardPaths, fitBoard } from '../utils/boardLinks';
+import { resolveAssetUrl } from '../services/api';
 import socket from '../services/socket';
 import { initSnapping } from '../utils/snapping';
 import { useAuth } from '../context/AuthContext';
+import StudioGlyph from './StudioGlyph';
+import surfer from '../assets/studio/surfer.webp';
 import LiveCursors from './LiveCursors';
 import ContextualToolbar from './ContextualToolbar';
+import BoardPins from './BoardPins';
+import { objectAnchor } from '../utils/objectAnchor';
+import useImageUpload from '../hooks/useImageUpload';
 
 /* ──────────────────────────────────────────────
    DESIGN TOKENS
    ────────────────────────────────────────────── */
+const QUICK_INKS = { Ink: '#0f172a', Vermilion: '#f23b13', Sun: '#ffe600', Cobalt: '#2563eb', Jade: '#059669' };
+const TEAM_INKS = ['#f23b13', '#2563eb', '#059669', '#7c3aed', '#db2777', '#0f172a'];
 const PALETTE = [
-    '#ffffff', '#a3a3a3', '#525252',
-    '#ef4444', '#f97316', '#eab308',
-    '#22c55e', '#06b6d4', '#3b82f6',
-    '#8b5cf6', '#d946ef', '#ec4899',
+    '#f23b13', '#ffe600', '#ffab8e', '#faf4ec',
+    '#0f172a', '#334155', '#64748b',
+    '#2563eb', '#0284c7', '#059669',
+    '#d97706', '#dc2626', '#7c3aed',
+    '#db2777', '#f1f5f9', '#ffffff',
+];
+
+
+const STICKY_COLORS = [
+    { id: 'yellow', label: 'Yellow', bg: '#FEF08A', border: '#FDE047', text: '#713F12' },
+    { id: 'blue',   label: 'Blue',   bg: '#BAE6FD', border: '#7DD3FC', text: '#0369A1' },
+    { id: 'pink',   label: 'Pink',   bg: '#FBCFE8', border: '#F472B6', text: '#9D174D' },
+    { id: 'green',  label: 'Green',  bg: '#BBF7D0', border: '#86EFAC', text: '#15803D' },
+    { id: 'orange', label: 'Orange', bg: '#FED7AA', border: '#FDBA74', text: '#9A3412' },
+];
+
+const FLOWCHART_PRESETS = [
+    { id: 'start',       label: 'Start',       bg: '#0F172A', border: '#0F172A', text: '#FFFFFF' },
+    { id: 'planning',    label: 'Planning',    bg: '#ffab8e', border: '#18181a', text: '#18181a' },
+    { id: 'design',      label: 'Design',      bg: '#ffe600', border: '#18181a', text: '#18181a' },
+    { id: 'development', label: 'Development', bg: '#b5dfcb', border: '#18181a', text: '#18181a' },
+    { id: 'review',      label: 'Review',      bg: '#f5c2da', border: '#18181a', text: '#18181a' },
+    { id: 'api',         label: 'API',         bg: '#bfd4fa', border: '#18181a', text: '#18181a' },
+    { id: 'launch',      label: 'Launch',      bg: '#0F172A', border: '#0F172A', text: '#FFFFFF' },
+];
+
+const WIREFRAME_PRESETS = [
+    { id: 'mobile',  label: 'Mobile App',  desc: 'Header, Content & Nav' },
+    { id: 'browser', label: 'Browser App', desc: 'Window & Bento Grid' },
+    { id: 'schema',  label: 'DB Schema',   desc: 'Table & Typed Fields' },
+    { id: 'card',    label: 'UI Card',     desc: 'Modal & Action CTA' },
 ];
 
 const BRUSH_SIZES = [
     { value: 2, label: 'S' },
-    { value: 4, label: 'M' },
+    { value: 3, label: 'M' },
     { value: 8, label: 'L' },
     { value: 14, label: 'XL' },
 ];
@@ -28,7 +70,74 @@ const BRUSH_SIZES = [
 /* ──────────────────────────────────────────────
    WHITEBOARD COMPONENT
    ────────────────────────────────────────────── */
-export default function Whiteboard({ roomId, followingId, initialData, isDarkMode, onToggleTheme }) {
+const toolEntrance = {
+    hidden: { opacity: 0, y: 4 },
+    visible: { opacity: 1, y: 0, transition: { duration: .16 } },
+};
+
+const ToolBtn = ({ active, disabled = false, onClick, title, children, className = '' }) => (
+    <Motion.button
+        type="button"
+        whileHover={disabled ? undefined : { scale: 1.06 }}
+        whileTap={disabled ? undefined : { scale: 0.92 }}
+        disabled={disabled}
+        onClick={onClick}
+        title={title}
+        aria-label={title}
+        aria-pressed={active}
+        className={`wb-tool-btn ${className}`}
+        data-hint={title}
+        style={{
+            width: '36px', height: '36px', borderRadius: '10px', border: 'none',
+            cursor: disabled ? 'not-allowed' : 'pointer',
+            opacity: disabled ? 0.35 : 1,
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            transition: 'background-color 0.15s ease, color 0.15s ease',
+            background: 'transparent', color: 'var(--ink, #0C0C0E)',
+        }}
+    >
+        {children}
+    </Motion.button>
+);
+
+const Separator = ({ vertical = false }) => (
+    <div style={{
+        width: vertical ? '24px' : '1px',
+        height: vertical ? '1px' : '24px',
+        backgroundColor: 'var(--rule, #ddd)', flexShrink: 0, margin: vertical ? '4px 0' : '0 4px'
+    }} />
+);
+
+const CUSTOM_PROPS = ['id', 'links', 'isSticky', 'stickyColor', 'isFlowNode', 'isWireframe', 'isCommentPin'];
+const GRID_MODES = [
+    { id: 'plain', label: 'Plain White' },
+    { id: 'dot', label: 'Subtle Dot' },
+    { id: 'blueprint', label: 'Blueprint Grid' },
+];
+
+const readInitialGridMode = () => {
+    try {
+        const direct = localStorage.getItem('voxa-canvas-grid');
+        if (direct && GRID_MODES.some(g => g.id === direct)) return direct;
+        const prefsRaw = localStorage.getItem('voxa:studio-prefs') || localStorage.getItem('voxa-prefs');
+        if (prefsRaw) {
+            const prefs = JSON.parse(prefsRaw);
+            const style = prefs?.canvasStyle || prefs?.gridType;
+            if (style === 'dots' || style === 'dot') return 'dot';
+            if (style === 'lines' || style === 'blueprint' || style === 'grid') return 'blueprint';
+            if (style === 'blank' || style === 'plain') return 'plain';
+        }
+    } catch {
+        // Ignore storage errors
+    }
+    return 'plain';
+};
+
+export default function Whiteboard({ roomId, onError, active = true, readOnly: viewer = false, followingId, presence, initialData, isDarkMode, onToggleTheme, onOpenShortcuts, threads, presenting, onTogglePresentation, modeActive }) {
+    const [localTour, setLocalTour] = useState(false);
+    const isPresenting = presenting ?? localTour;
+    const readOnly = viewer || isPresenting;
+    const startTour = onTogglePresentation || (() => setLocalTour(true));
     const { user } = useAuth();
     const canvasRef = useRef(null);
     const wrapperRef = useRef(null);
@@ -45,86 +154,186 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
     const viewportRef = useRef({ zoom: 1, offsetX: 0, offsetY: 0 });
     const isPanningRef = useRef(false);
     const panStartRef = useRef({ x: 0, y: 0 });
-    const isRemoteVpRef = useRef(false);
-    const [zoomLevel, setZoomLevel] = useState(100);
+    const [vp, setViewport] = useState({ zoom: 1, offsetX: 0, offsetY: 0 });
 
     // Toolbar state
-    const [color, setColor] = useState('#ffffff');
+    const [color, setColor] = useState('#0f172a');
     const [width, setWidth] = useState(3);
-    const [tool, setTool] = useState('pencil');
+    const [selectedTool, selectTool] = useState(initialData?.whiteboardObjects?.length ? 'select' : 'pencil');
+    const [restoring, setRestoring] = useState(Boolean(initialData?.whiteboardObjects?.length));
+    const [linkStart, setLinkStart] = useState(null);
+    const autoFrame = useRef(false);
+    const tool = readOnly ? 'hand' : selectedTool;
+    const [stickyColor, setStickyColor] = useState('yellow');
+    const stickyColorRef = useRef(stickyColor);
+    useEffect(() => { stickyColorRef.current = stickyColor; }, [stickyColor]);
+    const [flowPreset, setFlowPreset] = useState('planning');
+    const [stageChosen, setStageChosen] = useState(false);
+    const flowPresetRef = useRef(flowPreset);
+    useEffect(() => { flowPresetRef.current = flowPreset; }, [flowPreset]);
+    const [wireframePreset, setWireframePreset] = useState('mobile');
+    const wireframePresetRef = useRef(wireframePreset);
+    useEffect(() => { wireframePresetRef.current = wireframePreset; }, [wireframePreset]);
+    const undoStackRef = useRef([]);
+    const redoStackRef = useRef([]);
+    const [historyCounts, setHistoryCounts] = useState({ undo: 0, redo: 0 });
+    const syncHistory = useCallback(() => {
+        setHistoryCounts({ undo: undoStackRef.current.length, redo: redoStackRef.current.length });
+    }, []);
     const darkMode = isDarkMode;
     const [showPalette, setShowPalette] = useState(false);
+    const [showExportMenu, setShowExportMenu] = useState(false);
+    const [showClearConfirm, setShowClearConfirm] = useState(false);
+    const [gridMode, setGridMode] = useState(readInitialGridMode);
+
+    const cycleGridMode = useCallback(() => {
+        setGridMode(prev => {
+            const idx = GRID_MODES.findIndex(g => g.id === prev);
+            const next = GRID_MODES[(idx + 1) % GRID_MODES.length].id;
+            try { localStorage.setItem('voxa-canvas-grid', next); } catch { /* ignore */ }
+            return next;
+        });
+    }, []);
 
     // Refs for event handlers to access latest state without re-binding
     const toolRef = useRef(tool);
     const colorRef = useRef(color);
     const widthRef = useRef(width);
+    const isErasingRef = useRef(false);
+    const erasingMapRef = useRef(new Map());
 
+    const setTool = useCallback(next => {
+        setLinkStart(null);
+        setStageChosen(false);
+        selectTool(next);
+    }, []);
     useEffect(() => { toolRef.current = tool; }, [tool]);
     useEffect(() => { colorRef.current = color; }, [color]);
     useEffect(() => { widthRef.current = width; }, [width]);
 
-    // Command Palette Listener
-    useEffect(() => {
-        const handleCommand = (e) => {
-            const { commandId } = e.detail;
-            if (!canvas) return;
-
-            // Tools
-            if (commandId.startsWith('tool-')) {
-                const newTool = commandId.replace('tool-', '');
-                if (newTool === 'eraser') {
-                    canvas.isDrawingMode = true;
-                    canvas.freeDrawingBrush = new fabric.EraserBrush(canvas);
-                    canvas.freeDrawingBrush.width = 20;
-                } else if (newTool === 'pen') {
-                    canvas.isDrawingMode = false;
-                } else {
-                    canvas.isDrawingMode = false;
-                }
-                setTool(newTool === 'pen' ? 'pencil' : newTool);
-            }
-
-            // View Actions
-            if (commandId === 'view-zoom-in') handleZoom(0.1);
-            if (commandId === 'view-zoom-out') handleZoom(-0.1);
-            if (commandId === 'view-zoom-fit') {
-                const objects = canvas.getObjects();
-                if (objects.length > 0) {
-                    const group = new fabric.Group(objects);
-                    canvas.viewportTransform = [1, 0, 0, 1, 0, 0];
-                    canvas.zoomToBoundingBox(group.getBoundingRect(), { padding: 50 });
-                } else {
-                    canvas.viewportTransform = [1, 0, 0, 1, 0, 0];
-                }
-                canvas.requestRenderAll();
-                viewportRef.current = { zoom: canvas.getZoom(), offsetX: canvas.viewportTransform[4], offsetY: canvas.viewportTransform[5] };
-            }
-
-            // Canvas Actions
-            if (commandId === 'action-clear') {
-                canvas.clear();
-                canvas.backgroundColor = '#18181b';
-                socket.emit('draw-data', { roomId, data: { action: 'clear' } });
-            }
-            if (commandId === 'action-export') {
-                const dataURL = canvas.toDataURL({ format: 'png', quality: 1, multiplier: 2 });
-                const link = document.createElement('a');
-                link.download = `voxa-board-${roomId}.png`;
-                link.href = dataURL;
-                link.click();
-            }
-        };
-
-        window.addEventListener('voxa-command', handleCommand);
-        return () => window.removeEventListener('voxa-command', handleCommand);
-    }, [canvas, roomId]);
 
     // Remote drawing
     const remotePathsRef = useRef({});
 
     // Live Cursors
-    const [cursors, setCursors] = useState({});
+    const remoteSelectionsRef = useRef({});
+    // Invalidate unfinished Fabric image/group loads when a newer mutation arrives.
+    const loadingObjects = useRef(new Map());
+    const applyVp = useCallback((c, vp) => {
+        if (!c || c.disposed || c.destroyed) return;
+        c.setViewportTransform([vp.zoom, 0, 0, vp.zoom, vp.offsetX, vp.offsetY]);
+        c.calcOffset();
+        c.requestRenderAll();
+        setViewport(vp);
+    }, []);
+
+    const savedView = useRef(null);
+    const broadcastStage = useCallback(view => {
+        const stage = wrapperRef.current;
+        if (!stage) return;
+        socket.emit('viewport-change', { roomId, viewport: {
+            ...view, stageWidth: stage.clientWidth, stageHeight: stage.clientHeight,
+        } });
+    }, [roomId]);
+
+    useEffect(() => {
+        const answer = request => {
+            if (request.roomId === roomId && savedView.current) broadcastStage(viewportRef.current);
+        };
+        socket.on('request-stage', answer);
+        return () => socket.off('request-stage', answer);
+    }, [roomId, broadcastStage]);
+
+    const showTourView = useCallback(next => {
+        if (!canvas || canvas.disposed) return;
+        savedView.current ??= { viewport: viewportRef.current, fit: autoFrame.current };
+        autoFrame.current = false;
+        viewportRef.current = next;
+        applyVp(canvas, next);
+        broadcastStage(next);
+    }, [canvas, broadcastStage, applyVp]);
+    const restoreTourView = useCallback(() => {
+        const saved = savedView.current;
+        savedView.current = null;
+        if (!saved || !canvas || canvas.disposed) return;
+        autoFrame.current = saved.fit;
+        viewportRef.current = saved.viewport;
+        applyVp(canvas, saved.viewport);
+        socket.emit('viewport-change', { roomId, viewport: saved.viewport });
+    }, [canvas, roomId, applyVp]);
+
+    const vpEmitTimer = useRef(0);
+    const emitVp = useCallback((vp) => {
+        autoFrame.current = false;
+        const now = Date.now();
+        if (now - vpEmitTimer.current < 30) return;
+        vpEmitTimer.current = now;
+        if (savedView.current) broadcastStage(vp);
+        else socket.emit('viewport-change', { roomId, viewport: vp });
+    }, [roomId, broadcastStage]);
+
+    const resetBoard = useCallback(() => {
+        loadingObjects.current.clear();
+        if (!canvas || canvas.disposed) return;
+        canvas.clear();
+        canvas.set('backgroundColor', 'transparent');
+        remotePathsRef.current = {};
+        undoStackRef.current = [];
+        redoStackRef.current = [];
+        setHistoryCounts({ undo: 0, redo: 0 });
+        canvas.renderAll();
+    }, [canvas]);
+
+    const onErrorRef = useRef(onError);
+    useEffect(() => { onErrorRef.current = onError; }, [onError]);
+
+    const restoreObjects = useCallback((board, entries, frame = false) => {
+        const loads = loadingObjects.current;
+        const tasks = entries.map(async entry => {
+            const rawData = entry.object || entry;
+            const data =
+                rawData && (rawData.src || rawData._imageUrl)
+                    ? {
+                          ...rawData,
+                          ...(rawData.src ? { src: resolveAssetUrl(rawData.src) } : {}),
+                          ...(rawData._imageUrl ? { _imageUrl: resolveAssetUrl(rawData._imageUrl) } : {}),
+                      }
+                    : rawData;
+            const token = Symbol();
+            loads.set(data.id, token);
+            try {
+                const [object] = await fabric.util.enlivenObjects([data]);
+                return { object, token, id: data.id };
+            } catch {
+                if (loads.get(data.id) === token) {
+                    loads.delete(data.id);
+                    onErrorRef.current?.('A board item could not be loaded.');
+                }
+            }
+        });
+        Promise.all(tasks).then(items => {
+            if (board.disposed || board.destroyed) return;
+            for (const item of items) {
+                if (!item || !item.object || loads.get(item.id) !== item.token) continue;
+                loads.delete(item.id);
+                const existing = board.getObjects().find(o => o.id === item.id);
+                if (existing) {
+                    const index = board.getObjects().indexOf(existing);
+                    board.remove(existing);
+                    board.insertAt(index, item.object);
+                } else board.add(item.object);
+            }
+            if (frame) {
+                if (board.getObjects().length) {
+                    autoFrame.current = true;
+                    viewportRef.current = fitBoard(board);
+                    applyVp(board, viewportRef.current);
+                }
+                setRestoring(false);
+            }
+            board.requestRenderAll();
+        });
+    }, []);
 
     // Context Menu
     const [contextMenu, setContextMenu] = useState(null);
@@ -134,16 +343,19 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
     const [isLost, setIsLost] = useState(false);
 
 
+    const initialObjectsRef = useRef(initialData?.whiteboardObjects);
+
     /* ═══════════════════════════════════════════
        CANVAS INITIALIZATION
        ═══════════════════════════════════════════ */
     useEffect(() => {
         if (!canvasRef.current || !wrapperRef.current) return;
+        const loads = loadingObjects.current;
         const newCanvas = new fabric.Canvas(canvasRef.current, {
-            isDrawingMode: true,
+            isDrawingMode: false,
             width: wrapperRef.current.clientWidth || 800,
             height: wrapperRef.current.clientHeight || 600,
-            backgroundColor: '', // transparent
+            backgroundColor: 'transparent',
         });
 
         // Ensure stroke width doesn't scale when objects are resized
@@ -153,23 +365,23 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
         newCanvas.on('mouse:down', () => setHasInteracted(true));
 
         const brush = new fabric.PencilBrush(newCanvas);
-        brush.color = '#ffffff';
+        brush.color = '#0f172a';
         brush.width = 3;
         newCanvas.freeDrawingBrush = brush;
         setCanvas(newCanvas);
 
         // Initialize snapping behavior
         initSnapping(newCanvas);
+        newCanvas.on('before:render', ({ ctx }) => paintLinks(newCanvas, ctx));
 
-        if (initialData?.whiteboardObjects?.length > 0) {
-            fabric.util.enlivenObjects(initialData.whiteboardObjects).then(objects => {
-                objects.forEach(obj => newCanvas.add(obj));
-                newCanvas.requestRenderAll();
-            }).catch(console.error);
-        }
+        if (initialObjectsRef.current?.length) restoreObjects(newCanvas, initialObjectsRef.current, true);
 
-        return () => { newCanvas.dispose(); setCanvas(null); };
-    }, [roomId]);
+        return () => {
+            loads.clear();
+            newCanvas.dispose();
+            setCanvas(null);
+        };
+    }, [roomId, restoreObjects]);
 
     /* ═══════════════════════════════════════════
        ACTIVE CANVAS INITIALIZATION & DRAWING
@@ -327,7 +539,11 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
 
                 canvas.add(path);
                 canvas.requestRenderAll();
-                socket.emit('draw-data', { roomId, data: path.toObject(['id']) });
+                const serialized = path.toObject(CUSTOM_PROPS);
+                undoStackRef.current.push({ type: 'add', id: path.id, objData: serialized });
+                redoStackRef.current = [];
+                syncHistory();
+                socket.emit('draw-data', { roomId, data: serialized });
 
                 // Trigger canvas mouse:up so the checkLost effect registers the new object bounds
                 canvas.fire('mouse:up');
@@ -349,7 +565,7 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
             activeLayer.removeEventListener('pointercancel', onPointerUp);
             if (rAFId) window.cancelAnimationFrame(rAFId);
         };
-    }, [canvas, roomId]);
+    }, [canvas, roomId, syncHistory]);
 
     // Viewport Lost Check Effect
     useEffect(() => {
@@ -398,38 +614,25 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
         };
     }, [canvas]);
 
-    const handleReturnToContent = () => {
+    const handleReturnToContent = useCallback(() => {
         if (!canvas) return;
         const objects = canvas.getObjects();
-        let targetZoom = 1;
-        let targetOffsetX = 0;
-        let targetOffsetY = 0;
-
-        if (objects.length > 0) {
-            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-            objects.forEach(obj => {
-                const br = obj.getBoundingRect(true, true);
-                if (br.left < minX) minX = br.left;
-                if (br.top < minY) minY = br.top;
-                if (br.left + br.width > maxX) maxX = br.left + br.width;
-                if (br.top + br.height > maxY) maxY = br.top + br.height;
-            });
-            const contentCenterX = minX + (maxX - minX) / 2;
-            const contentCenterY = minY + (maxY - minY) / 2;
-            const canvasWidth = canvas.getWidth();
-            const canvasHeight = canvas.getHeight();
-            targetOffsetX = (canvasWidth / 2) - (contentCenterX * targetZoom);
-            targetOffsetY = (canvasHeight / 2) - (contentCenterY * targetZoom);
+        if (savedView.current) {
+            showTourView(objects.length ? fitBoard(canvas) : { zoom: 1, offsetX: 0, offsetY: 0 });
+            return;
         }
+        const { zoom: targetZoom, offsetX: targetOffsetX, offsetY: targetOffsetY } =
+            objects.length ? fitBoard(canvas) : { zoom: 1, offsetX: 0, offsetY: 0 };
 
         const startZoom = viewportRef.current.zoom;
         const startOffsetX = viewportRef.current.offsetX;
         const startOffsetY = viewportRef.current.offsetY;
-        const duration = 600;
+        const duration = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 1 : 380;
         const startTime = performance.now();
         const easeOutQuart = (t) => 1 - Math.pow(1 - t, 4);
 
         const animateVp = (now) => {
+            if (canvas.disposed || canvas.destroyed || savedView.current) return;
             const elapsed = now - startTime;
             const progress = Math.min(elapsed / duration, 1);
             const ease = easeOutQuart(progress);
@@ -451,13 +654,293 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
             }
         };
         requestAnimationFrame(animateVp);
-    };
+    }, [canvas, emitVp, applyVp, showTourView]);
+
+    /* ═══════════════════════════════════════════
+       FABRIC STENCIL, FLOWCHART & COMMENT BUILDERS
+       ═══════════════════════════════════════════ */
+    const genId = () => Date.now().toString(36) + Math.random().toString(36).substring(2, 7);
+
+    const createStickyNoteObj = useCallback((cx, cy, colorId = 'yellow', labelText = 'Sprint Goals', angleOverride = null) => {
+        const colorConfig = STICKY_COLORS.find(c => c.id === colorId) || STICKY_COLORS[0];
+        const rect = new fabric.Rect({
+            left: 0, top: 0, originX: 'center', originY: 'center',
+            width: 150, height: 150, rx: 10, ry: 10,
+            fill: colorConfig.bg, stroke: colorConfig.border, strokeWidth: 1.5,
+            shadow: new fabric.Shadow({ color: 'rgba(15, 23, 42, 0.12)', blur: 14, offsetX: 2, offsetY: 6 }),
+        });
+        const text = new fabric.IText(labelText, {
+            left: 0, top: 0, originX: 'center', originY: 'center',
+            fontSize: 18, fontFamily: "'Caveat', 'DM Sans', cursive, sans-serif",
+            fontWeight: 'bold', fill: colorConfig.text, textAlign: 'center',
+        });
+        const tilt = angleOverride !== null ? angleOverride : parseFloat((Math.random() * 4 - 2).toFixed(1));
+        return new fabric.Group([rect, text], {
+            left: cx, top: cy, originX: 'center', originY: 'center', angle: tilt,
+            id: genId(), subTargetCheck: true, isSticky: true, stickyColor: colorConfig.id,
+        });
+    }, []);
+
+    const createFlowchartNodeObj = useCallback((cx, cy, presetId = 'planning', customLabel = null) => {
+        const preset = FLOWCHART_PRESETS.find(p => p.id === presetId) || FLOWCHART_PRESETS[1];
+        const rect = new fabric.Rect({
+            left: 0, top: 0, originX: 'center', originY: 'center',
+            width: 136, height: 44, rx: 22, ry: 22,
+            fill: preset.bg, stroke: preset.border, strokeWidth: 1.5,
+            shadow: new fabric.Shadow({ color: 'rgba(15, 23, 42, 0.14)', blur: 10, offsetX: 0, offsetY: 4 }),
+        });
+        const text = new fabric.IText(customLabel || preset.label, {
+            left: 0, top: 0, originX: 'center', originY: 'center',
+            fontSize: 13, fontFamily: "'DM Sans', sans-serif",
+            fontWeight: '700', fill: preset.text, textAlign: 'center',
+        });
+        return new fabric.Group([rect, text], {
+            left: cx, top: cy, originX: 'center', originY: 'center',
+            id: genId(), subTargetCheck: true, isFlowNode: true,
+        });
+    }, []);
+
+    const createCommentPinObj = useCallback((cx, cy, authorName = 'Teammate', commentText = 'Need clarification here', accentColor = '#2563EB') => {
+        const card = new fabric.Rect({
+            left: 0, top: 0, originX: 'center', originY: 'center',
+            width: 216, height: 64, rx: 12, ry: 12,
+            fill: '#FFFFFF', stroke: '#CBD5E1', strokeWidth: 1.5,
+            shadow: new fabric.Shadow({ color: 'rgba(15, 23, 42, 0.12)', blur: 16, offsetX: 0, offsetY: 6 }),
+        });
+        const avatar = new fabric.Circle({
+            left: -78, top: 0, originX: 'center', originY: 'center',
+            radius: 15, fill: accentColor,
+        });
+        const initial = new fabric.IText((authorName[0] || 'U').toUpperCase(), {
+            left: -78, top: 0, originX: 'center', originY: 'center',
+            fontSize: 12, fontFamily: "'DM Sans', sans-serif", fontWeight: '700', fill: '#FFFFFF',
+        });
+        const author = new fabric.IText(authorName, {
+            left: -54, top: -11, originX: 'left', originY: 'center',
+            fontSize: 12, fontFamily: "'DM Sans', sans-serif", fontWeight: '700', fill: '#0F172A',
+        });
+        const body = new fabric.IText(commentText, {
+            left: -54, top: 10, originX: 'left', originY: 'center',
+            fontSize: 11.5, fontFamily: "'DM Sans', sans-serif", fill: '#475569',
+        });
+        return new fabric.Group([card, avatar, initial, author, body], {
+            left: cx, top: cy, originX: 'center', originY: 'center',
+            id: genId(), subTargetCheck: true, isCommentPin: true,
+        });
+    }, []);
+
+    const createWireframeStencilObj = useCallback((cx, cy, presetId = 'mobile') => {
+        const id = genId();
+        if (presetId === 'browser') {
+            const win = new fabric.Rect({ left: 0, top: 0, originX: 'center', originY: 'center', width: 260, height: 176, rx: 10, ry: 10, fill: '#FFFFFF', stroke: '#64748B', strokeWidth: 1.5, shadow: new fabric.Shadow({ color: 'rgba(15, 23, 42, 0.1)', blur: 12, offsetY: 4 }) });
+            const bar = new fabric.Rect({ left: 0, top: -72, originX: 'center', originY: 'center', width: 256, height: 28, rx: 4, ry: 4, fill: '#F1F5F9', stroke: '#E2E8F0', strokeWidth: 1 });
+            const d1 = new fabric.Circle({ left: -112, top: -72, originX: 'center', originY: 'center', radius: 4, fill: '#EF4444' });
+            const d2 = new fabric.Circle({ left: -100, top: -72, originX: 'center', originY: 'center', radius: 4, fill: '#F59E0B' });
+            const d3 = new fabric.Circle({ left: -88, top: -72, originX: 'center', originY: 'center', radius: 4, fill: '#10B981' });
+            const barLabel = new fabric.IText('voxa.studio/app', { left: 0, top: -72, originX: 'center', originY: 'center', fontSize: 11, fontFamily: "'JetBrains Mono', monospace", fill: '#475569' });
+            const side = new fabric.Rect({ left: -82, top: 14, originX: 'center', originY: 'center', width: 72, height: 124, rx: 6, ry: 6, fill: '#F1F5F9', stroke: '#CBD5E1', strokeWidth: 1 });
+            const heroBox = new fabric.Rect({ left: 40, top: -18, originX: 'center', originY: 'center', width: 152, height: 58, rx: 6, ry: 6, fill: '#EFF6FF', stroke: '#BFDBFE', strokeWidth: 1 });
+            const heroTxt = new fabric.IText('Hero Canvas', { left: 40, top: -18, originX: 'center', originY: 'center', fontSize: 11, fontWeight: '600', fontFamily: "'DM Sans', sans-serif", fill: '#1D4ED8' });
+            const gridBox = new fabric.Rect({ left: 40, top: 48, originX: 'center', originY: 'center', width: 152, height: 56, rx: 6, ry: 6, fill: '#F8FAFC', stroke: '#CBD5E1', strokeWidth: 1 });
+            const gridTxt = new fabric.IText('Bento Modules', { left: 40, top: 48, originX: 'center', originY: 'center', fontSize: 11, fontFamily: "'DM Sans', sans-serif", fill: '#475569' });
+            return new fabric.Group([win, bar, d1, d2, d3, barLabel, side, heroBox, heroTxt, gridBox, gridTxt], {
+                left: cx, top: cy, originX: 'center', originY: 'center', id, subTargetCheck: true, isWireframe: true,
+            });
+        }
+        if (presetId === 'schema') {
+            const box = new fabric.Rect({ left: 0, top: 0, originX: 'center', originY: 'center', width: 184, height: 136, rx: 8, ry: 8, fill: '#FFFFFF', stroke: '#3B82F6', strokeWidth: 1.5, shadow: new fabric.Shadow({ color: 'rgba(37, 99, 235, 0.12)', blur: 12, offsetY: 4 }) });
+            const hdr = new fabric.Rect({ left: 0, top: -48, originX: 'center', originY: 'center', width: 180, height: 36, rx: 6, ry: 6, fill: '#EFF6FF' });
+            const title = new fabric.IText('Database Schema', { left: 0, top: -48, originX: 'center', originY: 'center', fontSize: 12, fontWeight: '700', fontFamily: "'DM Sans', sans-serif", fill: '#1D4ED8' });
+            const f1 = new fabric.IText('id        UUID (PK)', { left: -74, top: -12, originX: 'left', originY: 'center', fontSize: 11, fontFamily: "'JetBrains Mono', monospace", fill: '#334155' });
+            const f2 = new fabric.IText('room_id   String', { left: -74, top: 14, originX: 'left', originY: 'center', fontSize: 11, fontFamily: "'JetBrains Mono', monospace", fill: '#334155' });
+            const f3 = new fabric.IText('objects   JSONB[]', { left: -74, top: 40, originX: 'left', originY: 'center', fontSize: 11, fontFamily: "'JetBrains Mono', monospace", fill: '#334155' });
+            return new fabric.Group([box, hdr, title, f1, f2, f3], {
+                left: cx, top: cy, originX: 'center', originY: 'center', id, subTargetCheck: true, isWireframe: true,
+            });
+        }
+        if (presetId === 'card') {
+            const box = new fabric.Rect({ left: 0, top: 0, originX: 'center', originY: 'center', width: 190, height: 124, rx: 12, ry: 12, fill: '#FFFFFF', stroke: '#CBD5E1', strokeWidth: 1.5, shadow: new fabric.Shadow({ color: 'rgba(15, 23, 42, 0.1)', blur: 14, offsetY: 4 }) });
+            const title = new fabric.IText('Feature Card', { left: 0, top: -32, originX: 'center', originY: 'center', fontSize: 14, fontWeight: '700', fontFamily: "'DM Sans', sans-serif", fill: '#0F172A' });
+            const sub = new fabric.IText('Double-click text to edit', { left: 0, top: -8, originX: 'center', originY: 'center', fontSize: 11, fontFamily: "'DM Sans', sans-serif", fill: '#64748B' });
+            const btn = new fabric.Rect({ left: 0, top: 30, originX: 'center', originY: 'center', width: 144, height: 30, rx: 15, ry: 15, fill: '#2563EB' });
+            const btnTxt = new fabric.IText('Continue →', { left: 0, top: 30, originX: 'center', originY: 'center', fontSize: 11.5, fontWeight: '600', fontFamily: "'DM Sans', sans-serif", fill: '#FFFFFF' });
+            return new fabric.Group([box, title, sub, btn, btnTxt], {
+                left: cx, top: cy, originX: 'center', originY: 'center', id, subTargetCheck: true, isWireframe: true,
+            });
+        }
+        // Default: 'mobile' wireframe phone frame matching mockup
+        const outer = new fabric.Rect({ left: 0, top: 0, originX: 'center', originY: 'center', width: 168, height: 296, rx: 22, ry: 22, fill: '#FFFFFF', stroke: '#475569', strokeWidth: 2, shadow: new fabric.Shadow({ color: 'rgba(15, 23, 42, 0.12)', blur: 16, offsetY: 6 }) });
+        const screen = new fabric.Rect({ left: 0, top: 0, originX: 'center', originY: 'center', width: 152, height: 274, rx: 14, ry: 14, fill: '#F8FAFC', stroke: '#CBD5E1', strokeWidth: 1 });
+        const hdrBox = new fabric.Rect({ left: 0, top: -106, originX: 'center', originY: 'center', width: 134, height: 38, rx: 6, ry: 6, fill: '#E2E8F0', stroke: '#94A3B8', strokeWidth: 1 });
+        const hdrTxt = new fabric.IText('Header', { left: 0, top: -106, originX: 'center', originY: 'center', fontSize: 12, fontWeight: '600', fontFamily: "'DM Sans', sans-serif", fill: '#334155' });
+        const cntBox = new fabric.Rect({ left: 0, top: -4, originX: 'center', originY: 'center', width: 134, height: 146, rx: 6, ry: 6, fill: '#E2E8F0', stroke: '#94A3B8', strokeWidth: 1 });
+        const cntTxt = new fabric.IText('Content', { left: 0, top: -4, originX: 'center', originY: 'center', fontSize: 13, fontWeight: '600', fontFamily: "'DM Sans', sans-serif", fill: '#475569' });
+        const navBox = new fabric.Rect({ left: 0, top: 102, originX: 'center', originY: 'center', width: 134, height: 38, rx: 6, ry: 6, fill: '#E2E8F0', stroke: '#94A3B8', strokeWidth: 1 });
+        const navTxt = new fabric.IText('Nav Bar', { left: 0, top: 102, originX: 'center', originY: 'center', fontSize: 12, fontWeight: '600', fontFamily: "'DM Sans', sans-serif", fill: '#334155' });
+        return new fabric.Group([outer, screen, hdrBox, hdrTxt, cntBox, cntTxt, navBox, navTxt], {
+            left: cx, top: cy, originX: 'center', originY: 'center', id, subTargetCheck: true, isWireframe: true,
+        });
+    }, []);
+
+    const loadSprintTemplate = useCallback(() => {
+        if (!canvas || readOnly) return;
+        const right = Math.max(0, ...canvas.getObjects().map(o => {
+            const b = o.getBoundingRect();
+            return b.left + b.width;
+        }));
+        const items = ['planning', 'design', 'review'].map((stage, i) =>
+            createFlowchartNodeObj(right + 170 + 300*i, 90, stage));
+        items.push(...['mobile', 'browser', 'card'].map((type, i) =>
+            createWireframeStencilObj(right + 170 + 300*i, 320, type)));
+        for (const index of [0, 1, 3, 4]) items[index].links = [items[index+1].id];
+
+        items.forEach(item => {
+            canvas.add(item);
+            undoStackRef.current.push({ type: 'add', objData: item.toObject(CUSTOM_PROPS), id: item.id });
+            socket.emit('draw-data', { roomId, data: item.toObject(CUSTOM_PROPS) });
+        });
+        redoStackRef.current = [];
+        syncHistory();
+        setHasInteracted(true);
+        setTool('select');
+        viewportRef.current = fitBoard(canvas, items);
+        applyVp(canvas, viewportRef.current);
+    }, [canvas, roomId, readOnly, syncHistory, createFlowchartNodeObj, createWireframeStencilObj]);
+
+    const loadSprintTemplateRef = useRef(loadSprintTemplate);
+    useEffect(() => { loadSprintTemplateRef.current = loadSprintTemplate; }, [loadSprintTemplate]);
+
+    // Undo a single edge without rolling back the node position or its other links.
+    const applyLink = useCallback(({ id, end, connected }) => {
+        const source = canvas.getObjects().find(o => o.id === id);
+        if (!source) return;
+        const links = new Set(source.links || []);
+        if (connected) links.add(end);
+        else links.delete(end);
+        source.links = [...links];
+        socket.emit('draw-data', { roomId, data: source.toObject(CUSTOM_PROPS) });
+        canvas.requestRenderAll();
+    }, [canvas, roomId]);
+
+    const handleUndo = useCallback(async () => {
+        if (!canvas || undoStackRef.current.length === 0) return;
+        const last = undoStackRef.current.pop();
+        if (last?.type === 'link') {
+            applyLink({ ...last, connected: !last.connected });
+            redoStackRef.current.push(last);
+        } else if (last?.type === 'remove' && Array.isArray(last.items)) {
+            try {
+                const objs = await fabric.util.enlivenObjects(last.items);
+                objs.forEach(obj => {
+                    canvas.add(obj);
+                    socket.emit('draw-data', { roomId, data: obj.toObject(CUSTOM_PROPS) });
+                });
+                redoStackRef.current.push(last);
+                canvas.requestRenderAll();
+            } catch (err) {
+                console.error('Undo restore error:', err);
+            }
+        } else if (last?.id) {
+            const obj = canvas.getObjects().find(o => o.id === last.id);
+            if (obj) {
+                redoStackRef.current.push({ type: 'add', id: obj.id, objData: obj.toObject(CUSTOM_PROPS) });
+                canvas.remove(obj);
+                canvas.discardActiveObject();
+                canvas.requestRenderAll();
+                socket.emit('delete-object', { roomId, objectId: obj.id });
+            }
+        }
+        syncHistory();
+    }, [canvas, roomId, syncHistory, applyLink]);
+
+    const handleRedo = useCallback(async () => {
+        if (!canvas || redoStackRef.current.length === 0) return;
+        const item = redoStackRef.current.pop();
+        if (item?.type === 'link') {
+            applyLink(item);
+            undoStackRef.current.push(item);
+        } else if (item?.type === 'remove' && Array.isArray(item.items)) {
+            item.items.forEach(data => {
+                const existing = canvas.getObjects().find(o => o.id === data.id);
+                if (existing) {
+                    canvas.remove(existing);
+                    socket.emit('delete-object', { roomId, objectId: existing.id });
+                }
+            });
+            undoStackRef.current.push(item);
+            canvas.discardActiveObject();
+            canvas.requestRenderAll();
+        } else if (item?.objData) {
+            try {
+                const objs = await fabric.util.enlivenObjects([item.objData]);
+                objs.forEach(obj => {
+                    canvas.add(obj);
+                    undoStackRef.current.push({ type: 'add', id: obj.id, objData: item.objData });
+                    socket.emit('draw-data', { roomId, data: item.objData });
+                });
+                canvas.requestRenderAll();
+            } catch (err) {
+                console.error('Redo error:', err);
+            }
+        }
+        syncHistory();
+    }, [canvas, roomId, syncHistory, applyLink]);
 
     /* ═══════════════════════════════════════════
        SOCKET DRAWING EVENTS
        ═══════════════════════════════════════════ */
     useEffect(() => {
         if (!canvas || !socket) return;
+
+        const markObjectsAtPoint = (pt) => {
+            const hitRadius = Math.max(10, widthRef.current * 2.5) / Math.max(0.25, viewportRef.current.zoom);
+            let changed = false;
+            canvas.getObjects().forEach(obj => {
+                if (erasingMapRef.current.has(obj)) return;
+                const br = obj.getBoundingRect(true, true);
+                const inExpandedBox =
+                    pt.x >= br.left - hitRadius &&
+                    pt.x <= br.left + br.width + hitRadius &&
+                    pt.y >= br.top - hitRadius &&
+                    pt.y <= br.top + br.height + hitRadius;
+                if (!inExpandedBox) return;
+                let hits = true;
+                if (typeof obj.containsPoint === 'function' && obj.type !== 'path' && obj.type !== 'line') {
+                    try {
+                        hits = obj.containsPoint(new fabric.Point(pt.x, pt.y)) || inExpandedBox;
+                    } catch {
+                        hits = inExpandedBox;
+                    }
+                }
+                if (hits) {
+                    erasingMapRef.current.set(obj, obj.opacity ?? 1);
+                    obj.set('opacity', 0.22);
+                    changed = true;
+                }
+            });
+            if (changed) canvas.requestRenderAll();
+        };
+
+        const finalizeErase = () => {
+            if (!isErasingRef.current) return;
+            isErasingRef.current = false;
+            const removedItems = [];
+            erasingMapRef.current.forEach((origOpacity, obj) => {
+                obj.set('opacity', origOpacity);
+                if (!obj.id) obj.id = Date.now().toString(36) + Math.random().toString(36).substring(2);
+                removedItems.push(obj.toObject(CUSTOM_PROPS));
+                canvas.remove(obj);
+                socket.emit('delete-object', { roomId, objectId: obj.id });
+            });
+            erasingMapRef.current.clear();
+            if (removedItems.length > 0) {
+                undoStackRef.current.push({ type: 'remove', items: removedItems });
+                redoStackRef.current = [];
+                syncHistory();
+                canvas.discardActiveObject();
+            }
+            canvas.requestRenderAll();
+        };
 
         const handleMouseDown = (opt) => {
             if (!opt.e) return;
@@ -467,8 +950,37 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
             const currentColor = colorRef.current;
             const currentWidth = widthRef.current;
 
-            // Placing shapes or text
-            if (['square', 'circle', 'triangle', 'arrow', 'text'].includes(currentTool)) {
+            // Real Fabric v7 Object Eraser (works cleanly on Plain, Dot, and Blueprint grids)
+            if (currentTool === 'eraser' && opt.e.button === 0 && !opt.e.altKey) {
+                isErasingRef.current = true;
+                erasingMapRef.current.clear();
+                setHasInteracted(true);
+                markObjectsAtPoint(pointer);
+                return;
+            }
+
+            if (currentTool === 'arrow' && (opt.target?.isFlowNode || opt.target?.isWireframe)) {
+                const source = linkStart && canvas.getObjects().find(o => o.id === linkStart);
+                if (!source) {
+                    setLinkStart(opt.target.id);
+                } else if (source.id !== opt.target.id) {
+                    const links = source.links || [];
+                    const end = opt.target.id;
+                    const entry = { type: 'link', id: source.id, end, connected: !links.includes(end) };
+                    applyLink(entry);
+                    undoStackRef.current.push(entry);
+                    redoStackRef.current = [];
+                    syncHistory();
+                    setTool('select');
+                } else setLinkStart(null);
+                return;
+            }
+            if (currentTool === 'arrow' && linkStart) {
+                setLinkStart(null);
+                return;
+            }
+            // Placing shapes, sticky notes, flowchart nodes, wireframes, comments, or text
+            if (['square', 'circle', 'triangle', 'arrow', 'text', 'sticky', 'flowchart', 'wireframe', 'comment'].includes(currentTool)) {
                 let shape;
                 const id = Date.now().toString(36) + Math.random().toString(36).substring(2);
                 if (currentTool === 'square') {
@@ -483,12 +995,24 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                     shape = new fabric.Group([line, head], { left: pointer.x - 50, top: pointer.y - 25, id });
                 } else if (currentTool === 'text') {
                     shape = new fabric.IText('Text', { left: pointer.x, top: pointer.y, fill: currentColor, fontFamily: 'sans-serif', fontSize: Math.max(24, currentWidth * 8), id });
+                } else if (currentTool === 'sticky') {
+                    shape = createStickyNoteObj(pointer.x, pointer.y, stickyColorRef.current, 'Sprint Goals');
+                } else if (currentTool === 'flowchart') {
+                    shape = createFlowchartNodeObj(pointer.x, pointer.y, flowPresetRef.current);
+                } else if (currentTool === 'wireframe') {
+                    shape = createWireframeStencilObj(pointer.x, pointer.y, wireframePresetRef.current);
+                } else if (currentTool === 'comment') {
+                    shape = createCommentPinObj(pointer.x, pointer.y, user?.name || 'Teammate', 'Need clarification here', '#F23B13');
                 }
 
                 if (shape) {
                     canvas.add(shape);
                     canvas.setActiveObject(shape);
-                    socket.emit('draw-data', { roomId, data: shape.toObject(['id']) });
+                    const serialized = shape.toObject(CUSTOM_PROPS);
+                    undoStackRef.current.push({ type: 'add', id: shape.id, objData: serialized });
+                    redoStackRef.current = [];
+                    syncHistory();
+                    socket.emit('draw-data', { roomId, data: serialized });
                     setTool('select');
                 }
                 return;
@@ -507,6 +1031,15 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
 
         let lastTime = 0;
         const handleMouseMove = (opt) => {
+            if (isErasingRef.current) {
+                if (opt.e?.buttons !== 1) {
+                    finalizeErase();
+                    return;
+                }
+                const pointer = canvas.getScenePoint(opt.e);
+                markObjectsAtPoint(pointer);
+                return;
+            }
             if (!isDrawingRef.current) return;
             if (opt.e.buttons !== 1) {
                 isDrawingRef.current = false;
@@ -521,6 +1054,10 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
         };
 
         const handleMouseUp = () => {
+            if (isErasingRef.current) {
+                finalizeErase();
+                return;
+            }
             if (!isDrawingRef.current) return;
             isDrawingRef.current = false;
             socket.emit('interaction-end', { roomId });
@@ -529,7 +1066,11 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
         const handlePathCreated = (e) => {
             const obj = e.path;
             if (!obj.id) obj.id = Date.now().toString(36) + Math.random().toString(36).substring(2);
-            socket.emit('draw-data', { roomId, data: obj.toObject(['id']) });
+            const serialized = obj.toObject(CUSTOM_PROPS);
+            undoStackRef.current.push({ type: 'add', id: obj.id, objData: serialized });
+            redoStackRef.current = [];
+            syncHistory();
+            socket.emit('draw-data', { roomId, data: serialized });
         };
 
         canvas.on('mouse:down', handleMouseDown);
@@ -539,37 +1080,49 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
 
         const handleObjectModified = (e) => {
             const obj = e.target;
-            if (obj && obj.id) {
-                socket.emit('draw-data', { roomId, data: obj.toObject(['id']) });
+            if (obj?.type === 'activeselection') {
+                // Fabric serializes active children in scene space through Canvas.toObject.
+                const ids = new Set(obj.getObjects().map(o => o.id));
+                for (const data of canvas.toObject(CUSTOM_PROPS).objects) {
+                    if (ids.has(data.id)) socket.emit('draw-data', { roomId, data });
+                }
+            } else if (obj?.id) {
+                socket.emit('draw-data', { roomId, data: obj.toObject(CUSTOM_PROPS) });
             }
         };
         canvas.on('object:modified', handleObjectModified);
 
-        // ── Text sync: emit while user is typing (throttled) ──
+        // Text sync (supports both top-level IText and grouped IText inside Sticky/Flowchart/Wireframe/Comment)
         let textEmitTimer = null;
+        const resolveSyncTarget = (obj) => {
+            if (!obj) return null;
+            if (obj.id) return obj;
+            if (obj.group && obj.group.id) return obj.group;
+            return null;
+        };
+
         const handleTextChanged = (e) => {
-            const obj = e.target;
-            if (!obj || !obj.id) return;
-            // Throttle to max 1 emit per 150ms to avoid flooding
+            const syncTarget = resolveSyncTarget(e.target);
+            if (!syncTarget) return;
             clearTimeout(textEmitTimer);
             textEmitTimer = setTimeout(() => {
-                socket.emit('draw-data', { roomId, data: obj.toObject(['id']) });
+                socket.emit('draw-data', { roomId, data: syncTarget.toObject(CUSTOM_PROPS) });
             }, 150);
         };
         canvas.on('text:changed', handleTextChanged);
 
-        // ── Text sync: always emit the final state when editing finishes ──
         const handleEditingExited = (e) => {
-            const obj = e.target;
-            if (obj && obj.id) {
-                clearTimeout(textEmitTimer); // cancel any pending throttled emit
-                socket.emit('draw-data', { roomId, data: obj.toObject(['id']) });
+            const syncTarget = resolveSyncTarget(e.target);
+            if (syncTarget) {
+                clearTimeout(textEmitTimer);
+                socket.emit('draw-data', { roomId, data: syncTarget.toObject(CUSTOM_PROPS) });
             }
         };
         canvas.on('editing:exited', handleEditingExited);
 
         // Force IText editing inside groups on double click
         const handleDblClick = (opt) => {
+            if (toolRef.current === 'hand') return;
             let target = opt.target;
             // Fabric 7 supports subTargets for groups with subTargetCheck = true
             if (opt.subTargets && opt.subTargets.length > 0) {
@@ -592,7 +1145,7 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
 
             let hash = 0; const idStr = user?._id || '';
             for (let i = 0; i < idStr.length; i++) hash = idStr.charCodeAt(i) + ((hash << 5) - hash);
-            const userColor = PALETTE[Math.abs(hash) % PALETTE.length] || '#7c3aed';
+            const userColor = TEAM_INKS[Math.abs(hash) % TEAM_INKS.length];
 
             socket.emit('selection-change', { roomId, objectIds, color: userColor, name: user?.name || 'Anonymous' });
         };
@@ -636,26 +1189,20 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
         socket.on('interaction-update', handleRemoteUpdate);
         socket.on('interaction-end', handleRemoteEnd);
 
-        const handleReceiveDraw = async (data) => {
+        const handleBoardSync = entries => {
+            resetBoard();
+            setHasInteracted(entries.length > 0);
+            restoreObjects(canvas, entries, true);
+        };
+        socket.on('board-sync', handleBoardSync);
+        const handleReceiveDraw = data => {
             setHasInteracted(true);
-            try {
-                if (data.id) {
-                    const existingObj = canvas.getObjects().find(o => o.id === data.id);
-                    if (existingObj) {
-                        existingObj.set(data);
-                        existingObj.setCoords();
-                        canvas.requestRenderAll();
-                        return;
-                    }
-                }
-                const objects = await fabric.util.enlivenObjects([data]);
-                objects.forEach(obj => canvas.add(obj));
-                canvas.requestRenderAll();
-            } catch (err) { console.error('Error syncing drawing:', err); }
+            restoreObjects(canvas, [data]);
         };
         socket.on('draw-data', handleReceiveDraw);
 
-        const handleDeleteObject = (objectId) => {
+        const handleDeleteObject = objectId => {
+            loadingObjects.current.delete(objectId);
             const existingObj = canvas.getObjects().find(o => o.id === objectId);
             if (existingObj) {
                 canvas.remove(existingObj);
@@ -665,32 +1212,18 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
         socket.on('delete-object', handleDeleteObject);
 
         // --- Live Cursors ---
-        const handleCursorMove = ({ socketId, x, y, name, color, userId }) => {
-            setCursors(prev => ({
-                ...prev,
-                [socketId]: { x, y, name, color }
-            }));
-
+        const handleCursorMove = ({ x, y, userId }) => {
             // Follow Mode: Pan viewport to center on this user's cursor
-            if (followingIdRef.current && (userId === followingIdRef.current || socketId === followingIdRef.current)) {
-                if (canvas) {
-                    const canvasWidth = canvas.getWidth();
-                    const canvasHeight = canvas.getHeight();
-                    const vp = canvas.viewportTransform;
-                    const zoom = vp[0];
-                    vp[4] = (canvasWidth / 2) - (x * zoom);
-                    vp[5] = (canvasHeight / 2) - (y * zoom);
-                    canvas.setViewportTransform(vp);
-                    canvas.requestRenderAll();
-                }
+            if (followingIdRef.current && userId === followingIdRef.current && !viewportRef.current.stageWidth && Number.isFinite(x) && Number.isFinite(y)) {
+                const zoom = viewportRef.current.zoom;
+                viewportRef.current = {
+                    zoom, offsetX: canvas.getWidth() / 2 - x * zoom, offsetY: canvas.getHeight() / 2 - y * zoom,
+                };
+                applyVp(canvas, viewportRef.current);
             }
         };
         const handleUserLeft = ({ socketId }) => {
-            setCursors(prev => {
-                const newCursors = { ...prev };
-                delete newCursors[socketId];
-                return newCursors;
-            });
+            handleRemoteEnd({ socketId });
             // Clear their selections
             const prevSel = remoteSelectionsRef.current[socketId]?.objectIds || [];
             if (prevSel.length) {
@@ -703,7 +1236,7 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
         };
 
         socket.on('cursor-move', handleCursorMove);
-        socket.on('user-disconnected', handleUserLeft); // Assuming server sends this or something similar, or we just clean up if no update for 5s. 
+        socket.on('user-disconnected', handleUserLeft); // Assuming server sends this or something similar, or we just clean up if no update for 5s.
         socket.on('user-left', handleUserLeft); // Fallback if server uses user-left for room leave
 
         const handleRemoteSelection = ({ socketId, objectIds, color, name }) => {
@@ -731,34 +1264,34 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
         };
         socket.on('selection-change', handleRemoteSelection);
 
-        const staleInterval = setInterval(() => {
-            // we could clean up cursors here if needed, but skipping for now to keep it simple.
-        }, 10000);
-
-        const handleCanvasMouseMove = (opt) => {
-            if (!opt.e) return;
-            const pointer = canvas.getScenePoint(opt.e);
-
-            // Generate a simple hash from user ID to pick a consistent color
-            let hash = 0;
-            const idStr = user?._id || '';
-            for (let i = 0; i < idStr.length; i++) {
-                hash = idStr.charCodeAt(i) + ((hash << 5) - hash);
-            }
-            const userColor = PALETTE[Math.abs(hash) % PALETTE.length] || '#7c3aed';
-
-            socket.emit('cursor-move', {
-                roomId,
-                x: pointer.x,
-                y: pointer.y,
-                name: user?.name || 'Anonymous',
-                color: userColor,
-                userId: user?._id
-            });
+        // The pencil uses a separate pointer layer, so Fabric never sees its movement.
+        const pencilLayer = activeCanvasRef.current;
+        let hash = 0;
+        for (const char of user?._id || '') hash = char.charCodeAt(0) + ((hash << 5) - hash);
+        const cursorColor = TEAM_INKS[Math.abs(hash) % TEAM_INKS.length];
+        let lastSent = -Infinity;
+        let trailing;
+        const sendPoint = ({ x, y }) => {
+            if (!socket.connected) return;
+            lastSent = performance.now();
+            (socket.volatile ?? socket).emit('cursor-move', { roomId, x, y, color: cursorColor, tool: toolRef.current });
         };
+        const trackPointer = event => {
+            if (!event || !socket.connected) return;
+            const point = canvas.getScenePoint(event);
+            const wait = 40 - (performance.now() - lastSent);
+            clearTimeout(trailing);
+            if (wait <= 0) sendPoint(point);
+            else trailing = setTimeout(() => sendPoint(point), wait);
+        };
+        const handleCanvasMouseMove = opt => trackPointer(opt.e);
+        pencilLayer?.addEventListener('pointermove', trackPointer);
         canvas.on('mouse:move', handleCanvasMouseMove);
 
         const handleGlobalEnd = () => {
+            if (isErasingRef.current) {
+                finalizeErase();
+            }
             if (isDrawingRef.current) {
                 isDrawingRef.current = false;
                 socket.emit('interaction-end', { roomId });
@@ -784,30 +1317,40 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
             socket.off('interaction-start', handleRemoteStart);
             socket.off('interaction-update', handleRemoteUpdate);
             socket.off('interaction-end', handleRemoteEnd);
+            socket.off('board-sync', handleBoardSync);
             socket.off('draw-data', handleReceiveDraw);
             socket.off('delete-object', handleDeleteObject);
             socket.off('cursor-move', handleCursorMove);
             socket.off('user-disconnected', handleUserLeft);
             socket.off('user-left', handleUserLeft);
             socket.off('selection-change', handleRemoteSelection);
-            clearInterval(staleInterval);
+            clearTimeout(trailing);
+            pencilLayer?.removeEventListener('pointermove', trackPointer);
             window.removeEventListener('mouseup', handleGlobalEnd);
             window.removeEventListener('blur', handleGlobalEnd);
             Object.values(remotePathsRef.current).forEach(r => r.lines.forEach(l => canvas.remove(l)));
         };
-    }, [canvas, roomId, user]);
+    }, [canvas, roomId, user, linkStart, applyLink, createCommentPinObj, createFlowchartNodeObj, createStickyNoteObj, createWireframeStencilObj, resetBoard, restoreObjects, syncHistory]);
 
     /* ═══ Resize Observer + Fullscreen resize ═══ */
     useEffect(() => {
         if (!canvas || !wrapperRef.current) return;
         const container = wrapperRef.current;
 
+        let isMounted = true;
         const resizeCanvas = () => {
-            if (!container) return;
+            if (!isMounted || !container || !canvas || canvas.disposed || typeof canvas.setDimensions !== 'function') return;
+            if (!container.clientWidth || !container.clientHeight) return;
             canvas.setDimensions({ width: container.clientWidth, height: container.clientHeight });
-            canvas.calcOffset();
-            canvas.renderAll();
+            if (autoFrame.current && canvas.getObjects().length) {
+                viewportRef.current = fitBoard(canvas);
+                applyVp(canvas, viewportRef.current);
+            }
+            if (typeof canvas.calcOffset === 'function') canvas.calcOffset();
+            if (typeof canvas.renderAll === 'function') canvas.renderAll();
         };
+
+        // Cleanup on unmount
 
         const ro = new ResizeObserver(resizeCanvas);
         ro.observe(container);
@@ -820,43 +1363,26 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
         document.addEventListener('fullscreenchange', onFullscreen);
 
         return () => {
+            isMounted = false;
             ro.disconnect();
             document.removeEventListener('fullscreenchange', onFullscreen);
         };
     }, [canvas]);
 
-    const applyVp = (c, vp) => {
-        if (!c) return;
-        c.setViewportTransform([vp.zoom, 0, 0, vp.zoom, vp.offsetX, vp.offsetY]);
-        c.calcOffset();
-        c.requestRenderAll();
-        setZoomLevel(Math.round(vp.zoom * 100));
-
-        // Directly update DOM grid for smooth 60fps panning
-        if (wrapperRef.current) {
-            const gridSize = 32 * vp.zoom;
-            wrapperRef.current.style.backgroundSize = `
-                ${gridSize}px ${gridSize}px,
-                ${gridSize}px ${gridSize}px,
-                ${gridSize * 5}px ${gridSize * 5}px,
-                ${gridSize * 5}px ${gridSize * 5}px
-            `;
-            wrapperRef.current.style.backgroundPosition = `
-                ${vp.offsetX}px ${vp.offsetY}px,
-                ${vp.offsetX}px ${vp.offsetY}px,
-                ${vp.offsetX}px ${vp.offsetY}px,
-                ${vp.offsetX}px ${vp.offsetY}px
-            `;
-        }
-    };
-
-    const vpEmitTimer = useRef(0);
-    const emitVp = (vp) => {
-        const now = Date.now();
-        if (now - vpEmitTimer.current < 30) return;
-        vpEmitTimer.current = now;
-        socket.emit('viewport-change', { roomId, viewport: vp });
-    };
+    const handleZoom = useCallback((factor) => {
+        if (!canvas) return;
+        const vp = viewportRef.current;
+        const zoom = Math.max(0.1, Math.min(8, vp.zoom * factor));
+        const ratio = zoom / vp.zoom;
+        const next = {
+            zoom,
+            offsetX: vp.offsetX * ratio + canvas.getWidth() / 2 * (1 - ratio),
+            offsetY: vp.offsetY * ratio + canvas.getHeight() / 2 * (1 - ratio),
+        };
+        viewportRef.current = next;
+        applyVp(canvas, next);
+        emitVp(next);
+    }, [canvas, emitVp]);
 
     useEffect(() => {
         if (!canvas || !wrapperRef.current) return;
@@ -887,107 +1413,28 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
         };
         el.addEventListener('wheel', onWheel, { passive: false });
         return () => el.removeEventListener('wheel', onWheel);
-    }, [canvas, roomId]);
-
-    /* ═══ Command Palette Listener ═══ */
-    useEffect(() => {
-        if (!canvas) return;
-        const handleCommand = (e) => {
-            const { commandId } = e.detail;
-            const vp = viewportRef.current;
-            let newZoom = vp.zoom;
-
-            switch (commandId) {
-                // Zoom handling
-                case 'view-zoom-in':
-                    newZoom = Math.min(8, vp.zoom * 1.25);
-                    break;
-                case 'view-zoom-out':
-                    newZoom = Math.max(0.1, vp.zoom / 1.25);
-                    break;
-                case 'view-zoom-fit':
-                    newZoom = 1;
-                    viewportRef.current = { zoom: 1, offsetX: 0, offsetY: 0 };
-                    applyVp(canvas, viewportRef.current);
-                    emitVp(viewportRef.current);
-                    return; // Early return since we completely reset the viewport
-
-                // Tool mapping
-                case 'tool-select': setTool('select'); break;
-                case 'tool-pen': setTool('pencil'); break;
-                case 'tool-eraser': setTool('eraser'); break;
-                case 'tool-rect': setTool('square'); break;
-                case 'tool-circle': setTool('circle'); break;
-                case 'tool-text': setTool('text'); break;
-
-                // Actions
-                case 'action-clear':
-                    if (window.confirm('Clear the entire canvas?')) handleDelete(true);
-                    break;
-                case 'action-export':
-                    const dataURL = canvas.toDataURL({ format: 'png', quality: 1 });
-                    const link = document.createElement('a');
-                    link.download = `whiteboard-${roomId}.png`;
-                    link.href = dataURL;
-                    link.click();
-                    break;
-                default: break;
-            }
-
-            // Apply zoom logic for zoom-in/out while trying to zoom to center
-            if (['view-zoom-in', 'view-zoom-out'].includes(commandId) && wrapperRef.current) {
-                const rect = wrapperRef.current.getBoundingClientRect();
-                const cx = rect.width / 2;
-                const cy = rect.height / 2;
-
-                const wx = (cx - vp.offsetX) / vp.zoom;
-                const wy = (cy - vp.offsetY) / vp.zoom;
-
-                const nv = { zoom: newZoom, offsetX: cx - wx * newZoom, offsetY: cy - wy * newZoom };
-                viewportRef.current = nv;
-                applyVp(canvas, nv);
-                emitVp(nv);
-            }
-        };
-
-        window.addEventListener('voxa-command', handleCommand);
-        return () => window.removeEventListener('voxa-command', handleCommand);
-    }, [canvas, roomId]);
+    }, [canvas, roomId, emitVp]);
 
     /* ═══ Tool switching effects ═══ */
     useEffect(() => {
         if (!canvas) return;
-
-        if (tool === 'hand') {
-            canvas.isDrawingMode = false;
-            canvas.defaultCursor = 'grab';
-            canvas.selection = false;
-        } else if (['select'].includes(tool)) {
-            canvas.isDrawingMode = false;
-            canvas.defaultCursor = 'default';
-            canvas.selection = true;
-        } else if (['square', 'circle', 'triangle', 'arrow', 'text'].includes(tool)) {
-            canvas.isDrawingMode = false;
-            canvas.defaultCursor = 'crosshair';
-            canvas.selection = false;
+        canvas.set({
+            skipTargetFind: tool === 'hand' || tool === 'eraser',
+            selection: tool === 'select',
+            isDrawingMode: false,
+            defaultCursor: tool === 'hand' ? 'grab' : tool === 'select' ? 'default' : tool === 'eraser' ? 'cell' : 'crosshair',
+        });
+        if (tool !== 'select') {
             canvas.discardActiveObject();
             canvas.requestRenderAll();
-        } else if (tool === 'pencil') {
-            canvas.isDrawingMode = false;
-            canvas.defaultCursor = 'crosshair';
-            canvas.selection = false;
-        } else {
-            canvas.isDrawingMode = true;
-            canvas.defaultCursor = 'crosshair';
-            canvas.selection = false;
         }
 
         const onDown = (opt) => {
             if (tool === 'hand' || opt.e.altKey || opt.e.button === 1) {
                 isPanningRef.current = true;
-                canvas.isDrawingMode = false;
+                canvas.set('isDrawingMode', false);
                 panStartRef.current = { x: opt.e.clientX, y: opt.e.clientY };
-                canvas.defaultCursor = 'grabbing';
+                canvas.set('defaultCursor', 'grabbing');
             }
         };
         const onMove = (opt) => {
@@ -1003,45 +1450,56 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
         const onUp = () => {
             if (isPanningRef.current) {
                 isPanningRef.current = false;
-                if (tool === 'hand') canvas.defaultCursor = 'grab';
-                else { canvas.isDrawingMode = true; canvas.defaultCursor = 'crosshair'; }
+                if (tool === 'hand') canvas.set('defaultCursor', 'grab');
+                else if (tool === 'select') canvas.set('defaultCursor', 'default');
+                else if (tool === 'eraser') canvas.set('defaultCursor', 'cell');
+                else canvas.set('defaultCursor', 'crosshair');
             }
         };
         canvas.on('mouse:down', onDown);
         canvas.on('mouse:move', onMove);
         canvas.on('mouse:up', onUp);
         return () => { canvas.off('mouse:down', onDown); canvas.off('mouse:move', onMove); canvas.off('mouse:up', onUp); };
-    }, [canvas, tool]);
+    }, [canvas, tool, emitVp]);
 
     /* ═══ Remote viewport sync ═══ */
     useEffect(() => {
         if (!socket || !canvas) return;
-        const handler = (vp) => { isRemoteVpRef.current = true; viewportRef.current = vp; applyVp(canvas, vp); isRemoteVpRef.current = false; };
+        const handler = (vp) => {
+            if (!followingIdRef.current || followingIdRef.current !== vp.userId) return;
+            autoFrame.current = false;
+            if (![vp.zoom, vp.offsetX, vp.offsetY].every(Number.isFinite) || vp.zoom <= 0) return;
+            const next = { zoom: vp.zoom, offsetX: vp.offsetX, offsetY: vp.offsetY };
+            if (Number.isFinite(vp.stageWidth) && Number.isFinite(vp.stageHeight) && vp.stageWidth > 0 && vp.stageHeight > 0) {
+                const scale = Math.min(canvas.getWidth() / vp.stageWidth, canvas.getHeight() / vp.stageHeight);
+                next.zoom = Math.max(.1, Math.min(8, scale * vp.zoom));
+                next.offsetX = canvas.getWidth() / 2 + (vp.offsetX - vp.stageWidth / 2) * next.zoom / vp.zoom;
+                next.offsetY = canvas.getHeight() / 2 + (vp.offsetY - vp.stageHeight / 2) * next.zoom / vp.zoom;
+                next.stageWidth = vp.stageWidth;
+            }
+            viewportRef.current = next;
+            applyVp(canvas, next);
+        };
         socket.on('viewport-change', handler);
+        if (followingId) socket.emit('request-stage', { roomId, presenter: followingId });
         return () => socket.off('viewport-change', handler);
-    }, [socket, canvas]);
-
-    /* ═══ Dark mode bg ═══ */
-    // Background color is handled by the wrapper div CSS so the transparent canvas shows the grid.
+    }, [canvas, followingId, roomId]);
 
     /* ═══ Brush settings ═══ */
     useEffect(() => {
         if (!canvas) return;
-
         const newBrush = new fabric.PencilBrush(canvas);
         newBrush.width = parseInt(width, 10) || 3;
+        newBrush.color = color;
+        canvas.set('freeDrawingBrush', newBrush);
+    }, [color, width, canvas]);
 
-        if (tool === 'eraser') {
-            newBrush.color = darkMode ? '#121216' : '#f4f5f7';
-        } else {
-            if (darkMode && color === '#000000') newBrush.color = '#ffffff';
-            else if (!darkMode && color === '#ffffff') newBrush.color = '#000000';
-            else newBrush.color = color;
-        }
-
-        canvas.freeDrawingBrush = newBrush;
-
-    }, [color, width, tool, canvas, darkMode]);
+    /* ═══ Listen for Settings preference updates ═══ */
+    useEffect(() => {
+        const onPrefsChanged = () => setGridMode(readInitialGridMode());
+        window.addEventListener('voxa:prefs-changed', onPrefsChanged);
+        return () => window.removeEventListener('voxa:prefs-changed', onPrefsChanged);
+    }, []);
 
 
 
@@ -1057,15 +1515,18 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                     obj.set('fill', newColor);
                 } else if (obj.type === 'path') {
                     obj.set('stroke', newColor);
+                } else if ((obj.isSticky || obj.isFlowNode) && obj._objects) {
+                    const r = obj._objects.find(o => o.type === 'rect');
+                    if (r) r.set('fill', newColor);
                 } else {
                     obj.set('stroke', newColor);
                 }
                 if (obj.id) {
-                    socket.emit('draw-data', { roomId, data: obj.toObject(['id']) });
+                    socket.emit('draw-data', { roomId, data: obj.toObject(CUSTOM_PROPS) });
                 }
             });
             canvas.requestRenderAll();
-        } else {
+        } else if (!['square', 'circle', 'triangle', 'arrow', 'text', 'pencil'].includes(tool)) {
             setTool('pencil');
         }
     };
@@ -1085,7 +1546,7 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                     obj.set('strokeWidth', newWidth);
                 }
                 if (obj.id) {
-                    socket.emit('draw-data', { roomId, data: obj.toObject(['id']) });
+                    socket.emit('draw-data', { roomId, data: obj.toObject(CUSTOM_PROPS) });
                 }
             });
             canvas.requestRenderAll();
@@ -1093,87 +1554,79 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
     };
 
     /* ═══ Clear canvas ═══ */
-    const handleClear = () => {
-        if (!canvas) return;
-        canvas.clear();
-        remotePathsRef.current = {};
-        canvas.renderAll();
+    const executeClearNow = useCallback(() => {
+        if (readOnly || !canvas) return;
+        resetBoard();
+        setShowClearConfirm(false);
         socket.emit('clear-canvas', { roomId });
-    };
+    }, [readOnly, canvas, roomId, resetBoard]);
+
+    const handleClearWithNativeConfirm = useCallback(() => {
+        if (readOnly || !canvas || !window.confirm('Clear the whiteboard for everyone? This cannot be undone.')) return;
+        executeClearNow();
+    }, [readOnly, canvas, executeClearNow]);
+
+    const handleResetZoom = useCallback(() => {
+        if (!canvas) return;
+        const nv = { zoom: 1, offsetX: 0, offsetY: 0 };
+        viewportRef.current = nv;
+        applyVp(canvas, nv);
+        emitVp(nv);
+    }, [canvas, emitVp]);
+
+    const handleExportPng = useCallback(() => {
+        if (!canvas) return;
+        const image = canvas.toCanvasElement(2);
+        const ctx = image.getContext('2d');
+        ctx.globalCompositeOperation = 'destination-over';
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, image.width, image.height);
+        const link = document.createElement('a');
+        link.download = `voxa-board-${roomId}.png`;
+        link.href = image.toDataURL('image/png');
+        link.click();
+        setShowExportMenu(false);
+    }, [canvas, roomId]);
+
+    const handleExportSvg = useCallback(() => {
+        if (!canvas || typeof canvas.toSVG !== 'function') return;
+        const path = boardPaths(canvas.getObjects());
+        const svg = canvas.toSVG().replace('</defs>', `</defs><path d="${path}" fill="none" stroke="#252529" stroke-width="2.5"/>`);
+        const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.download = `voxa-board-${roomId}.svg`;
+        link.href = url;
+        link.click();
+        URL.revokeObjectURL(url);
+        setShowExportMenu(false);
+    }, [canvas, roomId]);
 
     useEffect(() => {
         if (!socket) return;
-        const onClear = () => {
-            if (canvas) { canvas.clear(); remotePathsRef.current = {}; canvas.renderAll(); }
-        };
+        const onClear = () => resetBoard();
         socket.on('clear-canvas', onClear);
         return () => socket.off('clear-canvas', onClear);
-    }, [socket, canvas, darkMode]);
+    }, [resetBoard]);
 
-    /* ═══ Remote theme sync ═══ */
-    // Handled by Room.jsx now
-
-    const handleToggleTheme = () => {
-        if (onToggleTheme) onToggleTheme();
-    };
-
-    /* ═══ Keyboard shortcuts ═══ */
+    /* ═══ Close popovers on outside click ═══ */
     useEffect(() => {
-        const onKey = (e) => {
-            // Ignore if typing in an input, textarea, or Monaco editor
-            if (
-                e.target.tagName === 'INPUT' ||
-                e.target.tagName === 'TEXTAREA' ||
-                e.target.closest('.monaco-editor') ||
-                e.target.closest('.view-lines') ||
-                e.target.closest('.monaco-mouse-cursor-text')
-            ) return;
-
-            switch (e.key.toLowerCase()) {
-                case 'v': setTool('select'); break;
-                case 'p': case 'b': setTool('pencil'); break;
-                case 'e': setTool('eraser'); break;
-                case 'r': setTool('square'); break;
-                case 'o': setTool('circle'); break;
-                case 't': setTool('text'); break;
-                case 'h': case ' ': if (e.key === ' ') e.preventDefault(); setTool('hand'); break;
-                case 'delete': case 'backspace':
-                    if (e.ctrlKey || e.metaKey) handleClear();
-                    else {
-                        const activeObjects = canvas?.getActiveObjects();
-                        if (activeObjects && activeObjects.length) {
-                            activeObjects.forEach(obj => {
-                                canvas.remove(obj);
-                                if (obj.id) socket.emit('delete-object', { roomId, objectId: obj.id });
-                            });
-                            canvas.discardActiveObject();
-                        }
-                    }
-                    break;
-                case 'c':
-                    if (e.ctrlKey || e.metaKey) handleCopy();
-                    break;
-                case 'v':
-                    if (e.ctrlKey || e.metaKey) handlePaste();
-                    else setTool('select');
-                    break;
-            }
+        if (!showPalette && !showExportMenu && !showClearConfirm) return;
+        const onClick = () => {
+            setShowPalette(false);
+            setShowExportMenu(false);
+            setShowClearConfirm(false);
         };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
-    }, [canvas, darkMode]);
-
-    /* ═══ Close palette on outside click ═══ */
-    useEffect(() => {
-        if (!showPalette) return;
-        const onClick = () => setShowPalette(false);
-        setTimeout(() => window.addEventListener('click', onClick), 0);
-        return () => window.removeEventListener('click', onClick);
-    }, [showPalette]);
+        const timer = setTimeout(() => window.addEventListener('click', onClick), 0);
+        return () => {
+            clearTimeout(timer);
+            window.removeEventListener('click', onClick);
+        };
+    }, [showPalette, showExportMenu, showClearConfirm]);
 
     /* ═══ Context Menu ═══ */
     useEffect(() => {
-        if (!wrapperRef.current || !canvas) return;
+        if (readOnly || !wrapperRef.current || !canvas) return;
         const handleCtx = (e) => {
             e.preventDefault();
             const target = canvas.findTarget(e, false);
@@ -1182,17 +1635,17 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                 if (!activeObjects.includes(target)) {
                     canvas.setActiveObject(target);
                 }
-                setContextMenu({ x: e.clientX, y: e.clientY, target });
+                setContextMenu({ canPaste: Boolean(clipboardRef.current?.length), x: e.clientX, y: e.clientY, target });
             } else {
                 canvas.discardActiveObject();
-                setContextMenu({ x: e.clientX, y: e.clientY, target: null });
+                setContextMenu({ canPaste: Boolean(clipboardRef.current?.length), x: e.clientX, y: e.clientY, target: null });
             }
             canvas.requestRenderAll();
         };
         const el = wrapperRef.current;
         el.addEventListener('contextmenu', handleCtx);
         return () => el.removeEventListener('contextmenu', handleCtx);
-    }, [canvas]);
+    }, [canvas, readOnly]);
 
     useEffect(() => {
         if (!contextMenu) return;
@@ -1201,7 +1654,7 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
         return () => window.removeEventListener('click', onClick);
     }, [contextMenu]);
 
-    const handleCopy = async () => {
+    const handleCopy = useCallback(async () => {
         let objectsToCopy = [];
         const activeObjects = canvas?.getActiveObjects() || [];
 
@@ -1212,15 +1665,17 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
         }
 
         if (!objectsToCopy.length) return;
-        clipboardRef.current = await Promise.all(objectsToCopy.map(obj => obj.clone()));
+        const ids = new Set(objectsToCopy.map(o => o.id));
+        clipboardRef.current = canvas.toObject(CUSTOM_PROPS).objects.filter(o => ids.has(o.id));
         setContextMenu(null);
-    };
+    }, [canvas, contextMenu]);
 
-    const handlePaste = async () => {
+    const handlePaste = useCallback(async () => {
         if (!clipboardRef.current || !clipboardRef.current.length || !canvas) return;
         canvas.discardActiveObject();
 
-        const clones = await Promise.all(clipboardRef.current.map(obj => obj.clone()));
+        const clones = await fabric.util.enlivenObjects(clipboardRef.current);
+        const newIds = new Map(clones.map(obj => [obj.id, genId()]));
         const offset = 20;
 
         for (const cloned of clones) {
@@ -1228,11 +1683,16 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                 left: cloned.left + offset,
                 top: cloned.top + offset,
                 evented: true,
-                id: Date.now().toString(36) + Math.random().toString(36).substring(2)
+                links: cloned.links?.filter(id => newIds.has(id)).map(id => newIds.get(id)),
+                id: newIds.get(cloned.id)
             });
             canvas.add(cloned);
-            socket.emit('draw-data', { roomId, data: cloned.toObject(['id']) });
+            const objData = cloned.toObject(CUSTOM_PROPS);
+            undoStackRef.current.push({ type: 'add', id: cloned.id, objData });
+            redoStackRef.current = [];
+            socket.emit('draw-data', { roomId, data: objData });
         }
+        syncHistory();
 
         clipboardRef.current.forEach(obj => {
             obj.top += offset;
@@ -1248,7 +1708,7 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
 
         canvas.requestRenderAll();
         setContextMenu(null);
-    };
+    }, [canvas, roomId, syncHistory]);
 
     const handleDuplicate = async () => {
         await handleCopy();
@@ -1259,7 +1719,7 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
         const target = contextMenu?.target || canvas?.getActiveObject();
         if (!target) return;
         canvas.bringObjectForward(target);
-        if (target.id) socket.emit('draw-data', { roomId, data: target.toObject(['id']) });
+        if (target.id) socket.emit('draw-data', { roomId, data: target.toObject(CUSTOM_PROPS) });
         setContextMenu(null);
     };
 
@@ -1267,7 +1727,7 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
         const target = contextMenu?.target || canvas?.getActiveObject();
         if (!target) return;
         canvas.sendObjectBackwards(target);
-        if (target.id) socket.emit('draw-data', { roomId, data: target.toObject(['id']) });
+        if (target.id) socket.emit('draw-data', { roomId, data: target.toObject(CUSTOM_PROPS) });
         setContextMenu(null);
     };
 
@@ -1282,13 +1742,24 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
         }
 
         if (objectsToDelete.length) {
+            const removedItems = [];
             objectsToDelete.forEach(obj => {
+                if (!obj.id) obj.id = Date.now().toString(36) + Math.random().toString(36).substring(2);
+                removedItems.push(obj.toObject(CUSTOM_PROPS));
                 canvas.remove(obj);
-                if (obj.id) socket.emit('delete-object', { roomId, objectId: obj.id });
+                socket.emit('delete-object', { roomId, objectId: obj.id });
             });
+            undoStackRef.current.push({ type: 'remove', items: removedItems });
+            redoStackRef.current = [];
+            syncHistory();
             canvas.discardActiveObject();
+            canvas.requestRenderAll();
         }
         setContextMenu(null);
+    };
+
+    const handleToggleTheme = () => {
+        if (onToggleTheme) onToggleTheme();
     };
 
 
@@ -1297,75 +1768,205 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
        DERIVED STYLES
        ═══════════════════════════════════════════ */
     const dm = darkMode;
-    const tbBg = dm ? 'rgba(10,10,16,0.92)' : 'rgba(255,255,255,0.95)';
-    const tbBorder = dm ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
-    const tbShadow = dm
-        ? '0 4px 24px rgba(0,0,0,0.6), inset 0 0 0 1px rgba(255,255,255,0.04)'
-        : '0 4px 24px rgba(0,0,0,0.08), inset 0 0 0 1px rgba(255,255,255,0.6)';
-    const inact = dm ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.35)';
-    const sep = dm ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
-
-    const ToolBtn = ({ active, activeBg, activeColor, activeShadow, onClick, title, children, className = '' }) => (
-        <button onClick={onClick} title={title} aria-label={title} className={`wb-tool-btn ${className}`} style={{
-            width: '36px', height: '36px', borderRadius: '10px', border: 'none', cursor: 'pointer',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.15s',
-            background: active ? (activeBg || 'linear-gradient(135deg, #7c3aed, #6366f1)') : 'transparent',
-            color: active ? (activeColor || 'white') : inact,
-            boxShadow: active ? (activeShadow || '0 2px 8px rgba(124,58,237,0.3)') : 'none',
-        }}>
-            {children}
-        </button>
-    );
-
-    const Separator = ({ vertical = false }) => (
-        <div style={{
-            width: vertical ? '24px' : '1px',
-            height: vertical ? '1px' : '24px',
-            backgroundColor: sep, flexShrink: 0, margin: vertical ? '4px 0' : '0 4px'
-        }} />
-    );
+    const tbBg = dm ? '#1b1b20' : '#fff';
+    const tbBorder = dm ? '#424247' : '#19191b';
+    const tbShadow = '2px 3px 0 #101014';
+    const inact = dm ? '#faf4ec' : '#242428';
+    const sep = dm ? '#52525b' : '#d8d6d2';
 
     /* ═══════════════════════════════════════════
        RENDER
        ═══════════════════════════════════════════ */
-    const vp = viewportRef.current;
+    const zoomLevel = Math.round(vp.zoom * 100);
 
-    // Calculate grid pattern based on zoom/pan
-    // Base grid size - scales with zoom
-    const gridSize = 32 * vp.zoom;
-    const gridOffsetX = vp.offsetX;
-    const gridOffsetY = vp.offsetY;
+    /* ═══ Command Palette Listener ═══ */
+    useEffect(() => {
+        if (!canvas) return;
+        const handleCommand = (e) => {
+            const { commandId } = e.detail;
+            if (readOnly && (commandId.startsWith('tool-') || ['action-clear', 'action-template'].includes(commandId))) return;
+            if (commandId.startsWith('tool-')) {
+                const name = commandId.slice(5);
+                setTool(({ pen: 'pencil', rect: 'square' })[name] || name);
+            }
+            if (commandId === 'view-zoom-in') handleZoom(1.2);
+            if (commandId === 'view-zoom-out') handleZoom(1 / 1.2);
+            if (commandId === 'view-zoom-reset') handleResetZoom();
+            if (commandId === 'view-zoom-fit') handleReturnToContent();
+            if (commandId === 'view-grid-cycle') cycleGridMode();
+            if (commandId === 'action-clear') handleClearWithNativeConfirm();
+            if (commandId === 'action-template') loadSprintTemplateRef.current?.();
+            if (commandId === 'action-present' && presenting == null) setLocalTour(prev => !prev);
+            if (commandId === 'action-export') handleExportPng();
+            if (commandId === 'action-export-svg') handleExportSvg();
+        };
 
-    // Grid line colors (subtle and theme-aware)
-    const gridColor = dm ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
-    const thickGridColor = dm ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)';
+        window.addEventListener('voxa-command', handleCommand);
+        return () => window.removeEventListener('voxa-command', handleCommand);
+    }, [canvas, roomId, readOnly, presenting, cycleGridMode, handleClearWithNativeConfirm, handleResetZoom, handleReturnToContent, handleZoom, handleExportPng, handleExportSvg]);
+
+    /* ═══ Keyboard shortcuts ═══ */
+    useEffect(() => {
+        const onKey = (e) => {
+            if (document.querySelector('dialog[open], .studio-shortcuts-backdrop')) return;
+            if (modeActive && e.key === 'Escape') return;
+            if (e.shiftKey && ['p', 'f'].includes(e.key.toLowerCase()) && presenting != null) return;
+            if (localTour && (e.key === 'Escape' || (e.shiftKey && e.key === 'P'))) return setLocalTour(false);
+            if (!active || readOnly || !canvas || e.defaultPrevented) return;
+            if (e.key === ' ' && e.target?.closest?.('button')) return;
+            if (e.target?.closest?.('input, textarea, select, [contenteditable], .monaco-editor, [role="dialog"]')) return;
+            if (canvas.getActiveObject()?.isEditing || e.altKey) return;
+            if ((e.ctrlKey || e.metaKey) && !['z', 'y', 'delete', 'backspace', 'c', 'v'].includes(e.key.toLowerCase())) return;
+            if (e.shiftKey && e.key === 'P') return setLocalTour(true);
+            if (e.shiftKey && e.key === 'T') return loadSprintTemplateRef.current?.();
+            if (e.shiftKey && e.code === 'Digit1') return handleReturnToContent();
+            if (e.shiftKey && e.code === 'Digit0') return handleResetZoom();
+
+            switch (e.key.toLowerCase()) {
+                case 'escape': setTool('select'); break;
+                case 'p': case 'b': setTool('pencil'); break;
+                case 'e': setTool('eraser'); break;
+                case 'r': setTool('square'); break;
+                case 'o': setTool('circle'); break;
+                case 't': setTool('text'); break;
+                case 's': setTool('sticky'); break;
+                case 'f': setTool('flowchart'); break;
+                case 'w': setTool('wireframe'); break;
+                case 'm': if (!e.shiftKey) setTool('comment'); break;
+                case 'g': cycleGridMode(); break;
+                case 'z':
+                    if (e.ctrlKey || e.metaKey) {
+                        e.preventDefault();
+                        if (e.shiftKey) handleRedo();
+                        else handleUndo();
+                    }
+                    break;
+                case 'y':
+                    if (e.ctrlKey || e.metaKey) {
+                        e.preventDefault();
+                        handleRedo();
+                    }
+                    break;
+                case 'h': case ' ': if (e.key === ' ') e.preventDefault(); setTool('hand'); break;
+                case 'delete': case 'backspace':
+                    if (e.ctrlKey || e.metaKey) handleClearWithNativeConfirm();
+                    else {
+                        const activeObjects = canvas?.getActiveObjects();
+                        if (activeObjects && activeObjects.length) {
+                            const removedItems = [];
+                            activeObjects.forEach(obj => {
+                                if (!obj.id) obj.id = Date.now().toString(36) + Math.random().toString(36).substring(2);
+                                removedItems.push(obj.toObject(CUSTOM_PROPS));
+                                canvas.remove(obj);
+                                socket.emit('delete-object', { roomId, objectId: obj.id });
+                            });
+                            undoStackRef.current.push({ type: 'remove', items: removedItems });
+                            redoStackRef.current = [];
+                            syncHistory();
+                            canvas.discardActiveObject();
+                            canvas.requestRenderAll();
+                        }
+                    }
+                    break;
+                case 'c':
+                    if (e.ctrlKey || e.metaKey) handleCopy();
+                    else setTool('circle');
+                    break;
+                case 'v':
+                    if (!e.ctrlKey && !e.metaKey) setTool('select');
+                    break;
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [canvas, active, readOnly, modeActive, presenting, localTour, roomId, cycleGridMode, handleUndo, handleRedo, handleResetZoom, handleReturnToContent, handleCopy, handleClearWithNativeConfirm, syncHistory]);
+
+    // Image Upload Handlers
+    const { handleDragOver, handleDrop, handlePaste: handleImagePaste } = useImageUpload({
+        fabricCanvas: { current: canvas },
+        socket,
+        roomId,
+        onError,
+        onSuccess: objData => {
+            undoStackRef.current.push({ type: 'add', id: objData.id, objData });
+            redoStackRef.current = [];
+            syncHistory();
+            setTool('select');
+            if (canvas) canvas.set('isDrawingMode', false);
+        }
+    });
+
+    useEffect(() => {
+        if (readOnly || !active) return;
+        const paste = event => {
+            if (event.defaultPrevented || event.target?.closest?.('input, textarea, [contenteditable], .monaco-editor')
+                || canvas?.getActiveObject()?.isEditing) return;
+            handleImagePaste(event);
+            if (!event.defaultPrevented && clipboardRef.current?.length) {
+                event.preventDefault();
+                handlePaste();
+            }
+        };
+        window.addEventListener('paste', paste);
+        return () => window.removeEventListener('paste', paste);
+    }, [handleImagePaste, handlePaste, active, canvas, readOnly]);
+
+    const menuActions = { handleCopy, handlePaste, handleBringForward, handleSendBackward, handleDelete };
+
+    const { boardJump: jump, toast, setBoardJump } = threads || {};
+    useEffect(() => {
+        if (!jump || !active || !canvas || restoring) return;
+        // Wait for the previously hidden board to regain its pane dimensions.
+        const frame = requestAnimationFrame(() => {
+            setBoardJump(null);
+            const object = canvas.getObjects().find(item => item.id === jump.id);
+            if (!object) {
+                toast('This object is no longer on the board. The discussion is still in chat.', 'warning');
+                return;
+            }
+            const box = object.getBoundingRect();
+            const zoom = Math.max(.1, Math.min(1.5, canvas.getWidth() * .6 / Math.max(1, box.width),
+                canvas.getHeight() * .6 / Math.max(1, box.height)));
+            autoFrame.current = false;
+            viewportRef.current = {
+                zoom, offsetX: canvas.getWidth() / 2 - (box.left + box.width / 2) * zoom,
+                offsetY: canvas.getHeight() / 2 - (box.top + box.height / 2) * zoom,
+            };
+            applyVp(canvas, viewportRef.current);
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [jump, active, canvas, restoring, toast, setBoardJump]);
+
+    const activeGridMeta = GRID_MODES.find(g => g.id === gridMode) || GRID_MODES[0];
+    const gridCell = Math.max(12, Math.round(24 * vp.zoom));
+    const gridStyle = gridMode === 'dot'
+        ? {
+            backgroundSize: `${gridCell}px ${gridCell}px`,
+            backgroundPosition: `${vp.offsetX}px ${vp.offsetY}px`,
+        }
+        : gridMode === 'blueprint'
+            ? {
+                backgroundSize: `${gridCell}px ${gridCell}px, ${gridCell}px ${gridCell}px, ${gridCell * 4}px ${gridCell * 4}px, ${gridCell * 4}px ${gridCell * 4}px`,
+                backgroundPosition: `${vp.offsetX}px ${vp.offsetY}px`,
+            }
+            : undefined;
 
     return (
-        <div ref={wrapperRef} style={{
+        <div className="studio-board" ref={wrapperRef} onDragOver={handleDragOver} onDrop={readOnly ? e => e.preventDefault() : handleDrop} style={{
             position: 'absolute', inset: 0, overflow: 'hidden',
-            backgroundColor: dm ? '#121216' : '#f4f5f7',
-            backgroundImage: `
-                linear-gradient(to right, ${gridColor} 1px, transparent 1px),
-                linear-gradient(to bottom, ${gridColor} 1px, transparent 1px),
-                linear-gradient(to right, ${thickGridColor} 1px, transparent 1px),
-                linear-gradient(to bottom, ${thickGridColor} 1px, transparent 1px)
-            `,
-            backgroundSize: `
-                ${gridSize}px ${gridSize}px,
-                ${gridSize}px ${gridSize}px,
-                ${gridSize * 5}px ${gridSize * 5}px,
-                ${gridSize * 5}px ${gridSize * 5}px
-            `,
-            backgroundPosition: `
-                ${gridOffsetX}px ${gridOffsetY}px,
-                ${gridOffsetX}px ${gridOffsetY}px,
-                ${gridOffsetX}px ${gridOffsetY}px,
-                ${gridOffsetX}px ${gridOffsetY}px
-            `,
-            transition: 'background-color 0.3s ease',
+            backgroundColor: '#fff',
         }}>
-            <LiveCursors roomId={roomId} viewport={vp} />
-            <ContextualToolbar
+            {/* Canvas Grid Layer (Plain White / Subtle Dot / Blueprint Grid) */}
+            <div className="board-grid-layer" data-grid={gridMode} style={gridStyle} aria-hidden="true" />
+            <LiveCursors key={roomId} roomId={roomId} viewport={vp} presence={presence} onJump={(x, y) => {
+                if (!canvas) return;
+                const zoom = viewportRef.current.zoom;
+                viewportRef.current = { zoom, offsetX: canvas.getWidth() / 2 - x * zoom, offsetY: canvas.getHeight() / 2 - y * zoom };
+                applyVp(canvas, viewportRef.current);
+            }} />
+            {active && !isPresenting && threads?.pins.size > 0 && <BoardPins canvas={canvas} threads={threads} />}
+            {!readOnly && !isPresenting && <ContextualToolbar
+                onThread={threads && (object => threads.open(objectAnchor(object)))}
                 canvas={canvas}
                 isDarkMode={dm}
                 onDelete={handleDelete}
@@ -1373,16 +1974,17 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                 onBringForward={handleBringForward}
                 onSendBackward={handleSendBackward}
                 onColorChange={handleColorChange}
-            />
+            />}
 
             {/* Isolate canvas so Fabric.js DOM mutations don't clash with React sibling reconciliation */}
             <div className="canvas-wrapper-isolate" style={{ position: 'absolute', inset: 0 }}>
-                <canvas ref={canvasRef} />
+                <canvas ref={canvasRef} aria-label="Collaborative whiteboard canvas" />
             </div>
 
             {/* Active drawing overlay */}
             <canvas
                 ref={activeCanvasRef}
+                aria-hidden="true"
                 style={{
                     position: 'absolute',
                     inset: 0,
@@ -1395,14 +1997,15 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
 
 
             {/* ══════ FLOATING TOOLBAR (LEFT VERTICAL) ══════ */}
-            <motion.div
+            <MotionConfig reducedMotion="user">
+            {!readOnly && !isPresenting && <Motion.div className="board-rail" role="group" aria-label="Drawing tools"
                 initial="hidden"
                 animate="visible"
                 variants={{
                     hidden: { opacity: 0 },
                     visible: {
                         opacity: 1,
-                        transition: { staggerChildren: 0.05, delayChildren: 0.5 }
+                        transition: { staggerChildren: 0.012 }
                     }
                 }}
                 style={{
@@ -1416,67 +2019,203 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
             >
 
                 {/* ── Tools ── */}
-                <motion.div variants={{ hidden: { opacity: 0, x: -80, y: -20, rotate: -6 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                <Motion.div variants={toolEntrance}>
                     <ToolBtn active={tool === 'select'} onClick={() => setTool('select')} title="Select (V)">
-                        <MousePointer2 size={18} />
+                        <StudioGlyph tool="select" />
                     </ToolBtn>
-                </motion.div>
-                <motion.div variants={{ hidden: { opacity: 0, x: -100, y: 15, rotate: 4 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                </Motion.div>
+                <Motion.div variants={toolEntrance}>
                     <ToolBtn active={tool === 'pencil'} onClick={() => setTool('pencil')} title="Pencil (P)">
-                        <Pencil size={18} />
+                        <StudioGlyph tool="pencil" />
                     </ToolBtn>
-                </motion.div>
-                <motion.div variants={{ hidden: { opacity: 0, x: -60, y: -30, rotate: -3 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                </Motion.div>
+                <Motion.div variants={toolEntrance}>
                     <ToolBtn active={tool === 'eraser'}
-                        activeBg="linear-gradient(135deg, #dc2626, #e11d48)" activeShadow="0 2px 8px rgba(220,38,38,0.3)"
+
                         onClick={() => setTool('eraser')} title="Eraser (E)">
-                        <Eraser size={18} />
+                        <StudioGlyph tool="eraser" />
                     </ToolBtn>
-                </motion.div>
-                <motion.div variants={{ hidden: { opacity: 0, x: -90, y: 25, rotate: 6 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                </Motion.div>
+                <Motion.div variants={toolEntrance}>
                     <ToolBtn active={tool === 'hand'}
-                        activeBg="linear-gradient(135deg, #0284c7, #06b6d4)" activeShadow="0 2px 8px rgba(2,132,199,0.3)"
+
                         onClick={() => setTool('hand')} title="Pan (H)">
-                        <Hand size={18} />
+                        <StudioGlyph tool="hand" />
                     </ToolBtn>
-                </motion.div>
+                </Motion.div>
 
                 <Separator vertical={true} />
 
                 {/* ── Shapes & Text ── */}
-                <motion.div variants={{ hidden: { opacity: 0, x: -110, y: -10, rotate: -4 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                <Motion.div variants={toolEntrance}>
                     <ToolBtn active={tool === 'square'} onClick={() => setTool('square')} title="Rectangle (R)">
-                        <Square size={18} />
+                        <StudioGlyph tool="square" />
                     </ToolBtn>
-                </motion.div>
-                <motion.div variants={{ hidden: { opacity: 0, x: -70, y: 35, rotate: 5 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                </Motion.div>
+                <Motion.div variants={toolEntrance}>
                     <ToolBtn active={tool === 'circle'} onClick={() => setTool('circle')} title="Circle (O)">
-                        <Circle size={18} />
+                        <StudioGlyph tool="circle" />
                     </ToolBtn>
-                </motion.div>
-                <motion.div variants={{ hidden: { opacity: 0, x: -120, y: -25, rotate: -2 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                </Motion.div>
+                <Motion.div variants={toolEntrance}>
                     <ToolBtn active={tool === 'triangle'} onClick={() => setTool('triangle')} title="Triangle">
-                        <Triangle size={18} />
+                        <StudioGlyph tool="triangle" />
                     </ToolBtn>
-                </motion.div>
-                <motion.div variants={{ hidden: { opacity: 0, x: -85, y: 10, rotate: 3 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                </Motion.div>
+                <Motion.div variants={toolEntrance}>
                     <ToolBtn active={tool === 'arrow'} onClick={() => setTool('arrow')} title="Arrow">
-                        <ArrowUpRight size={18} />
+                        <StudioGlyph tool="arrow" />
                     </ToolBtn>
-                </motion.div>
-                <motion.div variants={{ hidden: { opacity: 0, x: -95, y: -15, rotate: -5 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
+                </Motion.div>
+                <Motion.div variants={toolEntrance}>
                     <ToolBtn active={tool === 'text'} onClick={() => setTool('text')} title="Text (T)">
-                        <Type size={18} />
+                        <StudioGlyph tool="text" />
                     </ToolBtn>
-                </motion.div>
+                </Motion.div>
 
-                <Separator vertical={true} />
+                {/* ── Sticky Note + Quick Pastel Swatches ── */}
+                <Motion.div style={{ position: 'relative' }} variants={toolEntrance}>
+                    <ToolBtn
+                        active={tool === 'sticky'}
+                        onClick={() => setTool('sticky')}
+                        title="Sticky Note (S)"
+                    >
+                        <StudioGlyph tool="sticky" />
+                    </ToolBtn>
+                    {tool === 'sticky' && (
+                        <Motion.div
+                            initial={{ opacity: 0, x: -6, scale: 0.94 }}
+                            animate={{ opacity: 1, x: 0, scale: 1 }}
+                            style={{
+                                position: 'absolute', left: '48px', bottom: 0,
+                                display: 'flex', alignItems: 'center', gap: '6px',
+                                padding: '8px 10px', borderRadius: '12px',
+                                backgroundColor: tbBg, border: `1px solid ${tbBorder}`,
+                                boxShadow: tbShadow, backdropFilter: 'blur(20px)', zIndex: 55,
+                            }}
+                        >
+                            {STICKY_COLORS.map(c => (
+                                <button
+                                    key={c.id}
+                                    onClick={(e) => { e.stopPropagation(); setStickyColor(c.id); }}
+                                    title={`${c.label} note`}
+                                    style={{
+                                        width: '22px', height: '22px', borderRadius: '6px',
+                                        border: stickyColor === c.id ? '2px solid #0f172a' : '1px solid rgba(0,0,0,0.15)',
+                                        backgroundColor: c.bg, cursor: 'pointer', padding: 0,
+                                        transform: stickyColor === c.id ? 'scale(1.15)' : 'scale(1)',
+                                        transition: 'transform 0.15s ease'
+                                    }}
+                                />
+                            ))}
+                        </Motion.div>
+                    )}
+                </Motion.div>
 
-                {/* ── Brush size buttons ── */}
-                <motion.div variants={{ hidden: { opacity: 0, x: -75, y: 20, rotate: 2 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+                {/* ── Flowchart Process Node + Stage Picker ── */}
+                <Motion.div style={{ position: 'relative' }} variants={toolEntrance}>
+                    <ToolBtn
+                        active={tool === 'flowchart'}
+                        onClick={() => setTool('flowchart')}
+                        title="Flowchart Node (F)"
+                    >
+                        <StudioGlyph tool="flowchart" />
+                    </ToolBtn>
+                    {tool === 'flowchart' && !stageChosen && (
+                        <Motion.div className="stage-picker"
+                            initial={{ opacity: 0, x: -6, scale: 0.94 }}
+                            animate={{ opacity: 1, x: 0, scale: 1 }}
+                            style={{
+                                position: 'absolute', left: '48px', bottom: '-4px',
+                                display: 'flex', flexDirection: 'column', gap: '4px',
+                                padding: '8px', borderRadius: '12px', minWidth: '148px',
+                                backgroundColor: tbBg, border: `1px solid ${tbBorder}`,
+                                boxShadow: tbShadow, backdropFilter: 'blur(20px)', zIndex: 55,
+                            }}
+                        >
+                            <div style={{ fontSize: '10px', fontWeight: 700, color: inact, letterSpacing: '0.06em', textTransform: 'uppercase', padding: '2px 4px' }}>Flow Stage</div>
+                            {FLOWCHART_PRESETS.map(p => (
+                                <button
+                                    key={p.id}
+                                    aria-pressed={flowPreset === p.id}
+                                    onClick={(e) => { e.stopPropagation(); setFlowPreset(p.id); setStageChosen(true); }}
+                                    style={{
+                                        display: 'flex', alignItems: 'center', gap: '8px',
+                                        padding: '5px 8px', borderRadius: '8px', border: 'none', cursor: 'pointer',
+                                        backgroundColor: flowPreset === p.id ? 'rgba(242,59,19,0.12)' : 'transparent',
+                                        color: dm ? '#ffffff' : '#0c0c0e', fontSize: '12px', fontWeight: 600, textAlign: 'left',
+                                    }}
+                                >
+                                    <span style={{ width: '10px', height: '10px', borderRadius: '99px', backgroundColor: p.bg, flexShrink: 0 }} />
+                                    <span>{p.label}</span>
+                                </button>
+                            ))}
+                        </Motion.div>
+                    )}
+                </Motion.div>
+
+                {/* ── Wireframe Stencil + Component Picker ── */}
+                <Motion.div style={{ position: 'relative' }} variants={toolEntrance}>
+                    <ToolBtn
+                        active={tool === 'wireframe'}
+                        onClick={() => setTool('wireframe')}
+                        title="Wireframe Stencil (W)"
+                    >
+                        <StudioGlyph tool="wireframe" />
+                    </ToolBtn>
+                    {tool === 'wireframe' && (
+                        <Motion.div
+                            initial={{ opacity: 0, x: -6, scale: 0.94 }}
+                            animate={{ opacity: 1, x: 0, scale: 1 }}
+                            style={{
+                                position: 'absolute', left: '48px', bottom: '-4px',
+                                display: 'flex', flexDirection: 'column', gap: '4px',
+                                padding: '8px', borderRadius: '12px', minWidth: '176px',
+                                backgroundColor: tbBg, border: `1px solid ${tbBorder}`,
+                                boxShadow: tbShadow, backdropFilter: 'blur(20px)', zIndex: 55,
+                            }}
+                        >
+                            <div style={{ fontSize: '10px', fontWeight: 700, color: inact, letterSpacing: '0.06em', textTransform: 'uppercase', padding: '2px 4px' }}>Wireframe Kit</div>
+                            {WIREFRAME_PRESETS.map(w => (
+                                <button
+                                    key={w.id}
+                                    onClick={(e) => { e.stopPropagation(); setWireframePreset(w.id); }}
+                                    style={{
+                                        display: 'flex', flexDirection: 'column', alignItems: 'flex-start',
+                                        padding: '6px 8px', borderRadius: '8px', border: 'none', cursor: 'pointer',
+                                        backgroundColor: wireframePreset === w.id ? 'rgba(242,59,19,0.12)' : 'transparent',
+                                        color: dm ? '#ffffff' : '#0c0c0e', textAlign: 'left',
+                                    }}
+                                >
+                                    <span style={{ fontSize: '12px', fontWeight: 600 }}>{w.label}</span>
+                                    <span style={{ fontSize: '10px', color: inact }}>{w.desc}</span>
+                                </button>
+                            ))}
+                        </Motion.div>
+                    )}
+                </Motion.div>
+
+                {/* ── Comment Pin ── */}
+                <Motion.div variants={toolEntrance}>
+                    <ToolBtn
+                        active={tool === 'comment'}
+                        onClick={() => setTool('comment')}
+                        title="Canvas Comment Pin (M)"
+                    >
+                        <StudioGlyph tool="comment" />
+                    </ToolBtn>
+                </Motion.div>
+
+            </Motion.div>}
+
+            {!readOnly && !isPresenting && <Motion.div className="board-dock" role="group" aria-label="Stroke and board controls"
+                style={{ background: tbBg, borderColor: tbBorder, boxShadow: tbShadow }}>
+                {/* Brush sizes */}
+                <Motion.div variants={toolEntrance} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '2px' }}>
                     {BRUSH_SIZES.map(s => (
                         <button key={s.value} onClick={() => handleWidthChange(s.value)}
                             title={`Brush ${s.label}`}
+                            aria-pressed={width === s.value}
                             style={{
                                 width: '28px', height: '28px', borderRadius: '8px', border: 'none',
                                 cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -1492,15 +2231,20 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                             }} />
                         </button>
                     ))}
-                </motion.div>
+                </Motion.div>
 
-                <Separator vertical={true} />
+                <Separator />
 
-                {/* ── Color swatch button ── */}
-                <motion.div variants={{ hidden: { opacity: 0, x: -105, y: -5, rotate: -4 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }} style={{ position: 'relative' }}>
+                <div className="studio-inks" role="group" aria-label="Quick ink colors">
+                    {Object.entries(QUICK_INKS).map(([name, ink]) => (
+                        <button key={ink} type="button" title={name} aria-label={name} aria-pressed={color === ink}
+                            style={{ '--swatch': ink }} onClick={() => handleColorChange(ink)} />
+                    ))}
+                </div>
+                <Motion.div variants={toolEntrance} style={{ position: 'relative' }}>
                     <button
                         onClick={(e) => { e.stopPropagation(); setShowPalette(!showPalette); }}
-                        title="Colors"
+                        title="Colors" aria-label="Colors" aria-expanded={showPalette}
                         style={{
                             width: '36px', height: '36px', borderRadius: '10px', border: 'none',
                             cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -1511,7 +2255,7 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                         <div style={{
                             width: '20px', height: '20px', borderRadius: '50%',
                             backgroundColor: color,
-                            border: `2px solid ${dm ? 'rgba(0,0,0,0.5)' : 'white'}`,
+                            border: `2px solid ${dm ? '#faf4ec' : '#fff'}`,
                             boxShadow: `0 0 0 1px ${dm ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)'}`,
                             transition: 'all 0.15s',
                         }} />
@@ -1520,7 +2264,7 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                     {/* ── Color Palette popover ── */}
                     {showPalette && (
                         <div onClick={(e) => e.stopPropagation()} style={{
-                            position: 'absolute', top: '0', left: '46px',
+                            position: 'absolute', bottom: '52px', left: '-110px',
                             padding: '16px', borderRadius: '16px',
                             backgroundColor: tbBg, border: `1px solid ${tbBorder}`,
                             backdropFilter: 'blur(24px)', WebkitBackdropFilter: 'blur(24px)',
@@ -1532,7 +2276,7 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                             {/* Preset colors */}
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', marginBottom: '16px' }}>
                                 {PALETTE.map(c => (
-                                    <button key={c} onClick={() => { handleColorChange(c); setShowPalette(false); }}
+                                    <button key={c} aria-label={`Color ${c}`} aria-pressed={color === c} onClick={() => { handleColorChange(c); setShowPalette(false); }}
                                         style={{
                                             width: '28px', height: '28px', borderRadius: '8px', border: 'none',
                                             backgroundColor: c, cursor: 'pointer',
@@ -1554,7 +2298,7 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                             }}>
                                 <div style={{ position: 'relative', width: '20px', height: '20px', borderRadius: '6px', overflow: 'hidden', flexShrink: 0, boxShadow: 'inset 0 0 0 1px rgba(0,0,0,0.1)' }}>
                                     <div style={{ width: '100%', height: '100%', backgroundColor: color }} />
-                                    <input type="color" value={color}
+                                    <input type="color" aria-label="Custom ink color" value={color}
                                         onChange={(e) => handleColorChange(e.target.value)}
                                         style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer', width: '100%', height: '100%' }}
                                     />
@@ -1563,73 +2307,147 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                             </div>
                         </div>
                     )}
-                </motion.div>
+                </Motion.div>
 
-                <Separator vertical={true} />
+                <Separator />
 
-                {/* ── Clear ── */}
-                <motion.div variants={{ hidden: { opacity: 0, x: -85, y: 30, rotate: 4 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
-                    <ToolBtn onClick={handleClear} title="Clear Canvas" className="wb-clear-btn">
+                {/* ── Undo / Redo with crisp disabled states ── */}
+                <div style={{ display: 'flex', gap: '2px' }}>
+                    <ToolBtn disabled={historyCounts.undo === 0} onClick={handleUndo} title="Undo (Ctrl+Z)">
+                        <Undo2 size={16} />
+                    </ToolBtn>
+                    <ToolBtn disabled={historyCounts.redo === 0} onClick={handleRedo} title="Redo (Ctrl+Y)">
+                        <Redo2 size={16} />
+                    </ToolBtn>
+                </div>
+
+                <Separator />
+
+                {/* ── Grid Toggle (Plain / Dot / Blueprint) ── */}
+                <ToolBtn
+                    active={gridMode !== 'plain'}
+                    onClick={cycleGridMode}
+                    title={`Grid: ${activeGridMeta.label} (G)`}
+                >
+                    <Grid3X3 size={16} />
+                </ToolBtn>
+
+                {/* ── Export PNG & SVG ── */}
+                <div style={{ position: 'relative' }}>
+                    <ToolBtn
+                        active={showExportMenu}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            setShowClearConfirm(false);
+                            setShowPalette(false);
+                            setShowExportMenu(prev => !prev);
+                        }}
+                        title="Export PNG / SVG"
+                    >
+                        <Download size={16} />
+                    </ToolBtn>
+                    {showExportMenu && (
+                        <div className="board-popover" onClick={(e) => e.stopPropagation()}>
+                            <button type="button" className="board-popover-btn" onClick={handleExportPng}>
+                                <FileImage size={14} /> Export as PNG
+                            </button>
+                            <button type="button" className="board-popover-btn" onClick={handleExportSvg}>
+                                <FileCode2 size={14} /> Export as SVG
+                            </button>
+                        </div>
+                    )}
+                </div>
+
+                {/* ── Present & Template ── */}
+                <ToolBtn onClick={loadSprintTemplate} title="Load Sprint & Wireframe Template">
+                    <Sparkles size={16} color={dm ? "#ff9878" : "#b72b0e"} />
+                </ToolBtn>
+                <ToolBtn onClick={startTour} title="Presentation Mode">
+                    <Play size={16} color={dm ? "#73e3be" : "#06684c"} />
+                </ToolBtn>
+
+                {/* ── Clear Canvas with non-destructive confirmation popover ── */}
+                <div style={{ position: 'relative' }}>
+                    <ToolBtn
+                        active={showClearConfirm}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            setShowExportMenu(false);
+                            setShowPalette(false);
+                            setShowClearConfirm(prev => !prev);
+                        }}
+                        title="Clear Canvas"
+                        className="wb-clear-btn"
+                    >
                         <Trash2 size={16} />
                     </ToolBtn>
-                </motion.div>
+                    {showClearConfirm && (
+                        <div className="board-popover board-confirm-box" onClick={(e) => e.stopPropagation()}>
+                            <p>Clear the whiteboard for everyone?</p>
+                            <div className="board-confirm-actions">
+                                <button type="button" className="board-confirm-cancel" onClick={() => setShowClearConfirm(false)}>
+                                    Cancel
+                                </button>
+                                <button type="button" className="board-confirm-danger" onClick={executeClearNow}>
+                                    Clear board
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                </div>
+
+                {/* ── Keyboard Shortcuts (?) ── */}
+                {onOpenShortcuts && (
+                    <ToolBtn onClick={onOpenShortcuts} title="Keyboard Shortcuts (?)">
+                        <Keyboard size={16} />
+                    </ToolBtn>
+                )}
 
                 {/* ── Theme ── */}
-                <motion.div variants={{ hidden: { opacity: 0, x: -115, y: -25, rotate: -6 }, visible: { opacity: 1, x: 0, y: 0, rotate: 0, transition: { type: 'spring', stiffness: 400, damping: 25 } } }}>
-                    <ToolBtn onClick={handleToggleTheme} title="Toggle Theme" className="wb-theme-btn">
-                        {dm ? <Sun size={16} color="#facc15" /> : <Moon size={16} />}
-                    </ToolBtn>
-                </motion.div>
-            </motion.div>
+                <ToolBtn onClick={handleToggleTheme} title={dm ? 'Switch to light controls' : 'Switch to dark controls'} className="wb-theme-btn">
+                    {dm ? <Sun size={16} /> : <Moon size={16} />}
+                </ToolBtn>
+            </Motion.div>}
 
-            {/* ══════ EMPTY STATE OVERLAY (Z-INDEX 5) ══════ */}
-            {
-                !hasInteracted && (
-                    <motion.div
-                        initial={{ opacity: 0, scale: 0.96 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1], delay: 0.8 }}
-                        style={{
-                            position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-                            pointerEvents: 'none', zIndex: 5, display: 'flex', flexDirection: 'column',
-                            alignItems: 'center', justifyContent: 'center', gap: '24px',
-                        }}
-                    >
-                        <div style={{
-                            padding: '16px 24px', borderRadius: '16px', backgroundColor: tbBg, border: `1px solid ${tbBorder}`,
-                            boxShadow: tbShadow, backdropFilter: 'blur(20px)', textAlign: 'center',
-                        }}>
-                            <h2 style={{ margin: '0 0 4px 0', fontSize: '18px', fontWeight: 600, color: dm ? 'white' : 'black' }}>Canvas is Empty</h2>
-                            <p style={{ margin: 0, fontSize: '14px', color: inact }}>Click and drag anywhere to start drawing.</p>
-                        </div>
+            </MotionConfig>
+            {restoring && <div className="board-loading" role="status">Preparing {initialData?.name || 'your board'}…</div>}
+            {!restoring && ['arrow', 'flowchart', 'sticky', 'wireframe', 'comment'].includes(tool) && (
+                <div className="board-instruction" role="status">
+                    {tool === 'sticky' ? 'Pick a color, then click to place a note'
+                        : tool === 'wireframe' ? 'Choose a stencil, then click to place it'
+                        : tool === 'comment' ? 'Click the board to pin a comment'
+                        : tool === 'flowchart' ? (stageChosen ? `Click to place ${FLOWCHART_PRESETS.find(p => p.id === flowPreset)?.label} · Esc to cancel` : 'Choose a stage, then click the board')
+                        : linkStart ? 'Click another node to add or remove the connection'
+                            : 'Click two nodes to connect them, or empty space for a free arrow'}
+                </div>
+            )}
+            {!restoring && !hasInteracted && !isPresenting && tool === 'pencil' && (
+                <div className="board-welcome">
+                    <img className="studio-surfer" src={surfer} alt="" draggable={false} />
+                    <h2>What are we <em>building?</em></h2>
+                    <p>Draw anywhere or give the team a starting point.</p>
+                    <div className="board-start">
+                        <button onClick={() => { setTool('pencil'); setHasInteracted(true); }}>
+                            <Pencil size={16} /> Start drawing
+                        </button>
+                        <button onClick={() => { setTool('sticky'); setHasInteracted(true); }}>
+                            <StickyNote size={16} /> Add a note
+                        </button>
+                        <button onClick={loadSprintTemplate} title="Load Sprint Flow & Wireframe Starter">
+                            <Layout size={16} /> Sprint flow
+                        </button>
+                    </div>
+                    <div className="board-keys"><kbd>P</kbd> Draw <kbd>H</kbd> Pan <kbd>Ctrl + Scroll</kbd> Zoom</div>
+                </div>
+            )}
 
-                        <div style={{ display: 'flex', gap: '16px' }}>
-                            {[
-                                { key: 'P', label: 'Draw' },
-                                { key: 'H', label: 'Pan' },
-                                { key: 'Ctrl+Scroll', label: 'Zoom' },
-                            ].map(shortcut => (
-                                <div key={shortcut.label} style={{
-                                    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px',
-                                    padding: '10px', borderRadius: '12px', backgroundColor: dm ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.02)',
-                                    border: `1px solid ${dm ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)'}`, minWidth: '80px',
-                                }}>
-                                    <kbd style={{
-                                        fontSize: '11px', fontWeight: 600, fontFamily: 'monospace',
-                                        color: dm ? 'white' : 'black', padding: '4px 8px', borderRadius: '6px',
-                                        backgroundColor: dm ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)',
-                                    }}>{shortcut.key}</kbd>
-                                    <span style={{ fontSize: '11px', color: inact }}>{shortcut.label}</span>
-                                </div>
-                            ))}
-                        </div>
-                    </motion.div>
-                )
-            }
+            {isPresenting && canvas && !restoring && (
+                <BoardTour canvas={canvas} show={showTourView} restore={restoreTourView} />
+            )}
 
             {/* ══════ RETURN TO CONTENT OVERLAY (BOTTOM CENTER) ══════ */}
             {
-                isLost && (
+                isLost && !isPresenting && (
                     <div style={{
                         position: 'absolute', bottom: '24px', left: '50%', transform: 'translateX(-50%)',
                         zIndex: 40, pointerEvents: 'none', animation: 'fade-up 0.4s cubic-bezier(0.16,1,0.3,1)'
@@ -1641,50 +2459,53 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                 )
             }
 
-            {/* ══════ ZOOM OVERLAY (BOTTOM RIGHT) ══════ */}
-            <div style={{
+            {/* ══════ ZOOM HUD PILL (BOTTOM RIGHT) ══════ */}
+            <div className="board-zoom" style={{
                 position: 'absolute', bottom: '16px', right: '16px', zIndex: 40,
                 display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '12px',
                 pointerEvents: 'none'
             }}>
-                {/* Zoom Controls */}
                 <div style={{
                     pointerEvents: 'auto',
                     display: 'flex', alignItems: 'center',
-                    borderRadius: '10px', overflow: 'hidden',
-                    backgroundColor: tbBg, border: `1px solid ${tbBorder}`,
-                    backdropFilter: 'blur(16px)', userSelect: 'none',
+                    borderRadius: '12px', overflow: 'hidden',
+                    backgroundColor: tbBg, border: `1.5px solid ${tbBorder}`,
+                    userSelect: 'none',
                     boxShadow: tbShadow,
                 }}>
-                    <button onClick={() => {
-                        const vp = viewportRef.current;
-                        const newZoom = Math.max(0.1, vp.zoom / 1.2);
-                        const nv = { zoom: newZoom, offsetX: vp.offsetX, offsetY: vp.offsetY };
-                        viewportRef.current = nv; applyVp(canvas, nv); emitVp(nv);
-                    }} className="wb-zoom-btn" style={{
+                    <button type="button" title="Zoom out" aria-label="Zoom out" onClick={() => handleZoom(1 / 1.2)} className="wb-zoom-btn" style={{
                         width: '32px', height: '32px', border: 'none', cursor: 'pointer',
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                         background: 'transparent', color: inact,
                     }}>
                         <Minus size={14} />
                     </button>
-                    <div style={{
+                    <button type="button" style={{
                         minWidth: '48px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        fontSize: '11px', fontWeight: 600, fontFamily: 'monospace', cursor: 'pointer',
-                        color: dm ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.7)',
+                        fontSize: '11px', fontWeight: 700, fontFamily: 'var(--font-mono)', cursor: 'pointer',
+                        border: 'none', background: 'transparent',
+                        color: inact,
                         borderLeft: `1px solid ${sep}`, borderRight: `1px solid ${sep}`,
-                    }} title="Fit to screen" onClick={() => {
-                        const nv = { zoom: 1, offsetX: 0, offsetY: 0 };
-                        viewportRef.current = nv; applyVp(canvas, nv); emitVp(nv);
-                    }}>
+                    }} title="Fit to screen" onClick={handleReturnToContent}>
                         {zoomLevel}%
-                    </div>
-                    <button onClick={() => {
-                        const vp = viewportRef.current;
-                        const newZoom = Math.min(8, vp.zoom * 1.2);
-                        const nv = { zoom: newZoom, offsetX: vp.offsetX, offsetY: vp.offsetY };
-                        viewportRef.current = nv; applyVp(canvas, nv); emitVp(nv);
-                    }} className="wb-zoom-btn" style={{
+                    </button>
+                    <button type="button" title="Reset zoom (100%)" aria-label="Reset zoom to 100%" onClick={handleResetZoom} className="wb-zoom-aux" style={{
+                        width: '30px', height: '32px', border: 'none', cursor: 'pointer',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        background: 'transparent', color: inact,
+                        borderRight: `1px solid ${sep}`,
+                    }}>
+                        <RotateCcw size={13} />
+                    </button>
+                    <button type="button" title="Fit to content (Shift+1)" aria-label="Fit to content" onClick={handleReturnToContent} className="wb-zoom-aux" style={{
+                        width: '30px', height: '32px', border: 'none', cursor: 'pointer',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        background: 'transparent', color: inact,
+                        borderRight: `1px solid ${sep}`,
+                    }}>
+                        <Maximize2 size={13} />
+                    </button>
+                    <button type="button" title="Zoom in" aria-label="Zoom in" onClick={() => handleZoom(1.2)} className="wb-zoom-btn" style={{
                         width: '32px', height: '32px', border: 'none', cursor: 'pointer',
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                         background: 'transparent', color: inact,
@@ -1696,7 +2517,7 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
 
             {/* ══════ CONTEXT MENU ══════ */}
             {
-                contextMenu && (
+                contextMenu && !readOnly && (
                     <div style={{
                         position: 'fixed',
                         left: Math.min(contextMenu.x, window.innerWidth - 160),
@@ -1712,17 +2533,17 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                         animation: 'palette-slide 0.1s ease-out'
                     }}>
                         {[
-                            { label: 'Copy', icon: Copy, onClick: handleCopy, shortcut: 'Ctrl+C', show: !!contextMenu.target },
-                            { label: 'Paste', icon: Clipboard, onClick: handlePaste, shortcut: 'Ctrl+V', show: clipboardRef.current?.length > 0 },
-                            { divider: true, show: !!contextMenu.target && clipboardRef.current?.length > 0 },
-                            { label: 'Bring Forward', icon: ArrowUp, onClick: handleBringForward, shortcut: ']', show: !!contextMenu.target },
-                            { label: 'Send Backward', icon: ArrowDown, onClick: handleSendBackward, shortcut: '[', show: !!contextMenu.target },
+                            { label: 'Copy', icon: Copy, action: 'handleCopy', shortcut: 'Ctrl+C', show: !!contextMenu.target },
+                            { label: 'Paste', icon: Clipboard, action: 'handlePaste', shortcut: 'Ctrl+V', show: contextMenu.canPaste },
+                            { divider: true, show: !!contextMenu.target && contextMenu.canPaste },
+                            { label: 'Bring Forward', icon: ArrowUp, action: 'handleBringForward', shortcut: ']', show: !!contextMenu.target },
+                            { label: 'Send Backward', icon: ArrowDown, action: 'handleSendBackward', shortcut: '[', show: !!contextMenu.target },
                             { divider: true, show: !!contextMenu.target },
-                            { label: 'Delete', icon: Trash2, onClick: handleDelete, shortcut: 'Del', color: '#ef4444', show: !!contextMenu.target },
+                            { label: 'Delete', icon: Trash2, action: 'handleDelete', shortcut: 'Del', color: '#ef4444', show: !!contextMenu.target },
                         ].filter(item => item.show !== false).map((item, idx) => item.divider ? (
                             <div key={idx} style={{ height: '1px', backgroundColor: sep, margin: '4px 0' }} />
                         ) : (
-                            <button key={idx} onClick={item.onClick} style={{
+                            <button key={idx} onClick={menuActions[item.action]} style={{
                                 width: '100%',
                                 display: 'flex',
                                 alignItems: 'center',
@@ -1732,7 +2553,7 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                                 background: 'transparent',
                                 cursor: 'pointer',
                                 borderRadius: '6px',
-                                color: item.color || t.text1,
+                                color: item.color || inact,
                                 fontSize: '12px',
                                 transition: 'background 0.1s',
                             }} className={`wb-ctx-item ${item.color ? 'danger' : ''}`}>
@@ -1761,20 +2582,18 @@ export default function Whiteboard({ roomId, followingId, initialData, isDarkMod
                     from { opacity:0; transform:translateX(-8px) scale(0.95); }
                     to { opacity:1; transform:translateX(0) scale(1); }
                 }
-                button:focus-visible { outline: 2px solid #7c3aed; outline-offset: 2px; }
-                .wb-tool-btn:hover { transform:scale(1.06) !important; }
-                .wb-clear-btn:hover { color:#f87171 !important; background:rgba(239,68,68,0.1) !important; }
-                .wb-theme-btn:hover { background:${dm ? 'rgba(250,204,21,0.1)' : 'rgba(0,0,0,0.04)'} !important; }
-                .wb-zoom-btn:hover { background:${dm ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)'} !important; }
-                .wb-ctx-item:hover { background:${dm ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)'} !important; }
-                .wb-ctx-item.danger:hover { background:rgba(239,68,68,0.15) !important; }
+                button:focus-visible { outline: 2px solid #F23B13; outline-offset: 2px; }
+                .wb-clear-btn:hover { color:#faf4ec !important; background:#F23B13 !important; }
+                .wb-theme-btn:hover { background:${dm ? '#faf4ec' : '#0c0c0e'} !important; color:${dm ? '#0c0c0e' : '#faf4ec'} !important; }
+                .wb-zoom-btn:hover, .wb-zoom-aux:hover { background:#0c0c0e !important; color:#faf4ec !important; }
+                .wb-ctx-item:hover { background:#0c0c0e !important; color:#faf4ec !important; }
+                .wb-ctx-item.danger:hover { background:#F23B13 !important; color:#faf4ec !important; }
                 .wb-return-btn {
-                    pointer-events: auto; background: transparent; border: none; cursor: pointer;
-                    font-size: 14px; font-weight: 500; padding: 8px 16px; transition: color 0.2s;
-                    color: ${dm ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.7)'};
+                    pointer-events: auto; background: #0c0c0e; color: #faf4ec; border: 1.5px solid #0c0c0e; border-radius: 999px; cursor: pointer;
+                    font-size: 13px; font-weight: 700; padding: 8px 18px; box-shadow: 2px 3px 0 #F23B13; transition: background 0.15s;
                 }
-                .wb-return-btn:hover { color: ${dm ? '#ffffff' : '#000000'}; }
-                canvas { cursor: ${tool === 'hand' ? 'grab' : 'crosshair'}; }
+                .wb-return-btn:hover { background: #F23B13; border-color: #F23B13; }
+                canvas { cursor: ${tool === 'hand' ? 'grab' : tool === 'eraser' ? 'cell' : tool === 'select' ? 'default' : 'crosshair'}; }
             `}</style>
         </div >
     );

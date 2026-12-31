@@ -1,0 +1,346 @@
+/* ───────────────────────────────────────────────────────────
+   VOXA TACTILE FLIPBOOK (60fps GPU-Composited 3D Page Turn)
+   Exact 1:1 bounds on .book-stage, perspective(2200px) spine hinge,
+   and spring motion on tab switches.
+   ─────────────────────────────────────────────────────────── */
+.bench-book {
+  position: relative;
+  min-width: 0;
+  align-self: stretch;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: visible;
+  border-radius: 0 12px 12px 0;
+}
+
+/* 3D perspective stage matching .room-frame pixel-for-pixel */
+.book-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  margin: 14px 16px 0 10px;
+  perspective: 2200px;
+  perspective-origin: 0% 50%;
+  transform-style: preserve-3d;
+}
+
+/* Stacked paper sheet edge cues on the right of the open notebook */
+.book-stage::after {
+  content: "";
+  position: absolute;
+  inset: 5px -5px 5px auto;
+  width: 5px;
+  border-radius: 0 5px 5px 0;
+  background: repeating-linear-gradient(
+    90deg,
+    #faf4ec 0 1.5px,
+    #bfb5a7 1.5px 2.5px
+  );
+  border: 1px solid #8a8073;
+  border-left: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.vx-posters .bench-layout .bench-book .book-stage > .room-frame {
+  position: relative;
+  margin: 0 !important;
+  width: 100%;
+  min-height: 576px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  z-index: 1;
+  border: 1px solid #c6beb4;
+  border-radius: 8px;
+  box-shadow: none;
+  overflow: hidden;
+  background: var(--paper);
+}
+
+.bench-book .room-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+
+.bench-book .vx-room-panel {
+  animation: none;
+}
+
+/* Frozen outgoing snapshot placed flat during reverse flips */
+.book-under {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.book-under > .room-frame {
+  margin: 0 !important;
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+}
+
+.book-under * {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* Dynamic cast shadow falling onto the revealed page underneath */
+.book-cast-shadow {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  border-radius: 8px;
+  opacity: 0;
+  will-change: transform, opacity;
+  background: linear-gradient(
+    90deg,
+    rgba(12, 12, 14, 0.42) 0%,
+    rgba(12, 12, 14, 0.22) 28%,
+    rgba(12, 12, 14, 0.06) 62%,
+    transparent 100%
+  );
+}
+
+/* True 3D hinged turning leaf */
+.book-leaf {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  transform-style: preserve-3d;
+  transform-origin: -8px 50%;
+  will-change: transform, opacity;
+}
+
+.book-leaf[hidden],
+.book-under[hidden],
+.book-cast-shadow[hidden] {
+  display: none !important;
+}
+
+.book-leaf-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.book-leaf-front {
+  background: var(--paper);
+  box-shadow:
+    -10px 8px 28px rgba(12, 12, 14, 0.24),
+    12px 10px 30px rgba(12, 12, 14, 0.16);
+}
+
+.book-leaf-snapshot {
+  width: 100%;
+  height: 100%;
+}
+
+.book-leaf-snapshot > .room-frame {
+  margin: 0 !important;
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+}
+
+.book-leaf-snapshot * {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* Authentic Warm Paper studio reverse side of the turned page */
+.book-leaf-back {
+  transform: rotateY(180deg);
+  display: grid;
+  place-items: center;
+  border: 1.5px solid #0c0c0e;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(12, 12, 14, 0.12) 0%,
+      transparent 10%,
+      rgba(255, 255, 255, 0.45) 45%,
+      transparent 82%,
+      rgba(12, 12, 14, 0.18) 100%
+    ),
+    repeating-linear-gradient(
+      transparent 0 27px,
+      rgba(12, 12, 14, 0.07) 27px 28px
+    ),
+    #faf4ec;
+  box-shadow:
+    12px 10px 28px rgba(12, 12, 14, 0.22),
+    -4px 0 12px rgba(12, 12, 14, 0.12);
+}
+
+.book-back-folio {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  color: #0c0c0e;
+  user-select: none;
+}
+
+.book-back-kicker {
+  font: 700 11px/1 var(--font-mono);
+  letter-spacing: 0.14em;
+  color: #f23b13;
+}
+
+.book-back-folio strong {
+  font: 400 clamp(76px, 9vw, 144px)/0.9 var(--font-poster);
+  color: #0c0c0e;
+  letter-spacing: -0.02em;
+}
+
+.book-back-folio em {
+  font: 700 clamp(24px, 2.4vw, 36px)/1 var(--font-script);
+  color: #f23b13;
+  transform: rotate(-4deg);
+}
+
+/* Specular curve sheen overlay modulated by turning angle */
+.book-leaf-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  will-change: opacity;
+}
+
+.book-leaf-sheen.is-front {
+  background: linear-gradient(
+    90deg,
+    rgba(12, 12, 14, 0.34) 0%,
+    rgba(255, 255, 255, 0.28) 46%,
+    rgba(12, 12, 14, 0.22) 100%
+  );
+}
+
+.book-leaf-sheen.is-back {
+  background: linear-gradient(
+    90deg,
+    rgba(12, 12, 14, 0.24) 0%,
+    rgba(255, 255, 255, 0.32) 55%,
+    rgba(12, 12, 14, 0.3) 100%
+  );
+}
+
+/* Folio Footer Bar */
+.book-folio {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 0 18px 2px 10px;
+  color: #171412;
+  font: 700 12px/1 var(--font-mono, monospace);
+  user-select: none;
+  white-space: nowrap;
+}
+
+.book-folio::before {
+  content: "";
+  height: 1px;
+  background: #d2c6b9;
+  flex: 1;
+  margin-right: 10px;
+}
+
+
+/* Keep the spiral rings crisply grounded along the fold */
+.vx-posters .bench-layout {
+  overflow: visible;
+}
+
+.book-binding {
+  z-index: 9;
+}
+
+/* Keep the book content flowing naturally with zero nested scroll trap */
+@media (max-width: 1280px) {
+  .bench-layout .bench-book .vx-room-panel {
+    flex: 1;
+    height: auto;
+    overflow: visible;
+  }
+}
+
+@media (max-width: 940px) {
+  .bench-book {
+    border-radius: 0 0 12px 12px;
+  }
+  .vx-posters .bench-layout .bench-book .book-stage > .room-frame {
+    min-height: 0;
+  }
+  .book-stage {
+    margin: 12px 12px 0;
+    perspective-origin: 50% 0%;
+  }
+  .book-stage::after {
+    display: none;
+  }
+  .book-leaf {
+    transform-origin: 50% -6px;
+  }
+  .book-leaf-back {
+    transform: rotateX(180deg);
+  }
+  .book-cast-shadow {
+    background: linear-gradient(
+      180deg,
+      rgba(12, 12, 14, 0.42) 0%,
+      rgba(12, 12, 14, 0.16) 38%,
+      transparent 100%
+    );
+  }
+  .book-folio {
+    padding-inline: 12px;
+  }
+}
+
+@media (max-width: 520px) {
+  .book-stage {
+    margin: 10px 6px 0;
+  }
+  .book-folio {
+    padding-inline: 8px;
+    justify-content: space-between;
+  }
+  .book-folio::before {
+    display: none;
+  }
+  .book-folio span {
+    font-size: 11px;
+    margin-right: auto;
+  }
+}
+
+
+
+.book-folio button {
+  display:inline-flex; align-items:center; gap:8px;
+  color:#a82808; font:inherit; background:transparent; border:0;
+  padding:0 8px; min-height:38px; cursor:pointer;
+}
+.book-folio button:hover { text-decoration:underline; }
+.book-folio button:focus-visible { outline:2px solid #101012; }
+@media(pointer:coarse) {
+  .book-folio, .book-folio button { min-height:44px; }
+}

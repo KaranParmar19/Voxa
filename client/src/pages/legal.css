@@ -1,0 +1,73 @@
+.library.legal.terms .library-cover { background:var(--ink); }
+.library.legal.terms .library-cover h1 { color:var(--paper); font-size:min(8.1vw,118px) }
+.legal .library-cover h1 { font-size: min(10.7vw,150px); }
+.legal.terms h1 { color: var(--ink); }
+.legal.terms h1 em { color: var(--red); font-size: .78em; }
+.legal-art { width: min(28vw,355px); margin-right: 3%; }
+.legal .library-entry h2 { font-size: clamp(34px,3.3vw,48px); }
+.legal .library-entry p { line-height: 1.65; }
+.legal .library-entry + .library-entry { margin-top: 36px; padding-top: 34px; }
+.legal .chapter-heading { margin-bottom: 14px; }
+.legal .chapter-heading span { width: 42px; font-size: 24px; }
+.legal.terms .chapter-heading span { background: transparent; }
+.legal .legal-print {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-top: 1px solid var(--rule);
+  background: transparent;
+  width: 100%;
+  margin-top: 20px;
+  padding: 20px 12px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.legal-print:hover { text-decoration: underline; text-underline-offset: 4px; }
+.legal-updated {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 26px;
+  padding: 6px 12px;
+  border: 1.5px solid var(--ink);
+  border-radius: 30px;
+  background: #fffcf7;
+  font: 700 11.5px/1 var(--font-mono);
+}
+.legal-updated span {
+  color: var(--red);
+  letter-spacing: 0.08em;
+}
+@media(max-width:800px), (max-height:540px) {
+  .legal .legal-print { padding: 12px 8px; margin-top: 8px; }
+  .legal .library-toggle { font-size: 14px; }
+  .legal .library-entry h2 { font-size: clamp(28px,6.9vw,38px); }
+  .legal-art { width: 30%; margin: 0; }
+  .legal .chapter-heading span { width: 35px; font-size: 20px; }
+}
+.legal .library-entry:target .chapter-heading span {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+  box-shadow: 3px 3px var(--red);
+}
+@media print {
+  .legal .library-bar, .legal .library-index, .legal .edition-art, .legal .library-footer,
+  .legal .chapter-heading span { display: none; }
+  body:has(.legal), .legal, .legal.terms .library-cover, .legal .library-cover { background: white; min-height: 0; }
+  .legal .library-cover .library-width { min-height: 0; padding: 14pt 0; }
+  .legal .library-layout { display: block; padding: 20pt 0; }
+  .legal .library-width { width: 96%; }
+  .legal .library-cover h1, .legal .library-cover h1 em {
+    font: bold 24pt/1.2 sans-serif;
+    color: black;
+    transform: none;
+    text-transform: none;
+    letter-spacing: normal;
+  }
+  .legal .library-cover h1 em { margin-left: .25em; }
+  .legal .library-entry { break-inside: avoid; }
+  .legal .library-entry h2 { font: bold 16pt/1.2 sans-serif; text-transform: none; }
+  .legal .library-entry p { font: 12pt/1.5 sans-serif; max-width: none; }
+}

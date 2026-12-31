@@ -1,0 +1,76 @@
+.vx-posters .room-story {
+  padding-block:clamp(40px,5vw,84px);
+  color:#101012;
+  --story-red:#b72a08;
+}
+.room-story > .story-heading,.story-views,.story-art label,.story-index,.story-next {
+  display:flex;
+  align-items:center;
+}
+.room-story > .story-heading {justify-content:space-between;gap:24px;flex-wrap:wrap;margin-bottom:clamp(24px,3vw,54px)}
+.room-story h3,.room-story h4 {margin:0;color:inherit;letter-spacing:-.03em;text-transform:uppercase;font:400 clamp(44px,8vw,126px)/1 var(--font-poster)}
+.room-story h3 em {
+  display:inline-block;transform:rotate(-5deg);color:var(--story-red);text-transform:none;
+  font:700 1.1em/.8 var(--font-script);padding-inline:.06em;
+  background:linear-gradient(transparent 67%,#ffe600 67% 92%,transparent 92%);
+}
+.room-story button {
+  appearance:none;display:inline-flex;align-items:center;justify-content:center;
+  gap:7px;min-height:44px;font:700 15px/1.3 var(--font-sans);cursor:pointer;
+  background:none;color:inherit;border:0;
+}
+.room-story .story-views {flex-wrap:wrap;gap:2px;border-block:1px solid #877d70;padding:4px 0}
+.story-views button {padding:6px 14px;border-radius:3px}
+.story-views button[aria-pressed=true],.room-story .story-next {color:#fffaf1;background:#101012}
+.story-views button:not([aria-pressed=true]):hover,.room-story .story-next:hover {background:#ffe600;color:#101012}
+.story-spread {display:grid;grid-template-columns:minmax(0,1.28fr) minmax(0,1fr);align-items:center;gap:6%}
+.story-art {position:relative;min-width:0}
+.room-scene,.story-art .cutaway {width:100%;height:auto;display:block;filter:none}
+.story-art .cutaway {max-height:clamp(340px,36vw,580px)}
+.story-art .cutaway-plate *,.story-art .sync-packet {animation:none}
+.story-art .cutaway-plate:focus-visible {outline:4px solid #972400;filter:none}
+.story-art label {justify-content:center;gap:14px;flex-wrap:wrap;font:650 14px/1.4 var(--font-sans)}
+.story-art input {width:min(42%,230px);min-height:44px;accent-color:#b72a08;cursor:pointer}
+.story-art output {min-width:5ch}
+.story-index {gap:clamp(10px,1.8vw,34px);border-bottom:1px solid #877d70;flex-wrap:wrap}
+.story-index button {flex-direction:column;align-items:flex-start;gap:4px;padding:8px 0 12px;border-bottom:4px solid transparent}
+.story-index small {font:700 12px/1 var(--font-mono)}
+.story-index button[aria-pressed=true] {border-color:var(--story-red);color:var(--story-red)}
+.story-index button:hover {border-color:currentColor}
+.story-copy {padding-block:clamp(18px,2vw,34px);min-height:15rem}
+.story-copy span {display:inline-block;font:700 clamp(30px,3vw,46px)/1 var(--font-script);transform:rotate(-5deg);color:var(--story-red)}
+.story-copy h4 {font-size:clamp(39px,4.4vw,74px);line-height:1.05;margin:.19em 0 .27em;text-wrap:balance}
+.story-copy p {max-width:43ch;color:#39342f;font:500 clamp(16px,1.25vw,20px)/1.48 var(--font-sans);margin:0}
+.room-story .story-next {padding:12px 20px;gap:22px;border-radius:28px}
+.voxa-site .room-story :is(button,input,h3):focus-visible {outline:3px solid var(--story-red);outline-offset:4px}
+@media(max-width:860px) {
+  .story-spread {grid-template-columns:100%;gap:16px}
+  .story-art {width:min(100%,540px);margin:auto}
+  .story-index {justify-content:space-between}
+  .story-copy {min-height:0}
+  .story-copy p {max-width:56ch}
+  .room-story > .story-heading {gap:16px}
+  .room-story h3 {font-size:clamp(40px,11vw,78px)}
+}
+@media(max-width:560px) {
+  .room-story .story-views {width:100%;justify-content:space-between}
+  .story-views button,.story-index button {font-size:14px;gap:4px}
+  .story-views button {padding-inline:6px}
+}
+@media(max-width:390px) {
+  .story-views svg {display:none}
+  .story-index {gap:6px}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .room-scene[data-step=board] .scene-retry {stroke-dasharray:1;animation:retry-stroke .65s ease-out}
+  .room-scene[data-step=code] .scene-caret {animation:edit-caret .5s steps(2) 3}
+  .room-scene[data-step=voice] .scene-wave {transform-box:fill-box;transform-origin:center;animation:speak .42s ease-in-out 3}
+  .story-copy > div {animation:note-in .25s ease-out}
+  @keyframes retry-stroke {from {stroke-dashoffset:1}}
+  @keyframes speak {50% {transform:scaleY(.28)}}
+  @keyframes edit-caret {50% {opacity:0}}
+  @keyframes note-in {from {transform:translateY(5px);opacity:.55}}
+}
+@media(prefers-reduced-motion:reduce) {
+  .story-art * {transition:none!important;animation:none!important}
+}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Trash2, BringToFront, SendToBack, Copy, Type, Palette } from 'lucide-react';
+import { Trash2, BringToFront, SendToBack, Copy, MessageCirclePlus } from 'lucide-react';
 
 /* ──────────────────────────────────────────────
    CONTEXTUAL TOOLBAR COMPONENT
@@ -8,7 +8,21 @@ import { Trash2, BringToFront, SendToBack, Copy, Type, Palette } from 'lucide-re
    Fabric.js selection, offering quick inline actions.
 */
 
-export default function ContextualToolbar({ canvas, isDarkMode, onDelete, onCopy, onBringForward, onSendBackward, onColorChange }) {
+const CTX_SWATCHES = ['#F23B13', '#FFE600', '#059669', '#2563EB', '#0F172A', '#FAF4EC'];
+
+const IconBtn = ({ children, onClick, title, danger }) => (
+    <button
+        type="button"
+        onClick={(e) => { e.preventDefault(); e.stopPropagation(); onClick(); }}
+        title={title}
+        aria-label={title}
+        className={`ctx-tb-btn ${danger ? 'ctx-tb-danger' : ''}`}
+    >
+        {children}
+    </button>
+);
+
+export default function ContextualToolbar({ canvas, isDarkMode, onDelete, onCopy, onBringForward, onSendBackward, onColorChange, onThread }) {
     const [position, setPosition] = useState(null);
     const [activeObject, setActiveObject] = useState(null);
 
@@ -23,21 +37,29 @@ export default function ContextualToolbar({ canvas, isDarkMode, onDelete, onCopy
                 return;
             }
 
-            // Calculate position relative to the wrapper
-            // Fabric objects bounding rect is in relative canvas coords
-            // We need to account for zoom and pan
             const br = active.getBoundingRect(true, true);
             const zoom = canvas.getZoom();
-            const vpt = canvas.viewportTransform;
+            const vpt = canvas.viewportTransform || [1, 0, 0, 1, 0, 0];
 
             const screenTop = (br.top * zoom) + vpt[5];
             const screenLeft = (br.left * zoom) + vpt[4];
             const screenWidth = br.width * zoom;
-
-            setPosition({
-                top: screenTop - 64, // 64px above the object
-                left: screenLeft + (screenWidth / 2)
-            });
+            const canvasWidth = canvas.getWidth?.() ?? window.innerWidth;
+            const canvasHeight = canvas.getHeight?.() ?? window.innerHeight;
+            const bottom = screenTop + br.height * zoom;
+            if (active.isEditing || screenTop > canvasHeight || bottom < 0 || screenLeft > canvasWidth || screenLeft + screenWidth < 0) {
+                setPosition(null);
+                return;
+            }
+            // Leave space for the rail and the zoom pill. Flip below selections near the top.
+            const margin = canvasWidth > 500 ? 80 : 8;
+            const half = Math.min(202, (canvasWidth - margin - 8) / 2);
+            const left = Math.max(margin + half, Math.min(canvasWidth - half - 8, screenLeft + screenWidth / 2));
+            const minTop = canvasWidth <= 1040 ? 58 : 10;
+            const toolbarHeight = canvasWidth < 420 ? 88 : 48;
+            const above = screenTop - toolbarHeight - 12;
+            const top = Math.max(minTop, Math.min(above < minTop ? bottom + 12 : above, canvasHeight - toolbarHeight - 100));
+            setPosition(prev => prev?.left === left && prev?.top === top ? prev : { left, top });
             setActiveObject(active);
         };
 
@@ -46,112 +68,70 @@ export default function ContextualToolbar({ canvas, isDarkMode, onDelete, onCopy
             setActiveObject(null);
         };
 
+        const handleRender = () => {
+            if (canvas.getActiveObject()) handleSelection();
+        };
+
         canvas.on('selection:created', handleSelection);
         canvas.on('selection:updated', handleSelection);
         canvas.on('selection:cleared', handleClear);
-        canvas.on('object:moving', handleSelection);
-        canvas.on('object:scaling', handleSelection);
-        canvas.on('object:rotating', handleSelection);
-        // Also update on canvas pan/zoom to keep toolbar glued
-        canvas.on('mouse:move', () => { if (canvas.isDragging) handleSelection() });
-        canvas.on('mouse:wheel', handleSelection);
+        canvas.on('after:render', handleRender);
+        canvas.on('mouse:wheel', handleRender);
 
         return () => {
             canvas.off('selection:created', handleSelection);
             canvas.off('selection:updated', handleSelection);
             canvas.off('selection:cleared', handleClear);
-            canvas.off('object:moving', handleSelection);
-            canvas.off('object:scaling', handleSelection);
-            canvas.off('object:rotating', handleSelection);
-            canvas.off('mouse:wheel', handleSelection);
+            canvas.off('after:render', handleRender);
+            canvas.off('mouse:wheel', handleRender);
         };
     }, [canvas]);
 
     if (!position || !activeObject) return null;
 
     const dm = isDarkMode;
-    const bg = dm ? 'rgba(24,24,27,0.95)' : 'rgba(255,255,255,0.95)';
-    const border = dm ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)';
-    const shadow = dm ? '0 8px 32px rgba(0,0,0,0.4)' : '0 8px 32px rgba(0,0,0,0.1)';
-    const text = dm ? 'rgba(255,255,255,0.8)' : 'rgba(0,0,0,0.7)';
-    const hoverBg = dm ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.06)';
-
-    const isText = activeObject.type === 'i-text' || activeObject.type === 'text';
-    const isPath = activeObject.type === 'path';
-
-    const IconBtn = ({ icon: Icon, onClick, title, danger }) => (
-        <button
-            onClick={(e) => { e.preventDefault(); e.stopPropagation(); onClick(); }}
-            title={title}
-            className="ctx-tb-btn"
-            style={{
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                width: '32px', height: '32px', borderRadius: '8px', border: 'none',
-                background: 'transparent', color: danger ? '#ef4444' : text,
-                cursor: 'pointer', transition: 'background 0.1s ease',
-            }}
-        >
-            <Icon size={16} />
-            <style>{`.ctx-tb-btn:hover { background-color: ${danger ? 'rgba(239,68,68,0.15)' : hoverBg} !important; }`}</style>
-        </button>
-    );
-
-    const Sep = () => <div style={{ width: '1px', height: '16px', backgroundColor: border, margin: '0 4px' }} />;
 
     return (
-        <div style={{
-            position: 'absolute',
-            top: position.top,
-            left: position.left,
-            transform: 'translateX(-50%)',
-            zIndex: 50,
-            display: 'flex',
-            alignItems: 'center',
-            gap: '4px',
-            padding: '6px',
-            borderRadius: '12px',
-            backgroundColor: bg,
-            border: `1px solid ${border}`,
-            boxShadow: shadow,
-            backdropFilter: 'blur(16px)',
-            pointerEvents: 'auto',
-            animation: 'ctx-pop 0.15s cubic-bezier(0.16,1,0.3,1) forwards',
-            transition: 'top 0s, left 0s', // instantaneous tracking
-        }}>
-            <IconBtn icon={Copy} onClick={onCopy} title="Duplicate (Ctrl+C)" />
+        <div
+            className="studio-ctx-toolbar"
+            role="group"
+            aria-label="Selection actions"
+            data-dark={dm}
+            style={{
+                top: position.top,
+                left: position.left,
+            }}
+        >
+            {activeObject.id && onThread && (
+                <IconBtn onClick={() => onThread(activeObject)} title="Discuss this object">
+                    <MessageCirclePlus size={17} />
+                </IconBtn>
+            )}
+            <IconBtn onClick={onCopy} title="Duplicate (Ctrl+C)"><Copy size={15} /></IconBtn>
 
-            <Sep />
+            <div className="ctx-tb-sep" />
 
-            <IconBtn icon={BringToFront} onClick={onBringForward} title="Bring Forward (])" />
-            <IconBtn icon={SendToBack} onClick={onSendBackward} title="Send Backward ([)" />
+            <IconBtn onClick={onBringForward} title="Bring Forward (])"><BringToFront size={15} /></IconBtn>
+            <IconBtn onClick={onSendBackward} title="Send Backward ([)"><SendToBack size={15} /></IconBtn>
 
-            <Sep />
+            <div className="ctx-tb-sep" />
 
-            {/* Quick color dots */}
-            <div style={{ display: 'flex', gap: '4px', padding: '0 4px' }}>
-                {['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', dm ? '#ffffff' : '#000000'].map(c => (
-                    <div
+            <div style={{ display: 'flex', gap: '5px', padding: '0 4px', alignItems: 'center' }}>
+                {CTX_SWATCHES.map(c => (
+                    <button
                         key={c}
+                        type="button"
+                        aria-label={`Color ${c}`}
                         onClick={(e) => { e.stopPropagation(); onColorChange(c); }}
-                        style={{
-                            width: '18px', height: '18px', borderRadius: '50%',
-                            backgroundColor: c, cursor: 'pointer',
-                            border: `2px solid ${bg}`, boxShadow: `0 0 0 1px ${border}`
-                        }}
+                        className="ctx-tb-swatch"
+                        style={{ backgroundColor: c }}
                     />
                 ))}
             </div>
 
-            <Sep />
+            <div className="ctx-tb-sep" />
 
-            <IconBtn icon={Trash2} onClick={onDelete} title="Delete (Del)" danger />
-
-            <style>{`
-                @keyframes ctx-pop {
-                    from { opacity: 0; transform: translateX(-50%) translateY(8px) scale(0.95); }
-                    to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
-                }
-            `}</style>
+            <IconBtn onClick={onDelete} title="Delete (Del)" danger><Trash2 size={15} /></IconBtn>
         </div>
     );
 }

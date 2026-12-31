@@ -4,7 +4,6 @@ import * as fabric from 'fabric';
  * Initializes snapping guidelines and smart alignment mapping for a Fabric.js canvas.
  */
 export const initSnapping = (canvas) => {
-    const ctx = canvas.getContext();
     const snapZone = 10;
     const alignZone = 8;
 
@@ -163,5 +162,12 @@ export const initSnapping = (canvas) => {
 
     canvas.on('mouse:up', () => {
         clearGuides();
+        if (typeof canvas.renderAll === 'function') canvas.renderAll();
     });
+};
+
+export const clearGuidelines = (canvas) => {
+    if (canvas && typeof canvas.renderAll === 'function') {
+        canvas.renderAll();
+    }
 };

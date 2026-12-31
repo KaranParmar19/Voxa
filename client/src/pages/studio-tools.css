@@ -1,0 +1,543 @@
+/* Workspace chrome. Keep the canvas independent from the theme of the instruments. */
+.voxa-studio .studio-head {
+  border-bottom: 1px solid var(--ink);
+  box-shadow: none;
+  gap: clamp(10px, 1.35vw, 24px);
+}
+.studio-head .studio-home {
+  padding: 0;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  background: var(--sun);
+  border: 1.5px solid #101014;
+  border-radius: 50%;
+  box-shadow: 1px 2px #101014;
+  rotate: -6deg;
+}
+.studio-home:hover { rotate: 4deg; }
+.studio-id .studio-code-pill:not(:hover) { background: transparent; border-color: transparent; padding-inline: 0 6px; }
+.studio-id .studio-code-pill:hover { padding-inline: 0 6px; }
+.voxa-studio .studio-views {
+  isolation: isolate;
+  background: transparent;
+  border: 0;
+  gap: 4px;
+  flex: none;
+}
+.voxa-studio .studio-views button {
+  position: relative;
+  border-radius: 5px;
+  isolation: isolate;
+}
+.voxa-studio .studio-views button[aria-pressed=true] { color: #101014; background: transparent; }
+.voxa-studio .studio-head .studio-views button[aria-pressed=true] svg { color: inherit; }
+.studio-views button[aria-pressed=true]::before {
+  content: "";
+  position: absolute;
+  inset: -2px -1px;
+  z-index: -1;
+  background: var(--sun);
+  clip-path: polygon(1% 4%, 100% 0, 98% 42%, 100% 94%, 0 100%, 2% 69%, 0 25%);
+}
+.studio-head .studio-invite {
+  border-radius: 99px;
+  box-shadow: 2px 2px var(--vermilion);
+}
+.studio-head .studio-actions { flex: none; }
+.studio-head .studio-actions button { border-radius: 50%; }
+.studio-head .studio-actions button:first-child { border-radius: 8px; }
+.studio-head .studio-actions .studio-exit:not(:hover) { border-color: transparent; background: transparent; color: var(--ink); }
+.studio-head .studio-actions .studio-exit:hover { background: #b72a0e; color: white; }
+.studio-audio { display: none; }
+@media (min-width: 1280px) {
+  .studio-head .studio-actions .studio-mic-btn { width: 78px; border-radius: 40px; gap: 8px; }
+  .studio-audio { display: flex; align-items: center; gap: 2px; }
+  .studio-audio i { background: currentColor; width: 2px; height: 20px; border-radius: 2px; transition: transform 85ms linear; }
+  .studio-mic-meter { display: none; }
+}
+@media (max-width: 1080px) {
+  .voxa-studio .studio-head { gap: 4px 8px; }
+}
+@media (max-width: 550px) {
+  .studio-head .studio-home { width: 30px; height: 30px; }
+  .studio-home svg { width: 24px; }
+  .voxa-studio .studio-views { gap: 0; }
+}
+@media (max-width: 400px) {
+  .voxa-studio .studio-views button { font-size: 11px; padding: 0 5px; }
+  .studio-head .studio-actions { gap: 1px; }
+  .studio-head .studio-actions button, .studio-head .studio-actions button:first-child { width: 29px; }
+}
+
+/* Drawing instruments. The active tool sits on a slip of yellow paper. */
+.voxa-studio .studio-board :is(.board-rail, .board-dock, .board-popover) {
+  background: var(--sheet) !important;
+  border: 1.5px solid #151517 !important;
+  border-radius: 14px !important;
+  box-shadow: 0 3px #151517, 0 9px 18px #1c130b12 !important;
+  backdrop-filter: none !important;
+}
+.voxa-studio .board-rail {
+  --paper: #fff;
+  --paint: #ffab8e;
+  --accent: #cc300e;
+}
+.voxa-studio[data-dark=true] .board-rail, .voxa-studio .board-rail .wb-tool-btn:hover {
+  --paper: #36363b;
+  --paint: #a43219;
+  --accent: #ff906d;
+}
+.voxa-studio[data-dark=true] .board-rail .wb-tool-btn:hover,
+.voxa-studio .board-rail .wb-tool-btn[aria-pressed=true] {
+  --paper: white;
+  --paint: #ff754b;
+  --accent: #b62b08;
+}
+.voxa-studio .board-rail svg.studio-glyph { width: 22px; height: 22px; stroke-width: 1.8; }
+.voxa-studio .board-rail .wb-tool-btn[aria-pressed=true]::before { display: none; }
+.voxa-studio .studio-board .board-rail .wb-tool-btn[aria-pressed=true] {
+  box-shadow: inset 0 0 0 1.5px #101014, 1px 1px #101014 !important;
+}
+.voxa-studio .board-rail .wb-tool-btn[aria-pressed=true] svg { rotate: -6deg; }
+.studio-inks { display: flex; align-items: center; }
+.voxa-studio .board-dock { width: max-content; max-width: calc(100% - 20px); box-sizing: border-box; }
+.studio-inks button {
+  padding: 0;
+  width: 26px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+.studio-inks button::after {
+  content: "";
+  width: 16px;
+  height: 20px;
+  border: 1px solid #10101450;
+  background: var(--swatch);
+  border-radius: 8px 8px 4px 4px;
+  rotate: 9deg;
+}
+.studio-inks button:is(:hover,[aria-pressed=true])::after {
+  translate: 0 -3px;
+  outline: 1.5px solid var(--ink);
+  outline-offset: 2px;
+}
+.voxa-studio .board-dock button[title^=Brush][aria-pressed=true] {
+  background: var(--ink) !important;
+  color: var(--sheet) !important;
+}
+.voxa-studio .board-dock button[title=Colors] > div { outline: 1px dashed var(--ink); outline-offset: 3px; }
+.voxa-studio .board-zoom > div { background: var(--sheet) !important; border-radius: 20px !important; }
+.voxa-studio .studio-board .board-instruction {
+  background: #151517;
+  color: #fffaf1;
+  border-left: 5px solid var(--sun);
+  border-radius: 4px;
+}
+.studio-surfer {
+  width: clamp(140px, 19cqw, 258px);
+  height: clamp(100px, 25cqh, 215px);
+  object-fit: contain;
+  margin-bottom: 12px;
+  user-select: none;
+}
+.voxa-studio .board-welcome { inset: 28px 16px 88px 84px; }
+.voxa-studio .board-welcome h2 { font-size: clamp(32px, 5.4cqw, 74px); }
+.voxa-studio .board-welcome em { color: #d7350d; font-size: 1.12em; }
+.voxa-studio .board-start button {
+  padding: 10px 15px;
+  border-radius: 99px;
+  min-height: 42px;
+  font-size: 14px;
+}
+.voxa-studio .board-start button:first-child { background: #ffe600; color: #101014; box-shadow: 2px 2px #101014; }
+.voxa-studio .board-start button:first-child:hover { background: #101014; color: white; border-color: #101014; }
+.voxa-studio .board-start button:focus-visible { outline-color: #101014; }
+.voxa-studio .board-keys { margin-top: 22px; }
+.voxa-studio .studio-ctx-toolbar { width: max-content; max-width: calc(100% - 16px); flex-wrap: wrap; justify-content: center; }
+.voxa-studio .ctx-tb-swatch { width: 19px; height: 19px; }
+.voxa-studio .ctx-tb-btn { width: 32px; height: 32px; }
+@container (max-width: 1160px) {
+  .studio-inks { display: none; }
+}
+@container (max-width: 1040px) {
+  .studio-board .board-zoom { bottom: auto !important; top: 10px; right: 10px !important; }
+  .studio-board .board-instruction { top: 60px; }
+}
+@container (max-width: 740px) {
+  .voxa-studio .board-dock { padding: 4px; gap: 1px; bottom: 10px; }
+  .voxa-studio .board-dock .board-popover { position: absolute; }
+  .voxa-studio .board-dock > div:has(.board-popover),
+  .voxa-studio .board-dock > div:has(button[title=Colors] + div) { position: static !important; transform: none !important; }
+  .voxa-studio .board-dock .board-popover,
+  .voxa-studio .board-dock button[title=Colors] + div {
+    bottom: calc(100% + 10px) !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    max-width: 94cqw;
+    min-width: min(230px, 94cqw) !important;
+  }
+  .voxa-studio .board-start { flex-wrap: wrap; justify-content: center; gap: 8px; }
+  .voxa-studio .board-start button { font-size: 13px; padding: 7px 10px; min-height: 38px; }
+  .voxa-studio .board-welcome { inset: 54px 6px 100px 64px; }
+  .board-welcome p { margin: 12px 0 16px; }
+}
+@container (max-width: 470px) {
+  .voxa-studio .board-welcome h2 em { display: block; }
+  .voxa-studio .board-start { flex-direction: row; }
+  .voxa-studio .board-welcome p { display: none; }
+  .voxa-studio .board-start { margin-top: 16px; }
+  .voxa-studio .studio-surfer { height: 18cqh; }
+}
+@container (max-height: 590px) {
+  .studio-surfer, .board-keys { display: none; }
+}
+@container (max-height: 520px) {
+  .voxa-studio .board-welcome { left: 100px; }
+  .voxa-studio .board-welcome p { display: none; }
+  .voxa-studio .board-start { margin-top: 12px; }
+  .voxa-studio .board-welcome h2 { font-size: 30px; }
+}
+@container (max-width: 310px) {
+  .voxa-studio .board-welcome { display: none; }
+  .voxa-studio .board-dock { gap: 0; }
+}
+
+/* Chat reads like a margin beside the working sheet. */
+.voxa-studio .studio-chat { background: var(--sheet); border-left: 1px solid var(--ink); }
+.voxa-studio .thread-head { padding: 12px 16px; }
+.voxa-studio .thread-head h2 { font: 400 28px/1 var(--font-poster); text-transform: uppercase; letter-spacing: -.02em; }
+.voxa-studio .thread-head h2 em {
+  color: #cb2c0d;
+  font: 700 1.16em/1 var(--font-script);
+  text-transform: lowercase;
+  display: inline-block;
+  rotate: -5deg;
+}
+.voxa-studio[data-dark=true] .thread-head h2 em { color: #ff9279; }
+.voxa-studio .thread-head span { border-radius: 50px; min-width: 24px; text-align: center; }
+.thread-pilot { width: min(60%, 160px); max-height: 23vh; object-fit: contain; }
+.thread-welcome { font: 750 17px/1.25 var(--font-sans); margin: 0; }
+.thread-tip { max-width: 27ch; margin: 6px auto; font-size: 13px; line-height: 1.45; color: var(--quiet); }
+.voxa-studio .thread-bubble { background: var(--tool); border: 1px solid var(--rule); border-radius: 3px 14px 14px; }
+.voxa-studio .thread-bubble[data-own=true] { border-color: var(--ink); border-radius: 14px 3px 14px 14px; }
+.voxa-studio .thread-compose { background: var(--tool); border: 1px solid var(--ink); box-shadow: 0 2px var(--ink); }
+.voxa-studio .thread-compose:focus-within { box-shadow: 0 3px var(--vermilion); }
+.voxa-studio .studio-split-divider { border-inline: 1px solid var(--rule); touch-action: none; }
+.studio-split-divider .studio-split-grip {
+  width: 6px;
+  background: repeating-linear-gradient(-45deg, var(--ink) 0 2px, transparent 2px 5px);
+}
+.voxa-studio .studio-split-divider:focus-visible { outline-color: #f23b13; outline-offset: -2px; }
+.voxa-studio .studio-code-tools { border-bottom: 1px solid var(--rule); padding: 9px 12px; }
+.voxa-studio .studio-lang-select { border: 1px solid var(--ink); border-radius: 5px; min-height: 32px; }
+.voxa-studio .studio-run-btn { background: var(--sun); color: #101014; box-shadow: 1px 2px #101014; }
+.voxa-studio .studio-run-btn:hover:not(:disabled) { background: #101014; color: white; }
+.voxa-studio .studio-console-title::before { content: "›_"; color: var(--ink); font: 800 16px/1 var(--font-mono); }
+@media (prefers-reduced-motion: no-preference) {
+  .studio-home, .studio-inks button::after, .studio-glyph { transition: rotate .16s ease-out, translate .16s ease-out; }
+  .studio-surfer { animation: ride-in .38s cubic-bezier(.16,1,.3,1); }
+  .studio-views button[aria-pressed=true]::before { animation: mark-view .16s ease-out; transform-origin: left; }
+  @keyframes mark-view { from { scale: .2 1; } }
+  @keyframes ride-in { from { translate: -22px 4px; rotate: -5deg; opacity: 0; } }
+}
+.voxa-studio .studio-discuss {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 4px 10px;
+  margin-right: 4px;
+  background: var(--tool);
+  color: var(--ink);
+  border: 1px solid var(--ink);
+  border-radius: 9px 9px 9px 2px;
+  font: 700 13px/1.2 var(--font-sans);
+  cursor: pointer;
+}
+.voxa-studio .studio-discuss:hover,
+.voxa-studio .thread-compose button:hover:not(:disabled) {
+  background: #ffe600;
+  color: #101014;
+  box-shadow: inset 0 0 0 1px #101014;
+}
+.voxa-studio .thread-compose button { flex: none; }
+.voxa-studio .thread-bubble .thread-code-block {
+  border-left: 3px solid var(--sun);
+  padding: 10px 12px;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.voxa-studio[data-dark=true] .thread-bubble[data-own=true] .thread-inline-code {
+  background: #ffe600;
+  color: #101014;
+}
+.voxa-studio .thread-hint { font: 500 12px/1.4 var(--font-sans); }
+@media (pointer: coarse) {
+  .voxa-studio .thread-compose button, .voxa-studio .studio-discuss { min-width: 44px; min-height: 44px; }
+  .voxa-studio .thread-hint { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+}
+.studio-head .studio-roll {
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 9px;
+  border: 1px solid var(--ink);
+  background: var(--sheet);
+  color: var(--ink);
+  font: 700 13px var(--font-mono);
+}
+.studio-head .studio-roll:hover { background: var(--ink); color: var(--sheet); }
+.studio-team .studio-peers:empty { display: none; }
+.studio-people {
+  width: min(430px, calc(100vw - 28px));
+  max-height: min(78dvh, 620px);
+  padding: 0;
+  margin: auto;
+  overflow: hidden;
+  background: var(--sheet);
+  color: var(--ink);
+  border: 2px solid #101014;
+  border-radius: 16px;
+  box-shadow: 0 4px 0 #101014, 0 9px 0 #ffe600;
+}
+.studio-people[open] { display: flex; flex-direction: column; }
+.studio-people::backdrop { background: #0c0c0e66; }
+.studio-people header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 20px 0;
+}
+.studio-people h2 {
+  margin: 0;
+  font: 400 clamp(30px, 8vw, 45px)/1.15 var(--font-poster);
+  text-transform: uppercase;
+}
+.studio-people h2 em {
+  display: inline-block;
+  rotate: -5deg;
+  font: 700 1.18em/1 var(--font-script);
+  text-transform: lowercase;
+  color: #c62b0b;
+}
+.voxa-studio[data-dark=true] .studio-people h2 em { color: #ff967b; }
+.studio-people p {
+  margin: 12px 20px 18px;
+  font: 500 14px/1.45 var(--font-sans);
+  color: var(--quiet);
+}
+.studio-people ul {
+  padding: 0 20px 8px;
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.studio-people li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px dashed var(--quiet);
+}
+.studio-people strong, .studio-people small { display: block; overflow-wrap: anywhere; }
+.studio-people small { color: var(--quiet); margin-top: 3px; }
+.studio-initial {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid #101014;
+  border-radius: 50% 50% 50% 3px;
+  background: var(--sun);
+  color: #101014;
+  font-weight: 800;
+}
+.studio-people li:nth-child(even) .studio-initial { background: #ffab8e; }
+.studio-people button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 40px;
+  min-width: 40px;
+  padding: 0 12px;
+  cursor: pointer;
+  border-radius: 30px;
+  font: 700 13px var(--font-sans);
+  border: 1px solid var(--ink);
+  background: transparent;
+  color: var(--ink);
+}
+.studio-people header button { padding: 0; }
+.studio-people button:hover { background: var(--ink); color: var(--sheet); }
+.studio-people button[aria-pressed=true] { background: var(--sun); color: #101014; border-color: #101014; }
+.studio-cursor-label {
+  --paint: #ff916e;
+  --paper: #353538;
+  --accent: #ffe600;
+  max-width: min(165px, 44cqw);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+}
+.studio-cursor-label span { overflow: hidden; text-overflow: ellipsis; }
+.studio-cursor-label svg { flex: none; width: 14px; height: 14px; }
+.studio-cursor-label svg[aria-label] { color: var(--sun); }
+.voxa-studio .studio-follow { max-width: min(60vw, 360px); overflow-wrap: anywhere; }
+@media (max-width: 1250px) {
+  .studio-team .studio-peers button:nth-child(n+3) { display: none; }
+  .studio-head .studio-team { gap: 6px; }
+}
+@media (max-width: 550px) {
+  .studio-team .studio-peers { display: none; }
+  .studio-head .studio-roll { padding-inline: 7px; }
+}
+@media (max-width: 370px), (max-height: 400px) {
+  .studio-people p, .studio-initial { display: none; }
+  .studio-people li { grid-template-columns: minmax(0, 1fr) auto; }
+  .studio-people header { padding-bottom: 12px; }
+}
+@media (pointer: coarse) {
+  .studio-people button, .studio-head .studio-roll { min-height: 44px; min-width: 44px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .studio-people[open] { animation: dialog-in .18s ease-out; }
+}
+/* A folded yellow corner marks a conversation. Keep it out of Fabric exports. */
+.board-thread-pin {
+  position: absolute;
+  z-index: 35;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1.5px solid #101014;
+  border-radius: 50% 50% 50% 3px;
+  color: #101014;
+  background: #ffe600;
+  box-shadow: 1px 2px #101014;
+  cursor: pointer;
+}
+.board-thread-pin[data-current=true], .board-thread-pin:hover {
+  background: #101014;
+  color: #ffe600;
+  box-shadow: 2px 3px #f23b13;
+}
+.voxa-studio .board-thread-pin:focus-visible { outline: 3px solid #101014; }
+.voxa-studio .ctx-tb-btn[title="Discuss this object"] { background: #ffe600; color: #101014; }
+.voxa-studio .ctx-tb-btn[title="Discuss this object"]:hover { background: #ffab8e; }
+.voxa-studio .thread-head button.room-return {
+  width: auto;
+  margin: 0;
+  padding-inline: 9px;
+  font-size: 14px;
+}
+.thread-anchor {
+  position: relative;
+  margin: 10px 12px 0;
+  padding: 12px 14px;
+  background: #ffe600;
+  color: #101014;
+  border: 1.5px solid #101014;
+  border-radius: 3px 13px 3px 3px;
+  box-shadow: 0 2px #101014;
+}
+.thread-anchor::after {
+  content: '';
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 19px;
+  height: 19px;
+  border-radius: 0 12px 0 2px;
+  background: linear-gradient(45deg,#ff906d 46%,#101014 47% 53%,#101014 54%);
+}
+.thread-anchor h3 {
+  font: 800 19px/1.15 var(--font-sans);
+  letter-spacing: -.03em;
+  margin: 0 10px 9px 0;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.thread-anchor > div, .anchor-draft, .anchor-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.thread-anchor button, .anchor-source, .anchor-ref, .anchor-picker button, .anchor-draft button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font: 700 12px/1.3 var(--font-sans);
+  color: #101014;
+  background: transparent;
+  border: 1px solid #101014;
+  border-radius: 6px;
+  padding: 6px 8px;
+  min-height: 32px;
+  cursor: pointer;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.anchor-source svg, .anchor-ref svg { flex: none; }
+.thread-anchor button:last-child, .anchor-source { background: #101014; color: #fff; }
+.anchor-ref, .anchor-source {
+  margin: 0 0 5px;
+  background: #ffe600;
+  color: #101014;
+  text-align: left;
+}
+.anchor-source { display: flex; width: fit-content; font-family: var(--font-mono); }
+.anchor-source:hover, .anchor-ref:hover, .thread-anchor button:hover, .anchor-draft button:hover {
+  background: #ffab8e;
+  color: #101014;
+}
+.anchor-draft {
+  background: #ffe600;
+  color: #101014;
+  margin: 6px 14px -5px;
+  padding: 3px 6px 3px 10px;
+  border-radius: 9px;
+  border: 1px solid #101014;
+  justify-content: space-between;
+  font: 700 13px var(--font-mono);
+}
+.anchor-draft span { display: flex; align-items: center; gap: 6px; }
+.anchor-draft button { border: 0; }
+.anchor-picker {
+  background: #101014;
+  color: #fff;
+  border-left: 5px solid #ffe600;
+  padding: 9px 12px;
+  font-size: 14px;
+}
+.anchor-picker span { flex: 1 1 130px; overflow-wrap: anywhere; }
+.anchor-picker button { color: white; border-color: #faf4ec; }
+.anchor-picker button:first-of-type { color: #101014; background: #ffe600; border-color: #ffe600; }
+.anchor-picker button:hover:not(:disabled) { color: #101014; background: #faf4ec; }
+.voxa-studio :is(.anchor-picker, .thread-anchor, .anchor-draft) button:focus-visible,
+.voxa-studio :is(.anchor-ref, .anchor-source):focus-visible {
+  outline: 2px solid white;
+  box-shadow: 0 0 0 5px #101014;
+  outline-offset: 0;
+}
+@media (pointer: coarse) {
+  .board-thread-pin { width: 36px; height: 36px; }
+  .thread-anchor button, .anchor-ref, .anchor-source, .anchor-picker button, .anchor-draft button { min-height: 42px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .board-thread-pin { transition: translate .14s ease-out; }
+  .board-thread-pin:hover { translate: 0 -2px; }
+  .thread-anchor { animation: dialog-in .16s ease-out; }
+}

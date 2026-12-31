@@ -1,344 +1,497 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import '../services/localMonaco';
+import { useState, useRef, useEffect } from 'react';
 import Editor from '@monaco-editor/react';
 import socket from '../services/socket';
-import { Play, Square, Terminal, ChevronDown, ChevronUp, RotateCcw } from 'lucide-react';
+import useYjsSync from '../hooks/useYjsSync';
+import { captureRange, resolveRange } from '../utils/codeAnchor';
+import {
+    Play, Square, Terminal, ChevronDown, ChevronUp, RotateCcw,
+    Copy, Check, Download, Minus, Plus, Trash2, Users, MessageSquarePlus
+} from 'lucide-react';
 
-const DEFAULT_CODE = `#include <iostream>
+const LANGUAGES = [
+    {
+        id: 'cpp',
+        label: 'C++',
+        runtime: 'GCC · Wandbox',
+        compiler: 'gcc-head',
+        ext: 'cpp',
+        template: `#include <iostream>
 using namespace std;
 
 int main() {
     cout << "Hello, VOXA!" << endl;
     return 0;
 }
-`;
+`,
+    },
+    {
+        id: 'python',
+        label: 'Python',
+        runtime: 'CPython · Wandbox',
+        compiler: 'cpython-3.12.7',
+        ext: 'py',
+        template: `def main():
+    print("Hello, VOXA!")
+
+if __name__ == "__main__":
+    main()
+`,
+    },
+    {
+        id: 'javascript',
+        label: 'JavaScript',
+        runtime: 'Node.js · Wandbox',
+        compiler: 'nodejs-20.17.0',
+        ext: 'js',
+        template: `function main() {
+    console.log("Hello, VOXA!");
+}
+
+main();
+`,
+    },
+    {
+        id: 'rust',
+        label: 'Rust',
+        runtime: 'rustc · Wandbox',
+        compiler: 'rust-head',
+        ext: 'rs',
+        template: `fn main() {
+    println!("Hello, VOXA!");
+}
+`,
+    },
+    {
+        id: 'go',
+        label: 'Go',
+        runtime: 'go · Wandbox',
+        compiler: 'go-head',
+        ext: 'go',
+        template: `package main
+
+import "fmt"
+
+func main() {
+    fmt.Println("Hello, VOXA!")
+}
+`,
+    },
+];
 
 const WANDBOX_URL = 'https://wandbox.org/api/compile.json';
 
-const CodeEditor = ({ roomId, userName, initialData }) => {
-    const [code, setCode] = useState(initialData?.codeData || DEFAULT_CODE);
+const readInitialFontSize = () => {
+    try {
+        const raw = localStorage.getItem('voxa:studio-prefs') || localStorage.getItem('voxa-prefs');
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (typeof parsed?.editorFontSize === 'number') {
+                return Math.max(11, Math.min(24, parsed.editorFontSize));
+            }
+        }
+    } catch {
+        // Ignore storage errors
+    }
+    return 14;
+};
+
+const CodeEditor = ({ roomId, userName, initialData, user, readOnly = false, isDarkMode = false, onDiscuss, threads }) => {
+    const [languageId, setLanguageId] = useState('cpp');
+    const [fontSize, setFontSize] = useState(readInitialFontSize);
     const [output, setOutput] = useState('');
+    const [execTimeMs, setExecTimeMs] = useState(null);
     const [isRunning, setIsRunning] = useState(false);
     const [stdinInput, setStdinInput] = useState('');
     const [showOutput, setShowOutput] = useState(true);
-    const [typingUser, setTypingUser] = useState(null);
-    const isRemoteUpdate = useRef(false);
-    const emitTimer = useRef(0);
-    const cursorEmitTimer = useRef(0);
+    const [copiedCode, setCopiedCode] = useState(false);
+    const [copiedOutput, setCopiedOutput] = useState(false);
     const editorRef = useRef(null);
-    const monacoRef = useRef(null);
-    const typingTimeout = useRef(null);
-    const remoteCursors = useRef({}); // { userName: { line, col } }
-    const decorationsRef = useRef([]);
+    const [mounted, setMounted] = useState(false);
+    const request = useRef(null);
 
-    // Store editor reference
+    const activeLang = LANGUAGES.find(l => l.id === languageId) || LANGUAGES[0];
+
+    useEffect(() => {
+        const onPrefsChanged = () => setFontSize(readInitialFontSize());
+        window.addEventListener('voxa:prefs-changed', onPrefsChanged);
+        return () => window.removeEventListener('voxa:prefs-changed', onPrefsChanged);
+    }, []);
+
+    // Yjs CRDT Sync
+    const { bindEditor, isReady, saveState, peerCount, getSharedText } = useYjsSync({
+        socket,
+        roomId,
+        user: user || { _id: userName, name: userName },
+        readOnly,
+    });
+
     const handleEditorMount = (editor, monaco) => {
         editorRef.current = editor;
-        monacoRef.current = monaco;
-
-        // Emit cursor position on change
-        editor.onDidChangeCursorPosition((e) => {
-            const now = Date.now();
-            if (now - cursorEmitTimer.current < 80) return;
-            cursorEmitTimer.current = now;
-            socket.emit('cursor-change', {
-                roomId,
-                userName,
-                line: e.position.lineNumber,
-                col: e.position.column,
-            });
-        });
+        bindEditor(editor, monaco);
+        setMounted(true);
     };
 
-    // Sync code changes to other users (throttled)
-    const emitCode = useCallback((newCode) => {
-        const now = Date.now();
-        if (now - emitTimer.current < 100) return;
-        emitTimer.current = now;
-        socket.emit('code-change', { roomId, code: newCode, userName });
-    }, [roomId, userName]);
-
-    // Handle local code change
-    const handleCodeChange = (value) => {
-        setCode(value || '');
-        if (!isRemoteUpdate.current) {
-            emitCode(value || '');
+    const target = threads?.codeJump;
+    useEffect(() => {
+        if (!target || !mounted || !isReady) return;
+        const editor = editorRef.current;
+        const model = editor.getModel();
+        const location = resolveRange(getSharedText(), target);
+        if (location && model) {
+            const start = model.getPositionAt(location.from);
+            const end = model.getPositionAt(location.to);
+            const range = {
+                startLineNumber: start.lineNumber, startColumn: start.column,
+                endLineNumber: end.lineNumber, endColumn: end.column,
+            };
+            editor.setSelection(range);
+            editor.revealRangeInCenter(range);
+            editor.focus();
+        } else {
+            threads.toast('Those lines are gone. You can link a new selection in the thread.', 'warning');
         }
+        threads.setCodeJump(null);
+    }, [target, mounted, isReady, getSharedText, threads]);
+
+    const attachSelection = () => {
+        const editor = editorRef.current;
+        const selection = editor?.getSelection();
+        const model = editor?.getModel();
+        const text = getSharedText();
+        if (!selection || !model || !isReady || !text || text.toString() !== model.getValue()) {
+            threads.toast('Wait for the editor to sync, then try again.');
+            return;
+        }
+        const first = selection.startLineNumber;
+        const last = selection.endLineNumber - Number(selection.endColumn === 1 && selection.endLineNumber > first);
+        const title = first === last ? `Line ${first}` : `Lines ${first}–${last}`;
+        const code = captureRange(text, model.getOffsetAt(selection.getStartPosition()),
+            model.getOffsetAt(selection.getEndPosition()), title);
+        if (!code) {
+            threads.toast('Select the code you want to link.');
+            editor.focus();
+            return;
+        }
+        threads.attach(code);
     };
 
-    // Receive remote code changes
+    // Receive remote output (synced run)
     useEffect(() => {
         if (!socket) return;
-        const handler = (data) => {
-            isRemoteUpdate.current = true;
-            setCode(data.code);
-            if (editorRef.current) {
-                const model = editorRef.current.getModel();
-                if (model && model.getValue() !== data.code) {
-                    editorRef.current.setValue(data.code);
-                }
-            }
-            isRemoteUpdate.current = false;
-            // Show who is typing
-            if (data.userName) {
-                setTypingUser(data.userName);
-                clearTimeout(typingTimeout.current);
-                typingTimeout.current = setTimeout(() => setTypingUser(null), 2000);
-            }
-        };
-        // Receive remote output (synced run)
         const outputHandler = (data) => {
+            if (request.current || typeof data.output !== 'string') return;
             setOutput(data.output);
-            setIsRunning(data.running);
+            if (typeof data.durationMs === 'number') setExecTimeMs(data.durationMs);
             setShowOutput(true);
         };
-        socket.on('code-change', handler);
         socket.on('code-output', outputHandler);
-
-        // Receive remote cursor positions
-        const cursorHandler = (data) => {
-            if (data.userName === userName) return;
-            remoteCursors.current[data.userName] = { line: data.line, col: data.col };
-            renderRemoteCursors();
-        };
-        socket.on('cursor-change', cursorHandler);
-
         return () => {
-            socket.off('code-change', handler);
+            request.current?.abort();
             socket.off('code-output', outputHandler);
-            socket.off('cursor-change', cursorHandler);
         };
     }, []);
 
-    // Cursor colors palette
-    const CURSOR_COLORS = ['#f97316', '#06b6d4', '#ec4899', '#84cc16', '#eab308', '#8b5cf6'];
-    const getUserColor = (name) => {
-        let hash = 0;
-        for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
-        return CURSOR_COLORS[Math.abs(hash) % CURSOR_COLORS.length];
+    const getCurrentCode = () => {
+        if (editorRef.current) {
+            return editorRef.current.getValue();
+        }
+        return activeLang.template;
     };
 
-    // Render remote cursor decorations in Monaco
-    const renderRemoteCursors = () => {
+    const discussSelection = () => {
         const editor = editorRef.current;
-        const monaco = monacoRef.current;
-        if (!editor || !monaco) return;
-
-        const newDecorations = [];
-        Object.entries(remoteCursors.current).forEach(([name, pos]) => {
-            const color = getUserColor(name);
-            const className = `remote-cursor-${name.replace(/\s/g, '-')}`;
-
-            // Inject dynamic CSS for this user if not already present
-            if (!document.getElementById(`cursor-style-${className}`)) {
-                const style = document.createElement('style');
-                style.id = `cursor-style-${className}`;
-                style.textContent = `
-                    .${className} {
-                        background: ${color}30;
-                        border-left: 2px solid ${color};
-                    }
-                `;
-                document.head.appendChild(style);
-            }
-
-            newDecorations.push({
-                range: new monaco.Range(pos.line, pos.col, pos.line, pos.col + 1),
-                options: {
-                    className: className,
-                    stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
-                },
-            });
-        });
-
-        decorationsRef.current = editor.deltaDecorations(decorationsRef.current, newDecorations);
+        const range = editor?.getSelection();
+        const model = editor?.getModel();
+        if (!range || !model || (range.startLineNumber === range.endLineNumber && range.startColumn === range.endColumn)) {
+            onDiscuss(null);
+            editor?.focus();
+            return;
+        }
+        const start = range.startLineNumber;
+        const end = range.endLineNumber - Number(range.endColumn === 1 && range.endLineNumber > start);
+        const lines = start === end ? `Line ${start}` : `Lines ${start}–${end}`;
+        onDiscuss({ label: `${activeLang.label} · ${lines}`, text: model.getValueInRange(range).replace(/\r?\n$/, '') });
     };
 
-    // Run code via Wandbox API
     const handleRun = async () => {
+        if (request.current || readOnly || (initialData && !isReady)) return;
+        const controller = new AbortController();
+        request.current = controller;
+        const timeout = setTimeout(() => controller.abort(), 30000);
+        const startedAt = performance.now();
         setIsRunning(true);
+        setExecTimeMs(null);
         setShowOutput(true);
-        const runningMsg = '⏳ Compiling & running...\n';
+        const runningMsg = 'Compiling and running...\n';
         setOutput(runningMsg);
         socket.emit('code-output', { roomId, output: runningMsg, running: true });
 
         try {
+            const currentCode = getCurrentCode();
             const res = await fetch(WANDBOX_URL, {
+                signal: controller.signal,
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    code: code,
-                    compiler: 'gcc-head',
+                    code: currentCode,
+                    compiler: activeLang.compiler,
                     options: '',
                     stdin: stdinInput,
                 }),
             });
 
+            if (res.ok === false) throw new Error('Compiler returned HTTP ' + res.status);
             const data = await res.json();
+            if (request.current !== controller) return;
+            controller.signal.throwIfAborted();
+            const durationMs = Math.max(1, Math.round(performance.now() - startedAt));
             let finalOutput;
 
             if (data.compiler_error) {
-                finalOutput = `❌ Compilation Error:\n${data.compiler_error}`;
-            } else if (data.program_output !== undefined) {
+                finalOutput = `[error] Compilation Error:\n${data.compiler_error}`;
+            } else if (data.program_output !== undefined || data.program_error || data.signal) {
                 let result = data.program_output || '';
-                if (data.program_error) result += `\n⚠️ Stderr:\n${data.program_error}`;
-                if (data.status !== '0' && data.signal) result += `\n⏰ Signal: ${data.signal}`;
+                if (data.program_error) result += `\n[warn] Stderr:\n${data.program_error}`;
+                if (data.status !== '0' && data.signal) result += `\n[signal] Signal: ${data.signal}`;
                 finalOutput = result || '(No output)';
             } else {
-                finalOutput = '❌ Unexpected response';
+                finalOutput = '[error] Unexpected response';
             }
 
+            setExecTimeMs(durationMs);
             setOutput(finalOutput);
-            socket.emit('code-output', { roomId, output: finalOutput, running: false });
+            socket.emit('code-output', { roomId, output: finalOutput, running: false, durationMs });
         } catch (err) {
-            const errMsg = `❌ Network error: ${err.message}`;
+            if (request.current !== controller) return;
+            const durationMs = Math.max(1, Math.round(performance.now() - startedAt));
+            const errMsg = controller.signal.aborted
+                ? '[error] Compiler timed out. Try again.'
+                : `[error] Network error: ${err.message}`;
+            setExecTimeMs(durationMs);
             setOutput(errMsg);
-            socket.emit('code-output', { roomId, output: errMsg, running: false });
+            socket.emit('code-output', { roomId, output: errMsg, running: false, durationMs });
         } finally {
-            setIsRunning(false);
+            clearTimeout(timeout);
+            if (request.current === controller) {
+                request.current = null;
+                setIsRunning(false);
+            }
         }
     };
 
-    // Stop button
     const handleStop = () => {
-        setOutput(prev => prev + '\n🛑 Stopped');
+        request.current?.abort();
+        request.current = null;
+        const stopped = '[stopped] Stopped waiting for the compiler.';
+        setOutput(stopped);
+        socket.emit('code-output', { roomId, output: stopped, running: false });
         setIsRunning(false);
     };
 
-    // Refresh — reset code to default template
     const handleRefresh = () => {
-        setCode(DEFAULT_CODE);
+        if (editorRef.current) {
+            const model = editorRef.current.getModel();
+            if (model) {
+                model.pushEditOperations([], [{
+                    range: model.getFullModelRange(),
+                    text: activeLang.template,
+                }], () => null);
+            }
+        }
         setOutput('');
-        if (editorRef.current) editorRef.current.setValue(DEFAULT_CODE);
-        socket.emit('code-change', { roomId, code: DEFAULT_CODE });
+        setExecTimeMs(null);
+    };
+
+    const handleCopyCode = async () => {
+        try {
+            await navigator.clipboard.writeText(getCurrentCode());
+            setCopiedCode(true);
+            setTimeout(() => setCopiedCode(false), 1800);
+        } catch {
+            // Clipboard blocked
+        }
+    };
+
+    const handleDownloadCode = () => {
+        const blob = new Blob([getCurrentCode()], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `voxa-${(roomId || 'studio').toLowerCase()}.${activeLang.ext}`;
+        link.click();
+        URL.revokeObjectURL(url);
+    };
+
+    const handleCopyOutput = async (e) => {
+        e.stopPropagation();
+        if (!output) return;
+        try {
+            await navigator.clipboard.writeText(output);
+            setCopiedOutput(true);
+            setTimeout(() => setCopiedOutput(false), 1500);
+        } catch {
+            // Clipboard blocked
+        }
+    };
+
+    const handleClearOutput = (e) => {
+        e.stopPropagation();
+        setOutput('');
+        setExecTimeMs(null);
+    };
+
+    const adjustFontSize = (delta) => {
+        setFontSize(prev => Math.max(11, Math.min(24, prev + delta)));
     };
 
     return (
-        <div style={{
-            width: '100%', height: '100%', display: 'flex', flexDirection: 'column',
-            backgroundColor: '#0c0c11', borderRadius: '16px', overflow: 'hidden',
-            border: '1px solid rgba(255,255,255,0.06)',
-            boxShadow: '0 12px 48px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.04)',
-        }}>
-            {/* Top bar — language label + run button */}
-            <div style={{
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                padding: '10px 16px', borderBottom: '1px solid rgba(255,255,255,0.06)',
-                backgroundColor: 'rgba(255,255,255,0.02)',
-                backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)',
-                zIndex: 10,
-            }}>
-                {/* Language badge */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                    <div style={{
-                        padding: '4px 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 600,
-                        backgroundColor: 'rgba(56,189,248,0.1)', color: '#38bdf8',
-                        border: '1px solid rgba(56,189,248,0.2)',
-                        fontFamily: 'system-ui, -apple-system, sans-serif'
-                    }}>
-                        C++
-                    </div>
-                    <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.3)', fontFamily: 'system-ui, -apple-system, sans-serif', fontWeight: 500, letterSpacing: '0.02em' }}>GCC 10.2.0</span>
-
-                    {/* Typing indicator */}
-                    {typingUser && (
-                        <div style={{
-                            display: 'flex', alignItems: 'center', gap: '6px',
-                            padding: '4px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 500,
-                            backgroundColor: 'rgba(124,58,237,0.1)', color: '#c084fc',
-                            border: '1px solid rgba(124,58,237,0.2)',
-                            boxShadow: '0 0 12px rgba(124,58,237,0.1)',
-                            animation: 'fade-in 0.2s ease', fontFamily: 'system-ui, -apple-system, sans-serif'
-                        }}>
-                            <div style={{
-                                width: '6px', height: '6px', borderRadius: '50%',
-                                backgroundColor: '#c084fc', animation: 'pulse 1s infinite',
-                            }} />
-                            {typingUser} is typing...
-                        </div>
-                    )}
-
-                    {/* Refresh button */}
-                    <button
-                        onClick={handleRefresh}
-                        title="Reset to template"
-                        style={{
-                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            width: '28px', height: '28px', borderRadius: '8px', border: 'none',
-                            background: 'transparent', color: 'rgba(255,255,255,0.3)',
-                            cursor: 'pointer', transition: 'all 0.15s cubic-bezier(0.16,1,0.3,1)',
-                        }}
-                        onMouseEnter={e => { e.currentTarget.style.color = '#38bdf8'; e.currentTarget.style.background = 'rgba(56,189,248,0.1)'; }}
-                        onMouseLeave={e => { e.currentTarget.style.color = 'rgba(255,255,255,0.3)'; e.currentTarget.style.background = 'transparent'; }}
-                    >
-                        <RotateCcw style={{ width: '14px', height: '14px' }} />
+        <div className="studio-editor" data-dark={isDarkMode}>
+            {threads?.picking && threads.thread && (
+                <div className="anchor-picker">
+                    <span>Select code for <strong>{threads.thread.label}</strong></span>
+                    <button type="button" disabled={!mounted || !isReady} onClick={attachSelection}>
+                        {isReady ? 'Attach selection' : 'Syncing…'}
                     </button>
+                    <button type="button" onClick={() => threads.attach()}>Cancel</button>
+                </div>
+            )}
+            {/* Top bar: language selector, sync badge, font/copy/download, stdin & run */}
+            <div className="studio-code-tools">
+                <div className="studio-code-group">
+                    <div className="studio-lang-wrap">
+                        <select
+                            aria-label="Programming language"
+                            className="studio-lang-select"
+                            value={languageId}
+                            onChange={(e) => setLanguageId(e.target.value)}
+                        >
+                            {LANGUAGES.map(lang => (
+                                <option key={lang.id} value={lang.id}>{lang.label}</option>
+                            ))}
+                        </select>
+                    </div>
+                    <span className="studio-code-runtime">{activeLang.runtime}</span>
+
+                    {/* Yjs live peer sync badge */}
+                    <div className="studio-sync-badge" data-ready={isReady}>
+                        <span className="studio-sync-dot" />
+                        <span>{saveState || (isReady ? (readOnly ? 'View only' : 'Live Sync') : 'Connecting…')}</span>
+                        {isReady && peerCount > 1 && (
+                            <span className="studio-sync-peers" title={`${peerCount} synced editors`}>
+                                <Users size={10} /> {peerCount}
+                            </span>
+                        )}
+                    </div>
+
+                    {/* Font size controls */}
+                    <div className="studio-font-ctrl" role="group" aria-label="Editor font size">
+                        <button
+                            type="button"
+                            className="studio-code-icon-btn"
+                            title="Decrease font size"
+                            aria-label="Decrease font size"
+                            onClick={() => adjustFontSize(-1)}
+                            disabled={fontSize <= 11}
+                        >
+                            <Minus size={12} />
+                        </button>
+                        <span className="studio-font-val">{fontSize}px</span>
+                        <button
+                            type="button"
+                            className="studio-code-icon-btn"
+                            title="Increase font size"
+                            aria-label="Increase font size"
+                            onClick={() => adjustFontSize(1)}
+                            disabled={fontSize >= 24}
+                        >
+                            <Plus size={12} />
+                        </button>
+                    </div>
+
+                    {/* Utility buttons: Copy, Download, Reset */}
+                    <div className="studio-code-utils">
+                        {onDiscuss && !threads?.picking && (
+                            <button type="button" className="studio-discuss" onClick={discussSelection}
+                                title="Add selected lines to a chat draft" aria-label="Discuss selected lines in chat">
+                                <MessageSquarePlus size={15} /> Discuss
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            className="studio-code-icon-btn"
+                            onClick={handleCopyCode}
+                            title={copiedCode ? 'Source copied' : 'Copy source'}
+                            aria-label="Copy source"
+                        >
+                            {copiedCode ? <Check size={14} color="#059669" /> : <Copy size={14} />}
+                        </button>
+                        <button
+                            type="button"
+                            className="studio-code-icon-btn"
+                            onClick={handleDownloadCode}
+                            title={`Download .${activeLang.ext} file`}
+                            aria-label="Download file"
+                        >
+                            <Download size={14} />
+                        </button>
+                        <button
+                            type="button"
+                            className="studio-code-icon-btn"
+                            disabled={readOnly || !isReady || isRunning}
+                            onClick={handleRefresh}
+                            title="Reset to template"
+                            aria-label="Reset to template"
+                        >
+                            <RotateCcw size={14} />
+                        </button>
+                    </div>
                 </div>
 
-                {/* Run / Stop */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    {/* Stdin input */}
-                    <input
+                {/* Stdin & Run / Stop */}
+                <div className="studio-code-group">
+                    <textarea
+                        className="studio-stdin-input"
                         value={stdinInput}
                         onChange={e => setStdinInput(e.target.value)}
                         placeholder="stdin (optional)"
-                        style={{
-                            width: '160px', padding: '6px 12px', fontSize: '12px',
-                            backgroundColor: 'rgba(0,0,0,0.2)', color: 'rgba(255,255,255,0.9)',
-                            border: '1px solid rgba(255,255,255,0.08)', borderRadius: '8px',
-                            outline: 'none', fontFamily: 'monospace', transition: 'border-color 0.2s, box-shadow 0.2s',
-                        }}
-                        onFocus={e => { e.target.style.borderColor = 'rgba(56,189,248,0.4)'; e.target.style.boxShadow = '0 0 0 2px rgba(56,189,248,0.1)'; }}
-                        onBlur={e => { e.target.style.borderColor = 'rgba(255,255,255,0.08)'; e.target.style.boxShadow = 'none'; }}
+                        rows={1}
                     />
 
                     {isRunning ? (
                         <button
+                            type="button"
+                            className="studio-stop-btn"
                             onClick={handleStop}
-                            style={{
-                                display: 'flex', alignItems: 'center', gap: '6px',
-                                padding: '6px 16px', borderRadius: '8px', border: '1px solid rgba(248,113,113,0.2)',
-                                background: 'rgba(239,68,68,0.1)', color: '#f87171',
-                                fontSize: '13px', fontWeight: 600, cursor: 'pointer', fontFamily: 'system-ui, -apple-system, sans-serif',
-                                display: 'flex', alignItems: 'center', transition: 'all 0.15s',
-                            }}
-                            onMouseEnter={e => e.currentTarget.style.background = 'rgba(239,68,68,0.15)'}
-                            onMouseLeave={e => e.currentTarget.style.background = 'rgba(239,68,68,0.1)'}
                         >
-                            <Square style={{ width: '12px', height: '12px' }} fill="currentColor" />
+                            <Square size={12} fill="currentColor" />
                             Stop
                         </button>
                     ) : (
                         <button
+                            type="button"
+                            className="studio-run-btn"
+                            title="Send code and standard input to Wandbox"
+                            disabled={readOnly || Boolean(initialData && !isReady)}
                             onClick={handleRun}
-                            style={{
-                                display: 'flex', alignItems: 'center', gap: '6px',
-                                padding: '6px 16px', borderRadius: '8px', border: 'none',
-                                background: 'linear-gradient(135deg, #10b981, #059669)',
-                                color: '#ffffff', fontSize: '13px', fontWeight: 600, cursor: 'pointer', fontFamily: 'system-ui, -apple-system, sans-serif',
-                                boxShadow: '0 2px 12px rgba(16,185,129,0.3)', textShadow: '0 1px 2px rgba(0,0,0,0.2)',
-                                display: 'flex', alignItems: 'center', transition: 'all 0.15s cubic-bezier(0.16,1,0.3,1)',
-                            }}
-                            onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = '0 4px 16px rgba(16,185,129,0.4)'; }}
-                            onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 2px 12px rgba(16,185,129,0.3)'; }}
                         >
-                            <Play style={{ width: '12px', height: '12px' }} fill="currentColor" />
+                            <Play size={12} fill="currentColor" />
                             Run
                         </button>
                     )}
                 </div>
             </div>
 
-            {/* Monaco Editor */}
+            {/* Monaco Editor: Yjs manages the model content directly */}
             <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
                 <Editor
                     height="100%"
-                    language="cpp"
-                    theme="vs-dark"
-                    value={code}
-                    onChange={handleCodeChange}
+                    language={languageId}
+                    theme={isDarkMode ? 'vs-dark' : 'vs'}
                     onMount={handleEditorMount}
                     options={{
-                        fontSize: 14,
+                        readOnly: readOnly || !isReady,
+                        fontSize,
                         fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace",
                         minimap: { enabled: false },
                         scrollBeyondLastLine: false,
@@ -358,70 +511,56 @@ const CodeEditor = ({ roomId, userName, initialData }) => {
                 />
             </div>
 
-            {/* Output Panel */}
-            <div style={{
-                borderTop: '1px solid rgba(255,255,255,0.08)',
-                backgroundColor: '#050508', // pure dark for console
-                boxShadow: '0 -4px 12px rgba(0,0,0,0.2)',
-                zIndex: 10,
-            }}>
-                {/* Output header */}
+            {/* Output Console Drawer */}
+            <div className="studio-console">
                 <div
+                    className="studio-console-head"
                     onClick={() => setShowOutput(!showOutput)}
-                    style={{
-                        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                        padding: '8px 16px', cursor: 'pointer', userSelect: 'none',
-                        transition: 'background-color 0.15s',
-                    }}
-                    onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.02)'}
-                    onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
                 >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <Terminal style={{ width: '14px', height: '14px', color: 'rgba(255,255,255,0.4)' }} />
-                        <span style={{ fontSize: '11px', fontWeight: 600, color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase', letterSpacing: '0.08em', fontFamily: 'system-ui, -apple-system, sans-serif' }}>Console Output</span>
-                        {isRunning && (
-                            <div style={{
-                                width: '6px', height: '6px', borderRadius: '50%',
-                                backgroundColor: '#10b981', animation: 'pulse 1s infinite', marginLeft: '4px'
-                            }} />
+                    <div className="studio-console-title">
+                        <Terminal size={14} />
+                        <span>Console Output</span>
+                        {isRunning && <span className="studio-console-pulse" />}
+                        {execTimeMs !== null && !isRunning && (
+                            <span className="studio-console-time">{execTimeMs}ms</span>
                         )}
                     </div>
-                    {showOutput ? (
-                        <ChevronDown style={{ width: '16px', height: '16px', color: 'rgba(255,255,255,0.3)' }} />
-                    ) : (
-                        <ChevronUp style={{ width: '16px', height: '16px', color: 'rgba(255,255,255,0.3)' }} />
-                    )}
+                    <div className="studio-console-actions">
+                        {output && (
+                            <>
+                                <button
+                                    type="button"
+                                    className="studio-console-btn"
+                                    onClick={handleCopyOutput}
+                                    title="Copy output"
+                                    aria-label="Copy output"
+                                >
+                                    {copiedOutput ? <Check size={12} /> : <Copy size={12} />}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="studio-console-btn"
+                                    onClick={handleClearOutput}
+                                    title="Clear console output"
+                                    aria-label="Clear console output"
+                                >
+                                    <Trash2 size={12} /> Clear
+                                </button>
+                            </>
+                        )}
+                        {showOutput ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+                    </div>
                 </div>
 
-                {/* Output content */}
                 {showOutput && (
-                    <pre style={{
-                        margin: 0, padding: '12px 16px 16px', fontSize: '13px', fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
-                        color: output.includes('❌') ? '#f87171' : output.includes('⚠️') ? '#fbbf24' : '#6ee7b7',
-                        whiteSpace: 'pre-wrap', wordBreak: 'break-all',
-                        maxHeight: '200px', overflow: 'auto',
-                        lineHeight: 1.6,
-                    }}>
-                        {output || 'System ready. Click "Run" to compile and execute your C++ code. //'}
+                    <pre
+                        className="studio-console-body"
+                        data-level={output.includes('[error]') ? 'error' : output.includes('[warn]') ? 'warn' : 'info'}
+                    >
+                        {output || `Run sends your ${activeLang.label} code and input to Wandbox. Output is shared with the room.`}
                     </pre>
                 )}
             </div>
-
-            <style>{`
-                @keyframes pulse {
-                    0%, 100% { opacity: 1; boxShadow: 0 0 0 0 rgba(16, 185, 129, 0.4); }
-                    50% { opacity: 0.6; boxShadow: 0 0 0 4px rgba(16, 185, 129, 0); }
-                }
-                @keyframes fade-in {
-                    from { opacity: 0; transform: translateY(-4px); }
-                    to { opacity: 1; transform: translateY(0); }
-                }
-                
-                /* Monaco Editor Scrollbar overrides for premium feel */
-                .monaco-editor .invisible {
-                    background: transparent !important;
-                }
-            `}</style>
         </div>
     );
 };

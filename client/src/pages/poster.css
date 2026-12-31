@@ -1,0 +1,807 @@
+.studio-poster {
+  --edge: clamp(20px, 4.3vw, 68px);
+  --edge-tight: clamp(16px, 1.8vw, 28px);
+  --ink: #0c0c0e;
+  --cream: #faf4ec;
+  --signal: #ffe600;
+  background: #f23b13;
+  color: #ffffff;
+  min-height: 100svh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  grid-template-columns: minmax(var(--edge), 1fr) minmax(0, 1600px) minmax(var(--edge), 1fr);
+  overflow: clip;
+  font: 700 16px/1.25 var(--font-sans);
+  letter-spacing: -.025em;
+}
+.studio-poster a { text-decoration:none; color:inherit }
+.poster-nav, .poster-intro div, .poster-intro a, .poster-intro button,
+.poster-baseline, .poster-baseline > * { display:flex; align-items:center; gap:12px }
+.poster-nav {
+  grid-column: 1 / -1;
+  justify-content: space-between;
+  min-height: clamp(84px, 10.5svh, 114px);
+  padding-inline: max(var(--edge), calc((100% - 1600px) / 2)) var(--edge-tight);
+  border-bottom: 1px solid rgba(255,255,255,0.35);
+  z-index: 5;
+}
+.poster-nav .voxa-logo { width:clamp(112px,9.2vw,138px) }
+.poster-intro button { position:relative; padding-block:10px }
+.poster-intro button::after {
+  content:""; position:absolute; inset:auto 0 4px; height:2px; background:currentColor;
+  transform:scaleX(0); transform-origin:left; transition:transform .24s;
+}
+.poster-intro button::after { transform:scaleX(1) }
+.poster-stage {
+  grid-column: 2;
+  position:relative; display:grid; align-content:center;
+  padding-block:clamp(32px,5svh,76px);
+}
+.poster-stage h1 {
+  grid-area:1/1; justify-self:end; position:relative;
+  margin:0 5% 0 0; text-align:right; color:var(--cream);
+  font:400 min(29.5vw,max(345px,48svh),500px)/.86 var(--font-poster);
+  letter-spacing:-.018em; text-transform:uppercase;
+}
+.poster-stage h1 > span { display:block }
+.poster-stage h1 > span:last-child { margin-top:.065em; font-size:.7em }
+.poster-stage h1 em {
+  position:absolute; z-index:1; top:49%; right:10%;
+  translate:0 -50%; rotate:-6deg;
+  font:700 .42em/1 var(--font-script); text-transform:none;
+  letter-spacing:-.055em; color:var(--signal);
+  -webkit-text-stroke:.125em var(--ink); paint-order:stroke fill;
+  text-shadow:.017em .029em var(--ink);
+}
+.poster-intro { grid-area:1/1; align-self:end; width:42%; position:relative; z-index:1 }
+.poster-intro p { margin:0; color:inherit; font:700 clamp(18px,1.5vw,26px)/1.4 var(--font-sans); letter-spacing:-.032em; max-width:37ch; text-wrap:balance }
+.poster-intro div { margin-top:clamp(20px,3.7vh,42px); gap:clamp(24px,2.5vw,48px) }
+.poster-intro a { transition:background .2s,color .2s,transform .25s }
+.poster-intro a { padding:0 26px; min-height:58px; border-radius:60px; background:var(--ink); color:var(--cream); gap:24px; font-size:18px }
+.poster-intro button { cursor:pointer; background:none; border:0; font:inherit; color:inherit; letter-spacing:inherit }
+.poster-intro a:hover { background:#000000; color:#ffffff; border-color:#000000; transform:translateY(-2px) }
+.poster-intro button svg { transition:transform .25s }
+.poster-intro button:hover svg { transform:translateY(4px) }
+.poster-baseline { grid-column:2; border-top:1px solid rgba(255,255,255,0.35); min-height:clamp(62px,8svh,92px); justify-content:space-between; text-transform:uppercase; letter-spacing:.06em; font:700 12px var(--font-mono) }
+.poster-baseline i { width:5px; height:5px; border-radius:50%; background:currentColor }
+.sync-mark { display:block; width:100%; overflow:visible }
+@media(prefers-reduced-motion:no-preference){
+  .poster-stage h1 > span { animation:none }
+  .poster-stage h1 > em { animation:none }
+}
+@keyframes ink-rise { from { opacity:0; transform:translateY(.09em) } }
+@keyframes write-across { from { clip-path:inset(-25% 110% -25% -15%) } to { clip-path:inset(-25% -15%) } }
+@media(max-width:1150px){
+  .poster-intro p { font-size:16px }
+  .poster-intro div { margin-top:18px; gap:20px }
+}
+@media(max-width:960px){
+  .poster-intro a { padding-inline:18px; gap:10px; min-height:50px; font-size:16px }
+  .poster-intro div { gap:16px; font-size:14px }
+}
+@media(max-width:900px), (max-aspect-ratio: 1/1){
+  .poster-stage { align-content:space-evenly; gap:40px }
+  .poster-stage h1 { justify-self:center; margin:0; font-size:34vw }
+  .poster-intro { grid-area:2/1; width:100% }
+}
+@media(max-width:730px){
+  .poster-nav { min-height:74px }
+  .poster-intro p { font-size:clamp(16px,4.6vw,20px); max-width:100% }
+  .poster-intro div { gap:clamp(16px,6vw,40px); margin-top:18px }
+  .poster-intro a { font-size:15px; padding:0 16px; gap:6px }
+  .poster-intro button { gap:5px }
+  .poster-baseline { min-height:52px; font-size:10px }
+  .poster-baseline span { display:none }
+}
+@media(max-width:365px){.poster-intro a { padding-inline:12px }.poster-intro div { gap:12px }}
+
+
+.studio-poster :focus-visible { outline:3px solid #ffffff; outline-offset:4px }
+.vx-posters .bench-menu { container-type:inline-size }
+.vx-posters .bench-menu h2 { font-size:min(18cqw,92px); letter-spacing:-.018em }
+.vx-posters .bench-tab[aria-selected=true]::before { transform:none; clip-path:none; inset:0; border-radius:6px }
+.vx-posters .bench-tab { padding-inline:12px }
+.vx-posters .bench-layout .room-frame { border:0; border-radius:12px; box-shadow:0 0 0 1px #faf4ec30; overflow:hidden }
+.vx-posters .bench-layout .room-toolbar,.vx-posters .bench-layout .room-bottom-bar { border-color:#dbd3cb; border-width:1px }
+.vx-posters .bench-layout .vx-wf {
+  background:linear-gradient(#faf4ec0c 1px,transparent 1px) 0 0/20px 20px,linear-gradient(90deg,#faf4ec0c 1px,transparent 1px) 0 0/20px 20px,#202022;
+}
+.vx-posters .bench-layout :is(.vx-wf-card,.vx-wf-device,.vx-wf-comment) { background:#111113 }
+.vx-posters .bench-layout .vx-wf-title { font:700 18px/1.3 var(--font-sans); letter-spacing:-.03em }
+@media(max-width:1024px){
+  .vx-posters .bench-menu h2 { font-size:min(15cqw,84px) }
+  .vx-posters .bench-tab { padding-inline:4px }
+}
+@media(max-width:640px){
+  .vx-posters .bench-tab > span { font-size:min(4.1vw,21px) }
+  .vx-posters .bench-layout { padding-block:12px }
+}
+
+
+.vx-wave-paper-to-finale { background:#f23b13; margin-bottom:-2px }
+.vx-posters .poster-copy h2 svg { max-width:100%; left:0 }
+.vx-posters .room-toolbar .vx-invite-btn { border-radius:50px }
+.vx-posters .room-toolbar .vx-invite-btn:focus-visible { outline:2px solid #0c0c0e }
+@media(prefers-reduced-motion:reduce){
+  .studio-poster, .studio-poster *, .vx-posters *, .vx-footer * { animation:none!important; transition:none!important }
+}
+.vx-posters .flow-node strong {font:750 clamp(17px,1.6vw,25px)/1.15 var(--font-sans);letter-spacing:-.045em}
+.vx-posters .flow-node[aria-pressed=true] {outline:1px dashed #0c0c0e80;outline-offset:5px}
+.vx-posters .flow-stop:first-of-type .flow-cursor { --label:#0c0c0e; color:#faf4ec }
+.vx-posters .flow-toolbar button:not(.flow-swatch),.vx-posters .flow-swatches,.vx-posters .flow-widths {border-radius:8px}
+.vx-posters .flow-toolbar button:not([aria-pressed=true]),.vx-posters .flow-swatches,.vx-posters .flow-widths {border-color:#d1c7bd}
+.vx-posters .flow-prompt { top:14%; left:15%; transform:none; font-size:24px }
+.vx-posters .vx-av-red { color:#0c0c0e!important }
+@media(max-width:720px){
+  .vx-posters .bench-layout .flow-stage {--bridge:48px}
+  .vx-posters .flow-node strong {font-size:19px}
+  .vx-posters .flow-toolbar button:not(.flow-swatch) {min-height:40px}
+  .vx-posters .flow-swatches,.vx-posters .flow-widths {gap:2px;padding:2px}
+}
+.voxa-site .vx-posters :is(.poster-action,.bench-tab,.guide-controls button,.notebook-caption button,.vx-peer-pill,.xray-pulse-btn):focus-visible {
+  outline:3px solid #0c0c0e;
+  outline-offset:4px;
+  box-shadow:0 0 0 4px #faf4ec;
+}
+.voxa-site .vx-footer a:focus-visible {
+  outline:3px solid #ffe600;
+  outline-offset:4px;
+}
+.voxa-site .vx-posters :is(.bench-tab,.xray-pulse-btn,.xray-card):focus-visible {
+  outline-color:#faf4ec;
+  box-shadow:0 0 0 4px #0c0c0e;
+  z-index:1;
+}
+@media(forced-colors:active){
+  .voxa-site :focus-visible { outline:3px solid Highlight!important }
+}
+
+/* Shared print rhythm for the live example and the cutaway. */
+.vx-posters .vx-atlas .poster-copy p { max-width:36ch; text-wrap:pretty }
+
+/* A voice trace leads from the first sketch into the open workbook. */
+.vx-posters {background:var(--paper);color:var(--bg)}
+.workbench-edge {margin-block:-1px;overflow:hidden;pointer-events:none}
+.workbench-edge svg {display:block;width:100%;height:clamp(66px,8vw,130px)}
+.trace-signal {stroke-dasharray:9 91}
+.vx-posters .vx-workbench {
+  background:var(--lemon); padding:clamp(28px,3vw,54px) 0 clamp(54px,5.4vw,94px);
+  border-bottom:0;
+}
+.notebook-turn-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  isolation: isolate;
+  background: var(--paper);
+}
+.notebook-turn-under-track {
+  grid-area: 1 / 1;
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+}
+.notebook-turn-under-sticky {
+  position: sticky;
+  top: 0;
+  background: var(--paper);
+}
+.notebook-turn-under-content {
+  will-change: transform;
+  transform-origin: 50% 24%;
+}
+.notebook-turn-top-track {
+  grid-area: 1 / 1;
+  position: relative;
+  z-index: 3;
+  align-self: start;
+  min-width: 0;
+  pointer-events: none;
+}
+.notebook-turn-top-sticky {
+  position: sticky;
+  top: var(--top-sticky-y, 0px);
+  pointer-events: auto;
+}
+.notebook-turn-top-clip {
+  position: relative;
+  min-height: 100svh;
+  background: var(--lemon);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  will-change: clip-path;
+}
+.notebook-curl-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 12;
+  will-change: opacity;
+}
+.notebook-turn-stage[data-reduced="true"] .notebook-turn-top-clip {
+  min-height: 0;
+}
+.notebook-turn-stage[data-reduced="true"] {
+  display: flex;
+  flex-direction: column;
+}
+.notebook-turn-stage[data-reduced="true"] .notebook-turn-top-track {
+  order: 1;
+  pointer-events: auto;
+}
+.notebook-turn-stage[data-reduced="true"] .notebook-turn-under-track {
+  order: 2;
+}
+.notebook-turn-stage[data-reduced="true"] .notebook-turn-top-sticky,
+.notebook-turn-stage[data-reduced="true"] .notebook-turn-under-sticky {
+  position: static;
+}
+.notebook-turn-stage[data-reduced="true"] .notebook-curl-svg {
+  display: none;
+}
+#vx-layers-title {scroll-margin-top:48px}
+.vx-posters .bench-layout {
+  display:grid; grid-template-columns:minmax(270px,28%) 26px minmax(0,1fr);
+  gap:0;align-items:stretch;position:relative; isolation:isolate;
+  padding:0;border:2px solid var(--bg);border-radius:14px;background:var(--paper);
+  box-shadow:0 5px var(--paper),0 7px var(--bg),0 11px var(--paper),0 14px var(--bg);
+}
+.vx-posters .bench-menu {
+  min-width:0;padding:clamp(20px,2vw,36px);display:flex;flex-direction:column;
+  justify-content:center;color:var(--bg);
+}
+.vx-posters .bench-menu h2 {font-size:21cqw;color:var(--bg)}
+.vx-posters .bench-menu h2 em {
+  display:inline-block;
+  color:#d42e0a;
+  font-size:1.1em;
+  letter-spacing:-.05em;
+  margin:0;
+  padding:0 .08em;
+  background:linear-gradient(transparent 62%, rgba(255, 230, 0, 0.72) 62%, rgba(255, 230, 0, 0.72) 92%, transparent 92%);
+}
+.vx-posters .bench-menu p {color:#373330;font-size:clamp(15px,1.2vw,18px);margin:16px 0 26px}
+.vx-posters .bench-menu .bench-tabs {display:grid;grid-template-columns:1fr;gap:0; border-bottom:1px solid #bfb7ae}
+.vx-posters .bench-menu .bench-tab {
+  border:0;border-top:1px solid #bfb7ae;border-radius:0;background:transparent;
+  padding:15px 8px;gap:10px; color:var(--bg);min-height:60px;
+}
+.vx-posters .bench-menu .bench-tab > span {font-size:clamp(23px,9cqw,38px)}
+.vx-posters .bench-menu .bench-tab small {color:inherit}
+.vx-posters .bench-tab .tool-specimen {width:23%;display:block}
+.vx-posters .bench-menu .bench-tab[aria-selected=false]:hover {color:#ad2a0c}
+.vx-posters .bench-menu .bench-tab[aria-selected=true]::before {
+  inset:5px -4px;background:var(--lemon);
+  clip-path:polygon(0 6%,99% 0,98% 24%,100% 80%,98% 96%,2% 100%,0 88%,1% 65%);
+}
+.bench-margin {
+  margin:20px 4px 0 auto;display:flex;align-items:center;gap:8px;color:#bf300e;
+  font:700 clamp(21px,1.85vw,32px)/1 var(--font-script);rotate:-4deg;
+}
+.bench-margin svg { width:2em;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:3; order:2 }
+.book-binding {display:flex;flex-direction:column;justify-content:space-evenly;align-items:center;position:relative;z-index:2;pointer-events:none}
+.book-binding::before {content:"";position:absolute;inset:0 -8px;background:linear-gradient(90deg,transparent,#180e001c 49%,#22180d80 50%,#160d001a 53%,transparent);z-index:-1}
+.book-binding i{position:relative;width:30px;height:6px;border-radius:8px;background:#171718;box-shadow:0 2px 0 #0002}
+.book-binding i::before,.book-binding i::after{content:"";position:absolute;inset:-2px auto auto -2px;background:var(--bg);width:10px;height:10px;border-radius:50%}
+.book-binding i::after{left:auto;right:-2px}
+.vx-posters .bench-layout .room-frame {margin:14px 14px 14px 10px;border:1px solid #c6beb4;border-radius:7px;box-shadow:none;min-width:0;align-self:center}
+.vx-posters .bench-layout .room-toolbar,.vx-posters .bench-layout .room-bottom-bar {background:#fffdf8}
+.vx-posters .bench-layout .flow-stage {--bridge:clamp(62px,6vw,105px)}
+.vx-posters .bench-layout .flow-stop {flex-basis:clamp(130px,14vw,230px)}
+/* The model pulls apart over a screen-printed sun. */
+.vx-posters .room-layers.vx-blueprint {padding:clamp(58px,7vw,110px) 0;margin:0;border:0}
+.vx-blueprint .vx-blueprint-header {margin-bottom:clamp(24px,3vw,54px)}
+.vx-blueprint .vx-blueprint-header h3 {font-size:clamp(70px,8.5vw,134px);color:var(--bg)}
+.vx-blueprint-header h3 em {
+  display:inline-block;
+  color:#d7310d;
+  font:700 1.08em/.84 var(--font-script);
+  letter-spacing:-.05em;
+  text-transform:none;
+  rotate:-4deg;
+  padding:0 .1em;
+  background:linear-gradient(transparent 58%, rgba(255, 230, 0, 0.78) 58%, rgba(255, 230, 0, 0.78) 92%, transparent 92%);
+}
+.vx-blueprint .vx-blueprint-kicker {display:none}
+.vx-blueprint .vx-blueprint-intro {max-width:34ch;color:#37332e;text-wrap:pretty}
+.vx-blueprint .xray-vault {border:0;background:none;border-radius:0;overflow:visible}
+.vx-blueprint .xray-grid {grid-template-columns:minmax(0,1.25fr) minmax(340px,1fr);gap:6%;align-items:center}
+.vx-blueprint .xray-stage {grid-area:1/1;min-width:0;position:relative;padding:0;overflow:visible;background:none;border:none}
+.vx-blueprint .xray-corner {display:none}
+.event-orbit {position:absolute;top:0;left:9%;width:82%;height:100%;fill:none;stroke:var(--red);stroke-width:2;stroke-dasharray:9 91;stroke-linecap:round;pointer-events:none}
+.vx-blueprint .xray-rig {position:relative;isolation:isolate;max-width:590px;transform:none}
+.vx-blueprint .xray-rig::before {
+  content:"";position:absolute;inset:3% 11%;border:2px solid var(--bg);border-radius:50%;z-index:-1;
+  background:radial-gradient(#0003 .8px,transparent 1px) 0 0/6px 6px,var(--lemon);
+}
+.vx-blueprint .cutaway {filter:none}
+.vx-blueprint .cutaway-plate.is-dimmed {opacity:.9}
+.vx-blueprint .xray-console {background:transparent;border:0;padding:0;justify-content:center;gap:14px}
+.vx-blueprint .xray-scrubber,.vx-blueprint .xray-scrubber output {color:var(--bg)}
+.xray-scrubber input[type=range] {height:32px;cursor:ew-resize}
+.vx-blueprint .xray-switch button[aria-pressed=true] {background:var(--lemon)}
+.vx-blueprint .xray-deck {background:none;padding:0;gap:0;border:0}
+.vx-blueprint .xray-card-shell {border-top:1.5px solid var(--bg);padding:clamp(14px,1.45vw,24px) 0;gap:12px}
+.vx-blueprint .xray-card-shell:last-child {border-bottom:1.5px solid var(--bg)}
+.vx-blueprint .xray-card-shell .xray-card {
+  background:none;color:var(--bg);border:0;padding:0;box-shadow:none;gap:10px;
+}
+.vx-blueprint .xray-card-title {font-size:clamp(36px,3.6vw,62px);line-height:1.08}
+.vx-blueprint .xray-card[aria-pressed=true] .xray-card-title {color:#cd310d}
+.vx-blueprint .xray-card-detail {font-size:clamp(16px,1.2vw,19px);max-width:43ch;text-wrap:pretty}
+.vx-blueprint .xray-card-code {color:#b62e0e}
+.vx-blueprint .xray-card-engine {color:#585049}
+.vx-blueprint .xray-card-metrics {display:none}
+.vx-blueprint .xray-card-title::after {content:"+";margin-left:.25em;font:500 .75em var(--font-sans);vertical-align:top}
+.vx-blueprint .xray-card[aria-pressed=true] .xray-card-title::after {content:"↙"}
+.vx-blueprint .xray-pulse-btn {background:var(--bg);color:var(--paper);border:none;min-height:44px}
+.vx-blueprint .xray-pulse-btn:hover {background:var(--lemon);color:var(--bg)}
+.vx-blueprint .xray-event-log {background:#fffaf3;border:1px dashed #73695f;color:var(--bg);min-height:54px}
+.vx-blueprint .xray-event-log > span {background:var(--bg);color:var(--lemon)}
+.vx-blueprint .xray-event-log.is-pulsing {border-color:var(--red);background:#fff4a6}
+/* Each illustrated print has a working example on its reverse. */
+.vx-posters .vx-notebook {padding:0 0 clamp(44px,5vw,76px)}
+.vx-notebook .guide-heading {border-top:2px solid var(--bg);padding-top:clamp(40px,4vw,76px)}
+.vx-notebook .vx-guide-kicker {display:none}
+.workflow-prints {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,2vw,40px);margin-block:clamp(36px,4vw,58px)}
+.workflow-print {
+  min-width:0;display:flex;flex-direction:column;position:relative;gap:14px;padding:10px;
+  background:#fffdf7;color:var(--bg);border:1.5px solid;border-radius:5px;box-shadow:0 3px;
+  transform:rotate(-1.7deg);cursor:pointer;text-align:left;
+}
+.workflow-print:nth-child(2){transform:rotate(1.6deg)}
+.workflow-print[aria-pressed=true] {transform:translateY(-6px);background:var(--lemon);box-shadow:0 6px}
+.workflow-print::before {content:"";position:absolute;left:34%;top:-10px;width:32%;height:24px;rotate:-3deg;background:#e7d6bace;z-index:2}
+.workflow-print[aria-pressed=true]::before {background:#ff6644db}
+.print-frame {container-type:inline-size;width:100%;display:flex;aspect-ratio:1.68;min-width:0;overflow:hidden;border:1px solid var(--bg);border-radius:3px;background:white}
+.print-frame img {width:100%;height:100%;object-fit:cover}
+.print-title {display:flex;align-items:center;gap:8px;width:100%;justify-content:space-between;padding:0 5px 6px}
+.print-title strong {font:400 clamp(23px,2.2vw,36px)/1.1 var(--font-poster);letter-spacing:-.015em;text-transform:uppercase}
+.print-title span {font:700 13px var(--font-sans);text-decoration:underline;text-underline-offset:3px}
+.print-frame .vx-step-scene {min-width:0;gap:8px;padding:12px;background:#fff;color:var(--bg);text-align:left}
+.print-frame:has(.vx-step-scene) {aspect-ratio:auto;flex:1}
+.print-frame .is-split {background:#131316;color:var(--paper)}
+.workflow-prints:has(.vx-step-scene) .workflow-print .print-frame {flex:1}
+.print-frame .vx-scene-roster {grid-template-columns:1fr;gap:4px}
+.print-frame .vx-scene-peer {padding:4px 8px}
+.print-frame .vx-scene-tag {color:#b52b0d}
+.print-frame .is-split .vx-scene-tag {color:var(--lemon)}
+.print-frame .vx-scene-mini-board {padding-bottom:31px}
+.print-frame .vx-scene-mini-code {padding:10px 8px 32px}
+@container (max-width:355px){
+  .print-frame .vx-scene-split-grid,.print-frame .vx-scene-snapshot {grid-template-columns:minmax(0,1fr)}
+  .print-frame .vx-scene-copy,.print-frame .vx-scene-code {display:none}
+  .print-frame .vx-scene-voicebar {padding:6px;font-size:10px}
+  .print-frame .vx-scene-mini-board {padding:8px 10px}
+  .print-frame .vx-mini-cursor {bottom:5px}
+}
+.vx-notebook .notebook-caption h3 {display:none}
+.vx-notebook .notebook-caption {display:flex;justify-content:space-between;gap:24px;align-items:center}
+.vx-notebook .notebook-caption p {max-width:60ch;text-wrap:pretty}
+.vx-notebook .notebook-caption button {flex-shrink:0}
+.vx-posters .vx-close {padding-block:clamp(30px,4vw,68px) clamp(44px,5vw,80px)}
+.vx-posters .pass-face h2 {margin-bottom:clamp(20px,2.4vw,36px)}
+/* Compact Swiss Editorial Studio Colophon (Warm Paper #FAF4EC + Obsidian Ink + single Vermilion accent) */
+.voxa-site .vx-footer {
+  position: relative;
+  background: #faf4ec;
+  color: #0c0c0e;
+  padding: clamp(22px, 2.4vw, 32px) 0 clamp(32px, 3.4vw, 44px);
+  border-top: 1.5px solid rgba(12, 12, 14, 0.16);
+  box-shadow: none;
+  overflow-x: clip;
+}
+
+.vx-footer .vx-footer-grid {
+  display: grid;
+  grid-template-columns: minmax(320px, 436px) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(22px, 3.4vw, 48px);
+}
+
+/* Compact studio plate: balanced height with the 3-column directory beside it */
+.vx-footer-sheet {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: #fffdf9;
+  color: #0c0c0e;
+  border: 1px solid rgba(12, 12, 14, 0.15);
+  box-shadow: 0 1px 2px rgba(12, 12, 14, 0.04);
+}
+
+.vx-footer-sheet-copy {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.vx-footer-sheet-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.vx-footer .vx-footer-brand {
+  display: inline-block;
+  cursor: pointer;
+}
+
+.vx-footer .vx-footer-brand .voxa-logo {
+  width: clamp(102px, 8vw, 118px);
+  height: auto;
+}
+
+.vx-footer-spec-tag {
+  font: 600 10.5px/1 var(--font-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #5c564f;
+  padding-left: 10px;
+  border-left: 1px solid rgba(12, 12, 14, 0.2);
+}
+
+.vx-footer .vx-footer-pitch {
+  margin: 0;
+  max-width: 30ch;
+  font: 500 13.5px/1.42 var(--font-sans);
+  letter-spacing: -0.012em;
+  color: #3a3631;
+}
+
+.vx-footer .vx-footer-actions {
+  margin: 2px 0 0;
+  position: relative;
+  z-index: 2;
+}
+
+.voxa-site .vx-footer a.vx-footer-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 15px;
+  border-radius: 8px;
+  background: #0c0c0e;
+  color: #faf4ec;
+  border: 1px solid #0c0c0e;
+  font: 600 13.5px/1 var(--font-sans);
+  letter-spacing: -0.015em;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+}
+
+.voxa-site .vx-footer a.vx-footer-cta:hover {
+  background: #b82809;
+  border-color: #b82809;
+  color: #faf4ec;
+  transform: translateY(-1px);
+}
+
+.voxa-site .vx-footer a.vx-footer-cta:active {
+  transform: translateY(0);
+}
+
+.footer-runner {
+  position: relative;
+  width: 98px;
+  max-width: 98px;
+  justify-self: end;
+  aspect-ratio: 1;
+  z-index: 2;
+}
+
+/* Compact, evenly balanced 3-column architectural directory */
+.vx-footer .vx-index {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(16px, 2.2vw, 32px);
+  align-content: start;
+}
+
+.vx-footer .vx-index nav {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  border-top: 1px solid rgba(12, 12, 14, 0.22);
+  padding-top: 10px;
+  min-width: 0;
+}
+
+.vx-footer .vx-index nav strong {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 6px;
+  color: #0c0c0e;
+  font: 700 11.5px/1.2 var(--font-sans);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.vx-footer .vx-index nav strong em {
+  font: 600 10.5px/1 var(--font-mono);
+  font-style: normal;
+  color: #5c564f;
+  letter-spacing: 0.02em;
+}
+
+.vx-footer .vx-index a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 5px;
+  width: fit-content;
+  min-height: 30px;
+  padding: 2px 0;
+  color: #0c0c0e;
+  font: 500 14px/1.25 var(--font-sans);
+  letter-spacing: -0.012em;
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 0.16s ease, transform 0.16s ease;
+}
+
+.vx-footer .vx-index a:hover {
+  color: #b82809;
+  transform: translateX(3px);
+  text-decoration: none;
+}
+
+/* Unified closing colophon strip: sculptural VOXA. mark + copyright + legal + Back to top in one clean row */
+.vx-footer .vx-footer-base {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px 24px;
+  margin-top: clamp(16px, 2vw, 22px);
+  padding-top: 14px;
+  border-top: 1px solid rgba(12, 12, 14, 0.16);
+}
+
+.vx-footer-colophon-id {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.vx-footer-wordmark {
+  display: inline-block;
+  font: 400 clamp(30px, 3vw, 44px)/0.85 var(--font-poster);
+  letter-spacing: -0.02em;
+  color: #0c0c0e;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.vx-footer-wordmark i {
+  font-style: normal;
+  color: #f23b13;
+}
+
+.vx-footer-sep {
+  color: rgba(12, 12, 14, 0.28);
+  font: 600 13px/1 var(--font-mono);
+}
+
+.vx-footer-copy {
+  font: 600 11.5px/1.2 var(--font-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #5c564f;
+}
+
+.vx-footer .vx-footer-legal-links {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}
+
+.vx-footer .vx-footer-base a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  color: #0c0c0e;
+  font: 500 13.5px/1.2 var(--font-sans);
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.vx-footer .vx-footer-legal-links a:hover {
+  color: #b82809;
+  text-decoration: underline 1.5px #b82809;
+  text-underline-offset: 4px;
+}
+
+.voxa-site .vx-footer .vx-to-top {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(12, 12, 14, 0.28);
+  background: transparent;
+  color: #0c0c0e;
+  box-shadow: none;
+  justify-self: end;
+}
+
+.voxa-site .vx-footer .vx-to-top svg {
+  width: 14px;
+  height: 14px;
+  color: currentColor;
+  background: transparent;
+  padding: 0;
+}
+
+.voxa-site .vx-footer .vx-to-top span {
+  display: inline;
+  font: 600 13px/1 var(--font-sans);
+}
+
+.voxa-site .vx-footer .vx-to-top:hover {
+  background: #0c0c0e;
+  color: #faf4ec;
+  border-color: #0c0c0e;
+  transform: translateY(-1px);
+}
+
+.voxa-site .vx-footer a:focus-visible,
+.voxa-site .vx-footer button:focus-visible {
+  outline: 2px solid #0c0c0e;
+  outline-offset: 3px;
+}
+
+@media(max-width:1120px){
+  .vx-posters .bench-layout {grid-template-columns:minmax(220px,26%) 18px minmax(0,1fr)}
+  .vx-posters .bench-menu {padding:18px}
+  .vx-posters .bench-menu .bench-tab {gap:6px;padding:10px 3px}
+  .vx-posters .bench-menu .bench-tab span {font-size:21px}
+  .vx-posters .bench-menu h2 {font-size:20cqw}
+  .vx-posters .bench-layout .flow-stage {--bridge:50px}
+  .vx-posters .bench-layout .flow-stop {flex-basis:25%}
+  .vx-blueprint .xray-grid {gap:4%}
+  .vx-blueprint .vx-blueprint-header h3 {font-size:7.4vw}
+  .vx-blueprint .vx-blueprint-intro {max-width:30ch}
+  .workflow-print {padding:7px}
+  .print-title {flex-wrap:wrap}
+  .print-frame .vx-step-scene {font-size:12px}
+  .vx-footer .vx-footer-grid {grid-template-columns:1fr 1.2fr;gap:32px}
+
+}
+@media(max-width:940px){
+  .vx-posters .bench-layout {display:flex;flex-direction:column}
+  .vx-posters .bench-menu {display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:20px}
+  .vx-posters .bench-menu h2 {font-size:9vw}
+  .vx-posters .bench-menu p {margin:0}
+  .vx-posters .bench-menu .bench-tabs {grid-column:1/-1;grid-template-columns:repeat(4,minmax(0,1fr));border:0}
+  .vx-posters .bench-menu .bench-tab {border:0;justify-content:center;min-height:48px}
+  .vx-posters .bench-menu .bench-tab .tool-specimen,.bench-margin {display:none}
+  .book-binding {flex-direction:row;height:12px}
+  .book-binding i {rotate:90deg;width:26px}
+  .book-binding::before {inset:-10px 0;background:linear-gradient(0deg,transparent,#0002 48%,#0007 50%,#0002 53%,transparent)}
+  .vx-posters .bench-layout .room-frame {margin:15px;width:calc(100% - 30px)}
+  .vx-blueprint .xray-grid {grid-template-columns:1fr;gap:25px}
+  .vx-blueprint .xray-rig {width:min(84%,475px)}
+  .vx-blueprint .xray-stage {grid-area:auto}
+  .vx-blueprint .vx-blueprint-intro {max-width:48ch}
+  .vx-blueprint .vx-blueprint-header h3 {font-size:11vw}
+  .vx-blueprint .xray-deck {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+  .vx-blueprint .xray-card-shell:last-child {border-bottom:none}
+  .vx-blueprint .xray-card-shell {padding:12px 0}
+  .vx-blueprint .xray-card-title {font-size:clamp(20px,3vw,30px)}
+  .vx-blueprint .xray-card-engine {display:none}
+  .vx-blueprint .xray-card-detail {font-size:14px}
+  .workflow-prints {grid-template-columns:1.5fr 1fr;gap:15px}
+  .workflow-print[aria-pressed=true] {grid-area:1/1/3/2;justify-content:center}
+  .workflow-print[aria-pressed=true] .print-frame {aspect-ratio:auto;flex:1}
+  .workflow-print[aria-pressed=false] .print-frame {aspect-ratio:2.5}
+  .workflow-print[aria-pressed=false] .print-title strong {font-size:18px}
+  .workflow-print {gap:7px}
+  /* Tablet / medium width state: horizontal studio plate above balanced 3-column directory */
+  .vx-footer .vx-footer-grid {grid-template-columns:1fr;gap:18px}
+  .vx-footer-sheet {grid-template-columns:minmax(0,1fr) 98px;padding:16px 18px}
+  .vx-footer .vx-footer-brand .voxa-logo {width:110px}
+  .footer-runner {width:96px;max-width:96px}
+  .vx-footer .vx-footer-base {grid-template-columns:1fr auto;gap:8px 16px}
+  .vx-footer .vx-footer-legal-links {justify-content:flex-start;grid-column:1 / -1;order:3}
+}
+@media(max-width:700px){
+  .vx-posters .bench-menu {display:flex;align-items:stretch;gap:12px;padding:18px 9px 12px}
+  .vx-posters .bench-menu h2 {font-size:15vw}
+  .vx-posters .bench-menu .bench-tab span {font-size:clamp(13px,3.4vw,22px)}
+  .vx-posters .bench-menu .bench-tab small {display:none}
+  .vx-posters .bench-layout .room-frame {margin:14px 5px 6px;width:calc(100% - 10px)}
+  .vx-posters .bench-layout .flow-stage {--bridge:36px}
+  .vx-posters .bench-layout .flow-stop {flex-basis:35%}
+  .vx-blueprint .xray-deck {display:flex}
+  .vx-blueprint .xray-card-title {font-size:29px}
+  .vx-blueprint .xray-card-engine {display:inline}
+  .vx-blueprint .xray-card-shell {padding:8px 0}
+  .vx-blueprint .xray-card-title::after {font-size:.66em}
+  .vx-blueprint .xray-rig {width:100%}
+  .vx-notebook .notebook-caption {align-items:start;flex-direction:column;gap:15px}
+  .workflow-prints {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .workflow-print[aria-pressed=true] {grid-area:1/1/2/3}
+  .workflow-print[aria-pressed=false] .print-frame {aspect-ratio:1.7}
+  .workflow-print[aria-pressed=false] .print-title svg {display:none}
+  .workflow-print[aria-pressed=false] .print-title strong {font-size:clamp(15px,4vw,20px)}
+  .print-title {padding-inline:0}
+  .print-title strong {font-size:21px}
+  .print-title span {font-size:12px}
+  .print-frame .vx-step-scene {padding:8px}
+  /* Narrow-medium width (441px–700px): compact studio plate + 3 side-by-side columns + unified colophon */
+  .voxa-site .vx-footer {padding:20px 0 80px}
+  .vx-footer .vx-footer-grid {gap:16px}
+  .vx-footer-sheet {grid-template-columns:minmax(0,1fr) 82px;padding:14px 16px;gap:10px}
+  .vx-footer-sheet-copy {gap:7px}
+  .vx-footer-spec-tag {display:none}
+  .vx-footer .vx-footer-brand .voxa-logo {width:102px}
+  .vx-footer .vx-footer-pitch {font-size:13px}
+  .voxa-site .vx-footer a.vx-footer-cta {font-size:13px;padding:0 14px;min-height:38px}
+  .footer-runner {width:82px;max-width:82px}
+  .vx-footer .vx-index {grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 12px}
+  .vx-footer .vx-index nav {padding-top:8px}
+  .vx-footer .vx-index nav strong {font-size:11px;margin-bottom:5px;gap:5px}
+  .vx-footer .vx-index a {font-size:13.5px;min-height:34px;padding:2px 0}
+  .vx-footer .vx-footer-base {margin-top:14px;padding-top:12px;grid-template-columns:1fr auto;gap:6px 12px}
+  .vx-footer-wordmark {font-size:32px}
+  .vx-footer .vx-footer-base a {min-height:38px}
+}
+@media(max-width:440px){
+  /* Phone width (<= 440px): 2 columns + inline horizontal Resources shelf so nothing stretches */
+  .vx-footer .vx-index {grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 12px}
+  .vx-footer .vx-index nav:last-child {grid-column:1 / -1;flex-direction:row;flex-wrap:wrap;align-items:center;gap:2px 16px}
+  .vx-footer .vx-index nav:last-child strong {width:100%;margin-bottom:2px}
+  .vx-footer-sep {display:none}
+  .vx-footer-colophon-id {flex-direction:column;gap:3px}
+}
+@media(max-width:365px){
+  .vx-footer-sheet {grid-template-columns:1fr}
+  .footer-runner {width:88px;max-width:88px;justify-self:start}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .trace-signal {animation:voice-trace 6s ease-in-out infinite}
+  @keyframes voice-trace {from{stroke-dashoffset:10}60%,100%{stroke-dashoffset:-90}}
+  .vx-posters .bench-menu .bench-tab[aria-selected=true]::before {animation:mark-page .35s var(--vx-ease) both;transform-origin:left}
+  @keyframes mark-page {from {scale:0 1}to {scale:1 1}}
+  .bench-margin path {stroke-dasharray:180;animation:pen-note .46s ease-out both}
+  @keyframes pen-note {from {stroke-dashoffset:180}}
+  .vx-blueprint .cutaway-plate:not(.is-active):not(.is-pulsing) * {animation-play-state:paused}
+  .vx-blueprint .cutaway-plate.is-pulsing {animation:pass-message .65s ease-out}
+  @keyframes pass-message {40%{translate:0 -12px}}
+  .event-orbit circle {animation:route-event 1.55s var(--vx-ease) both}
+  @keyframes route-event { to {stroke-dashoffset:-100} }
+  .workflow-print {transition:transform .35s var(--vx-ease),box-shadow .3s}
+  .workflow-print[aria-pressed=false]:hover {transform:translateY(-4px)}
+  .print-frame .vx-step-scene {animation:unfold .35s var(--vx-ease)}
+  @keyframes unfold {from {transform:perspective(750px) rotateX(-35deg);opacity:.2}}
+  .vx-footer[data-visible] .footer-runner {animation:catch-cursor .58s var(--vx-ease) backwards}
+  @keyframes catch-cursor {from {translate:-22% 5%;rotate:-8deg;opacity:0}}
+}
+@media(prefers-reduced-motion:reduce){
+  .vx-posters *::before,.vx-posters *::after,.vx-footer *::before,.vx-footer *::after {animation:none!important;transition:none!important}
+}
+/* RunnerPortal keeps full interactive hit area along the studio runway. */
+.vx-posters .runner-portal-stage .runner-figure-link {min-width:100%}

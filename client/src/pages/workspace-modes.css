@@ -1,0 +1,198 @@
+/* A command sheet with a single yellow selection and a persistent reading order. */
+.vx-commands {
+  width: min(596px, calc(100vw - 24px));
+  max-height: none;
+  margin: auto;
+  border: 0;
+  padding: 0;
+  border-radius: 16px;
+  background: transparent;
+  color: var(--ink);
+  box-shadow: 0 4px #101014, 0 9px #f23b13, 0 24px 72px #0003;
+}
+.vx-commands::backdrop { background: rgb(14 12 10 / 49%); }
+.vx-commands section {
+  display: flex;
+  flex-direction: column;
+  max-height: min(680px, 82dvh);
+  background: var(--sheet);
+  border: 2px solid #101014;
+  border-radius: inherit;
+  overflow: hidden;
+}
+.vx-commands header, .vx-commands nav, .vx-commands footer, .vx-results [role=option] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.vx-commands header { padding: 12px 16px; background: var(--tool); }
+.vx-commands input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  color: inherit;
+  border: none;
+  border-radius: 4px;
+  padding: 6px;
+  font: 650 clamp(16px, 2vw, 21px)/1.3 var(--font-sans);
+  letter-spacing: -.03em;
+}
+.vx-commands input::placeholder { color: var(--quiet); }
+.vx-commands button, .mode-strip button, .board-tour button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  min-width: 36px;
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  border-radius: 7px;
+  font: 700 13px var(--font-sans);
+}
+.vx-commands nav {
+  padding: 7px 12px;
+  gap: 5px;
+  overflow-x: auto;
+  flex: none;
+  border-block: 1px solid var(--rule);
+}
+.vx-commands nav button { padding: 0 11px; }
+.vx-commands button:hover, .vx-commands button[aria-pressed=true] { color: var(--sheet); background: var(--ink); }
+.vx-results {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  scroll-padding: 6px;
+}
+.vx-results [role=option] {
+  min-height: 46px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 650;
+  font-size: 15px;
+  --accent: var(--ink);
+  --paper: var(--sheet);
+  --paint: #ff966f;
+}
+.vx-results [role=option][aria-selected=true] {
+  color: #101014;
+  --paper: #fff;
+  --accent: #ac2505;
+  background: #ffe600;
+  box-shadow: inset 4px 0 #101014;
+}
+.vx-results svg { width: 20px; height: 20px; flex: none; }
+.vx-results span { flex: 1; }
+.vx-results small { font: 550 11px var(--font-mono); }
+.vx-results kbd {
+  min-width: 23px;
+  text-align: center;
+  padding: 3px 6px;
+  border: 1px solid currentColor;
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  font: 600 11px var(--font-mono);
+}
+.vx-commands footer {
+  padding: 8px 16px;
+  border-top: 1px solid var(--rule);
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.vx-commands footer strong {
+  font: 400 21px/1 var(--font-poster);
+  text-transform: uppercase;
+  margin-right: auto;
+}
+.vx-commands p { overflow-wrap: anywhere; padding: 16px; margin: 0; }
+.vx-commands p button { margin-left: 6px; text-decoration: underline; }
+.vx-commands :focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+
+/* Focus keeps all editing tools mounted. Presentation reserves the board for navigation. */
+.voxa-studio:is([data-mode=focus],[data-mode=present]) { --head: 48px; }
+.voxa-studio:is([data-mode=focus],[data-mode=present]) :is(.studio-head,.studio-side-pane) { display: none !important; }
+.voxa-studio[data-mode=present] .studio-workspace { transition: none !important; }
+.mode-strip {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--head);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: var(--sheet);
+  color: var(--ink);
+  border-bottom: 1px solid var(--rule);
+  padding: 0 14px;
+  z-index: 10;
+}
+.mode-strip strong {
+  font: 400 22px/1 var(--font-poster);
+  text-transform: uppercase;
+}
+.mode-strip span {
+  font: 600 13px var(--font-sans);
+  margin: 0 auto 0 5px;
+  color: var(--quiet);
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.mode-strip button:last-child { padding-inline: 12px; background: var(--ink); color: var(--sheet); border-radius: 20px; }
+.mode-strip button:hover, .mode-strip button:last-child:hover { background: #ffe600; color: #101014; }
+.voxa-studio[data-mode=present] .mode-strip strong {
+  background: #ffe600;
+  color: #101014;
+  padding: 4px 9px;
+  rotate: -1.5deg;
+}
+.board-tour {
+  position: absolute;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(390px, calc(100% - 20px));
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  background: #101014;
+  border: 1px solid #101014;
+  border-radius: 13px;
+  color: #faf4ec;
+  box-shadow: 0 3px #f23b13, 0 8px 22px #10101426;
+  z-index: 43;
+}
+.board-tour div { min-width: 0; flex: 1; padding-inline: 6px; }
+.board-tour strong, .board-tour small { display: block; }
+.board-tour strong { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-tour small { font: 700 11px var(--font-mono); color: #ffe600; }
+.board-tour button { min-height: 42px; min-width: 42px; }
+.board-tour button:last-child:not(:disabled), .board-tour button:not(:disabled):hover { background: #ffe600; color: #101014; }
+.board-tour button:disabled { opacity: .5; cursor: default; }
+.voxa-studio .board-tour button:focus-visible { outline: 2px solid #fff; outline-offset: 0; }
+@media (max-width: 550px) {
+  .vx-commands footer, .vx-results small { display: none; }
+  .mode-strip { padding-inline: 6px; gap: 2px; }
+  .mode-strip span { visibility: hidden; margin-left: 0; }
+  .mode-strip strong { font-size: 17px; }
+  .mode-strip button:last-child { padding-inline: 8px; font-size: 12px; }
+  .vx-commands header { padding: 8px; gap: 6px; }
+}
+@media (max-height: 430px) {
+  .vx-commands section { max-height: calc(100dvh - 28px); }
+  .vx-commands nav, .vx-commands footer { display: none; }
+  .vx-commands header { padding-block: 4px; }
+}
+@media (pointer: coarse) {
+  .vx-commands button, .mode-strip button { min-height: 44px; min-width: 44px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .vx-commands[open] { animation: dialog-in .14s ease-out; }
+  .board-tour, .mode-strip { animation: mode-arrive .19s ease-out; }
+  @keyframes mode-arrive { from { opacity: 0; translate: 0 4px; } }
+}
