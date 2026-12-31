@@ -50,6 +50,51 @@ function readOAuthParams(routerSearch) {
     };
 }
 
+// Module-level deduplication for one-time OAuth auth codes.
+// Prevents React StrictMode double-mounts from consuming the same single-use code twice.
+const pendingOAuthExchanges = new Map();
+
+function exchangeOAuthCodeOnce(authCode) {
+    if (pendingOAuthExchanges.has(authCode)) {
+        return pendingOAuthExchanges.get(authCode);
+    }
+
+    const promise = (async () => {
+        const { data } = await authAPI.exchangeCode({ code: authCode });
+        if (!data?.token) {
+            throw new Error('Missing token from OAuth code exchange');
+        }
+        localStorage.setItem('voxaToken', data.token);
+
+        let profile = data;
+        try {
+            const meRes = await authAPI.getMe();
+            if (meRes?.data) {
+                profile = { ...data, ...meRes.data };
+            }
+        } catch {
+            // Fall back to the exchange response payload if /me fails transiently
+        }
+
+        return { data, profile };
+    })();
+
+    pendingOAuthExchanges.set(authCode, promise);
+
+    // Clean up cache shortly after settlement so old codes don't linger in memory
+    promise
+        .catch(() => {})
+        .finally(() => {
+            setTimeout(() => {
+                if (pendingOAuthExchanges.get(authCode) === promise) {
+                    pendingOAuthExchanges.delete(authCode);
+                }
+            }, 5000);
+        });
+
+    return promise;
+}
+
 export const AuthProvider = ({ children }) => {
     const navigate = useNavigate();
     const location = useLocation();
@@ -57,6 +102,12 @@ export const AuthProvider = ({ children }) => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const initialSearchRef = useRef(location.search);
+    const navigateRef = useRef(navigate);
+    const oauthHandledRef = useRef(false);
+
+    useEffect(() => {
+        navigateRef.current = navigate;
+    }, [navigate]);
 
     // Clear session when an authenticated API request returns 401
     useEffect(() => {
@@ -68,57 +119,52 @@ export const AuthProvider = ({ children }) => {
         return () => window.removeEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
     }, []);
 
-    // Check if user is logged in or completing an OAuth callback on mount
+    // Check if user is logged in or completing an OAuth callback once on mount.
+    // Uses navigateRef (empty deps) so route transitions (e.g. / -> /dashboard)
+    // never re-trigger OAuth code exchange with a stale initialSearchRef.
     useEffect(() => {
         let active = true;
 
         const checkAuth = async () => {
-            const { authCode, urlToken, nextParam } = readOAuthParams(initialSearchRef.current);
+            const { authCode, urlToken, nextParam } = oauthHandledRef.current
+                ? { authCode: '', urlToken: '', nextParam: '' }
+                : readOAuthParams(initialSearchRef.current);
             const fallbackNext = sanitizeNextPath(nextParam, '/dashboard');
 
-            // Secure OAuth callback: exchange one-time code for JWT
+            // Secure OAuth callback: exchange one-time code for JWT (deduplicated across StrictMode)
             if (authCode) {
                 stripSensitiveOAuthParams();
                 try {
-                    const { data } = await authAPI.exchangeCode({ code: authCode });
-                    if (!data?.token) {
-                        throw new Error('Missing token from OAuth code exchange');
-                    }
-                    localStorage.setItem('voxaToken', data.token);
-
-                    let profile = data;
-                    try {
-                        const meRes = await authAPI.getMe();
-                        if (meRes?.data) {
-                            profile = { ...data, ...meRes.data };
-                        }
-                    } catch {
-                        // Fall back to the exchange response payload if /me fails transiently
-                    }
-
+                    const { data, profile } = await exchangeOAuthCodeOnce(authCode);
                     if (!active) return;
+                    oauthHandledRef.current = true;
+                    initialSearchRef.current = '';
                     setUser(profile);
                     setError(null);
                     setLoading(false);
-                    navigate(sanitizeNextPath(data.next || nextParam, '/dashboard'), { replace: true });
+                    navigateRef.current(sanitizeNextPath(data.next || nextParam, '/dashboard'), { replace: true });
                     return;
                 } catch (err) {
                     console.error('OAuth code exchange failed:', err);
-                    localStorage.removeItem('voxaToken');
                     if (!active) return;
+                    oauthHandledRef.current = true;
+                    initialSearchRef.current = '';
+                    localStorage.removeItem('voxaToken');
                     setUser(null);
                     setLoading(false);
                     const errorQuery = new URLSearchParams({ oauth_error: 'code_exchange_failed' });
                     if (fallbackNext !== '/dashboard') {
                         errorQuery.set('next', fallbackNext);
                     }
-                    navigate(`/login?${errorQuery.toString()}`, { replace: true });
+                    navigateRef.current(`/login?${errorQuery.toString()}`, { replace: true });
                     return;
                 }
             }
 
             // Legacy token-in-URL/hash fallback for backward compatibility
             if (urlToken) {
+                oauthHandledRef.current = true;
+                initialSearchRef.current = '';
                 localStorage.setItem('voxaToken', urlToken);
                 stripSensitiveOAuthParams();
                 try {
@@ -127,14 +173,14 @@ export const AuthProvider = ({ children }) => {
                     setUser(data);
                     setError(null);
                     setLoading(false);
-                    navigate(fallbackNext, { replace: true });
+                    navigateRef.current(fallbackNext, { replace: true });
                     return;
                 } catch {
                     localStorage.removeItem('voxaToken');
                     if (!active) return;
                     setUser(null);
                     setLoading(false);
-                    navigate('/login?oauth_error=oauth_failed', { replace: true });
+                    navigateRef.current('/login?oauth_error=oauth_failed', { replace: true });
                     return;
                 }
             }
@@ -157,7 +203,7 @@ export const AuthProvider = ({ children }) => {
         return () => {
             active = false;
         };
-    }, [navigate]);
+    }, []);
 
     const signup = async (name, email, password, turnstileToken) => {
         try {

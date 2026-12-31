@@ -79,8 +79,10 @@ function Signup() {
         if (data?.google === false) {
           setGoogleAvailable(false);
         }
-        if (data?.turnstile?.enabled && data?.turnstile?.siteKey) {
-          setTurnstileSiteKey(data.turnstile.siteKey);
+        const turnstileEnabled = Boolean(data?.turnstile?.enabled ?? data?.turnstile);
+        const siteKey = data?.turnstile?.siteKey || data?.turnstileSiteKey || "";
+        if (turnstileEnabled && siteKey) {
+          setTurnstileSiteKey(siteKey);
         }
       })
       .catch(() => {

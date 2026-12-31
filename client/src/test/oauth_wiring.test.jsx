@@ -133,6 +133,58 @@ describe('Frontend OAuth & API Wiring', () => {
       expect(window.location.search).toBe('');
     });
 
+    it('deduplicates one-time code exchange under React StrictMode and does not replay after navigating to /dashboard', async () => {
+      window.history.replaceState({}, document.title, '/?code=strict_once_999&next=%2Fdashboard');
+
+      let calls = 0;
+      const exchangeSpy = vi.spyOn(apiModule.authAPI, 'exchangeCode').mockImplementation(async () => {
+        calls += 1;
+        if (calls > 1) {
+          throw new Error('401 Invalid or expired auth code');
+        }
+        return {
+          data: {
+            _id: 'u-strict',
+            name: 'Strict Tester',
+            email: 'strict@voxa.dev',
+            hasPassword: false,
+            googleLinked: true,
+            token: 'strict-jwt-token',
+            next: '/dashboard',
+          },
+        };
+      });
+      vi.spyOn(apiModule.authAPI, 'getMe').mockResolvedValue({
+        data: {
+          _id: 'u-strict',
+          name: 'Strict Tester',
+          email: 'strict@voxa.dev',
+          hasPassword: false,
+          googleLinked: true,
+        },
+      });
+
+      render(
+        <React.StrictMode>
+          <MemoryRouter initialEntries={['/?code=strict_once_999&next=%2Fdashboard']}>
+            <AuthProvider>
+              <Routes>
+                <Route path="*" element={<LocationProbe />} />
+              </Routes>
+            </AuthProvider>
+          </MemoryRouter>
+        </React.StrictMode>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('user').textContent).toBe('strict@voxa.dev');
+        expect(screen.getByTestId('loc').textContent).toBe('/dashboard');
+      });
+
+      expect(exchangeSpy).toHaveBeenCalledTimes(1);
+      expect(localStorage.getItem('voxaToken')).toBe('strict-jwt-token');
+    });
+
     it('redirects to login with oauth_error when code exchange fails', async () => {
       window.history.replaceState({}, document.title, '/?code=expired_code');
       vi.spyOn(console, 'error').mockImplementation(() => {});
