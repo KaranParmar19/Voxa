@@ -53,6 +53,32 @@ export const isGoogleOAuthConfigured = () => {
     );
 };
 
+export const isTurnstileConfigured = () => {
+    const secret = process.env.TURNSTILE_SECRET;
+    return !isPlaceholderValue(secret) && secret.trim().length >= 16;
+};
+
+export const getTurnstileHostnames = () => {
+    const raw = process.env.TURNSTILE_HOSTNAMES || '';
+    const explicit = raw
+        .split(',')
+        .map((h) => h.trim())
+        .filter(Boolean);
+    if (explicit.length > 0) return explicit;
+
+    // Derive default hostnames from CLIENT_URL origins
+    const derived = [];
+    for (const origin of getAllowedOrigins()) {
+        try {
+            const parsed = new URL(origin);
+            if (parsed.hostname) derived.push(parsed.hostname);
+        } catch {
+            // Skip malformed origin
+        }
+    }
+    return derived;
+};
+
 export const getSessionSecret = () => {
     if (process.env.SESSION_SECRET && !isPlaceholderValue(process.env.SESSION_SECRET)) {
         return process.env.SESSION_SECRET.trim();
@@ -68,4 +94,36 @@ export const getSessionSecret = () => {
         fallbackSessionSecret = crypto.randomBytes(32).toString('hex');
     }
     return fallbackSessionSecret;
+};
+
+/**
+ * Fail-fast production environment validator.
+ * Prevents deploying with placeholder credentials or insecure defaults.
+ */
+export const validateProductionEnv = () => {
+    if (process.env.NODE_ENV !== 'production') return;
+
+    const errors = [];
+    if (isPlaceholderValue(process.env.MONGO_URI)) {
+        errors.push('MONGO_URI is missing or uses a placeholder value.');
+    }
+    if (isPlaceholderValue(process.env.JWT_SECRET) || process.env.JWT_SECRET.trim().length < 32) {
+        errors.push('JWT_SECRET must be set to a strong secret of at least 32 characters in production.');
+    }
+
+    if (errors.length > 0) {
+        logger.fatal({ errors }, 'production_env_validation_failed');
+        throw new Error(`Invalid production environment: ${errors.join(' ')}`);
+    }
+
+    const origins = getAllowedOrigins();
+    if (origins.some((o) => /localhost|127\.0\.0\.1/i.test(o))) {
+        logger.warn({ allowedOrigins: origins }, 'production_client_url_contains_localhost');
+    }
+    if (isGoogleOAuthConfigured() && /localhost|127\.0\.0\.1/i.test(getGoogleCallbackUrl())) {
+        logger.warn({ callbackUrl: getGoogleCallbackUrl() }, 'production_google_callback_points_to_localhost');
+    }
+    if (!process.env.METRICS_TOKEN) {
+        logger.info('METRICS_TOKEN not set — /metrics endpoint disabled in production');
+    }
 };

@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useFirstView } from "../hooks/useFirstView";
 import {
   ArrowDownRight,
-  ArrowLeft,
   ArrowRight,
   ArrowUpRight,
   AudioLines,
@@ -11,11 +10,14 @@ import {
   Link2,
   MessageSquare,
   MousePointer2,
-  Radio,
+  Pencil,
   RotateCcw,
 } from "lucide-react";
 
 import inviteArt from "../assets/studio/invite.webp";
+import RoomScene from "./RoomScene";
+import "./room-story.css";
+import GuideTrail from "./GuideTrail";
 import CollaborationSketch from "./CollaborationSketch";
 import TextMotion from "./TextMotion";
 import voiceArt from "../assets/studio/voice.webp";
@@ -29,51 +31,6 @@ const ASH = "#8E8A82";
 const RED = "#F23B13";
 const LEMON = "#FFE600";
 
-
-const LAYER_SPECS = [
-  {
-    id: "board",
-    code: "01",
-    engine: "FABRIC.JS v7",
-    event: "draw-data",
-    payload: '{ type: "path", id: "node-04", author: "Mina" }',
-    name: "Shared whiteboard",
-    motion: "liquid",
-    intensity: 0.45,
-    detail:
-      "Sketch freehand paths, snap wireframe blocks into alignment, and follow live teammate cursors across one canvas.",
-    metrics: ["Vector object sync", "Snap guides & cursors"],
-    action: "Send a stroke",
-  },
-  {
-    id: "code",
-    code: "02",
-    engine: "MONACO + YJS",
-    event: "yjs-update",
-    payload: "{ doc: \"monaco\", bytes: 42, conflicts: 0 }",
-    name: "Shared editor",
-    motion: "dissolve",
-    intensity: 0.4,
-    detail:
-      "Edit the same file in Monaco while Yjs merges concurrent keystrokes as binary CRDT updates over Socket.IO.",
-    metrics: ["Conflict-free CRDT", "Split view with canvas"],
-    action: "Send an edit",
-  },
-  {
-    id: "voice",
-    code: "03",
-    engine: "WEBRTC + SOCKET.IO",
-    event: "sending-signal",
-    payload: "{ mesh: \"p2p-audio\", peers: 3, chat: \"live\" }",
-    name: "Voice & room chat",
-    motion: "shine",
-    intensity: 0.85,
-    detail:
-      "Talk over direct peer-to-peer WebRTC audio while keeping decisions, links, and message history inside the same room.",
-    metrics: ["Direct peer audio", "Persistent room chat"],
-    action: "Connect voice",
-  },
-];
 
 function DrawingPlate({
   surface,
@@ -315,7 +272,7 @@ function Cutaway({ spread, stacked, activeLayer, pulseLayer, onSelectLayer }) {
         </g>
         <rect className="plate-code-caret" x="346" y="79" width="3" height="22" fill={LEMON} />
         <text x="30" y="226" fill={BONE} className="plate-type">
-          02 · YJS CODE BUFFER
+          02 · YJS CODE
         </text>
         <text
           x="496"
@@ -606,191 +563,73 @@ export function RoomAnatomy({ children }) {
   );
 }
 
-/**
- * "Inside the room"
- * Reworked from a hidden collapsed <details> into an always-visible interactive
- * architectural sync blueprint showing how canvas, code, chat, and voice coordinate.
- */
+
+const roomSteps = [
+  { id: "board", name: "Whiteboard", author: "Mina", title: "What if saving fails?",
+    text: "Mina draws a path back to Save. Lee can follow her cursor and see which step needs a retry." },
+  { id: "code", name: "Code", author: "Lee", title: "Keep the draft.",
+    text: "Lee links the error handler to Mina’s sketch. The draft stays put, and the button changes to “Try again”." },
+  { id: "voice", name: "Voice & chat", author: "Sam", title: "The draft survives.",
+    text: "Sam tests the fix on the call. Lee posts the result beside Mina’s sketch so the next teammate can find it." },
+];
+
 export function RoomLayers() {
+  const [view, setView] = useState("Scene");
+  const [active, setActive] = useState(0);
   const [spread, setSpread] = useState(100);
-  const [activeLayer, setActiveLayer] = useState("board");
-  const [pulseLayer, setPulseLayer] = useState(null);
-  const [pulseLog, setPulseLog] = useState(
-    'Select a layer and send a sample event.'
-  );
-  const pulseTimerRef = useRef(null);
-  const stacked = spread === 0;
-
-
-  useEffect(() => {
-    return () => {
-      if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
-    };
-  }, []);
-
-  const triggerSyncPulse = (spec) => {
-    setActiveLayer(spec.id);
-    if (stacked) setSpread(100);
-    setPulseLayer(spec.id);
-    setPulseLog(`socket.emit("${spec.event}", ${spec.payload})`);
-    if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
-    pulseTimerRef.current = window.setTimeout(() => {
-      setPulseLayer(null);
-    }, 1600);
-  };
-
-  const chooseLayer = (id) => {
-    clearTimeout(pulseTimerRef.current);
-    setActiveLayer(id);
-    if (stacked) setSpread(100);
-    setPulseLayer(null);
-    setPulseLog('Send a sample event to see its payload.');
-  };
-
-
+  const [replay, setReplay] = useState(0);
+  const step = roomSteps[active];
+  function choose(index) {
+    setActive(index);
+    setReplay(n => n + 1);
+  }
+  function changeView(name) {
+    setView(name);
+    if (name !== "Scene") setSpread(name === "Stacked" ? 0 : 100);
+  }
   return (
-    <section
-      className="room-layers vx-blueprint"
-      aria-labelledby="vx-layers-title"
-    >
-      <div className="vx-blueprint-header">
-        <div>
-          <span className="vx-blueprint-kicker">
-            <Radio size={13} aria-hidden="true" />{" "}
-            <TextMotion text="ROOM ARCHITECTURE" preset="scramble" delay={0.04} duration={0.36} stagger={0.018} />
-          </span>
-          <h3 id="vx-layers-title" tabIndex={-1}>
-            <TextMotion text="Inside the" preset="rise" delay={0.08} duration={0.66} />{" "}
-            <em>
-              <TextMotion text="room." preset="wave" delay={0.22} duration={0.64} stagger={0.038} />
-            </em>
-          </h3>
+    <section className="room-story" aria-labelledby="vx-layers-title">
+      <div className="story-heading">
+        <h3 id="vx-layers-title" tabIndex={-1}>Inside the <em>room.</em></h3>
+        <div className="story-views" role="group" aria-label="Room drawing view">
+          {["Scene", "Exploded", "Stacked"].map((name, i) => {
+            const Icon = [Pencil, Layers, Layers2][i];
+            return <button type="button" key={name} aria-pressed={view === name}
+              onClick={() => changeView(name)}><Icon size={16} aria-hidden="true" />{name}</button>;
+          })}
         </div>
-        <p className="vx-blueprint-intro">
-          <TextMotion
-            text="Slide the layers apart. Select a tool to trace a sample event through the room."
-            preset="focus"
-            delay={0.26}
-            duration={0.62}
-            stagger={0.008}
-          />
-        </p>
       </div>
-
-      <div className="xray-vault">
-        <div className="xray-grid">
-          <div className="xray-deck" role="group" aria-label="Room architecture layers">
-            {LAYER_SPECS.map((spec) => {
-              const isActive = activeLayer === spec.id;
-              return (
-                <div
-                  key={spec.id}
-                  className={`xray-card-shell${isActive ? " is-active" : ""}`}
-                >
-                  <button
-                    type="button"
-                    className="xray-card"
-                    aria-pressed={isActive}
-                    onClick={() => chooseLayer(spec.id)}
-                  >
-                    <span className="xray-card-top">
-                      <span className="xray-card-code">{spec.code}</span>
-                      <span className="xray-card-engine">{spec.engine}</span>
-                    </span>
-                    <strong className="xray-card-title">
-                      <TextMotion
-                        text={spec.name}
-                        preset={spec.motion}
-                        intensity={spec.intensity}
-                        delay={0.08 + Number(spec.code) * 0.06}
-                      />
-                    </strong>
-                    <span className="xray-card-detail">{spec.detail}</span>
-                    <span className="xray-card-metrics">
-                      {spec.metrics.map((metric) => (
-                        <span key={metric}>{metric}</span>
-                      ))}
-                    </span>
-                  </button>
-                  {isActive && (
-                    <button
-                      type="button"
-                      className="xray-pulse-btn"
-                      onClick={() => triggerSyncPulse(spec)}
-                    >
-                      <Radio size={13} aria-hidden="true" />
-                      <span>{spec.action}</span>
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+      <div className="story-spread">
+        <div className="story-art">
+          {view === "Scene" ? <RoomScene key={replay} step={step.id} /> : <>
+            <Cutaway spread={spread} stacked={!spread} activeLayer={step.id}
+              pulseLayer={null} onSelectLayer={id => choose(roomSteps.findIndex(item => item.id === id))} />
+            <label>Layer spacing
+              <input type="range" aria-label="Adjust layer explosion depth" min="0" max="100" value={spread} onChange={e => {
+                const value = Number(e.target.value);
+                setSpread(value);
+                setView(value ? "Exploded" : "Stacked");
+              }} />
+              <output>{spread}%</output>
+            </label>
+          </>}
+        </div>
+        <div className="story-notes">
+          <div className="story-index" role="group" aria-label="Follow the example">
+            {roomSteps.map((item, i) => <button type="button" key={item.id} aria-pressed={active === i}
+              onClick={() => choose(i)}><small aria-hidden="true">0{i+1}</small>{item.name}</button>)}
           </div>
-
-          <div className="atlas-model xray-stage" data-layer={activeLayer}>
-            <span className="xray-corner tl" aria-hidden="true">+</span>
-            <span className="xray-corner tr" aria-hidden="true">+</span>
-            <span className="xray-corner bl" aria-hidden="true">+</span>
-            <span className="xray-corner br" aria-hidden="true">+</span>
-
-            <div className="xray-rig">
-              {pulseLayer && (
-                <svg className="event-orbit" aria-hidden="true" viewBox="0 0 100 100">
-                  <circle cx="50" cy="50" r="47" pathLength="100" />
-                </svg>
-              )}
-              <Cutaway
-                spread={spread}
-                stacked={stacked}
-                activeLayer={activeLayer}
-                pulseLayer={pulseLayer}
-                onSelectLayer={chooseLayer}
-              />
-            </div>
-
-            <div className="xray-console">
-              <div
-                className="atlas-switch xray-switch"
-                role="group"
-                aria-label="Room drawing view"
-              >
-                <button
-                  type="button"
-                  aria-pressed={!stacked}
-                  onClick={() => setSpread(100)}
-                >
-                  <Layers size={14} aria-hidden="true" /> Exploded
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={stacked}
-                  onClick={() => setSpread(0)}
-                >
-                  <Layers2 size={14} aria-hidden="true" /> Stacked
-                </button>
-              </div>
-
-              <label className="xray-scrubber">
-                <span>SPREAD</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={spread}
-                  aria-label="Adjust layer explosion depth"
-                  onChange={(e) => setSpread(Number(e.target.value))}
-                />
-                <output>{spread}%</output>
-              </label>
-            </div>
-
-            <div className={`xray-event-log${pulseLayer ? " is-pulsing" : ""}`} aria-live="polite">
-              <span>Sample</span>
-              <code key={pulseLog}>
-                <TextMotion text={pulseLog} preset="glitch" trigger="onMount" duration={0.26} stagger={0.005} />
-              </code>
+          <div className="story-copy" aria-live="polite" aria-atomic="true">
+            <div key={step.id}>
+              <span>{step.author}</span>
+              <h4>{step.title}</h4>
+              <p>{step.text}</p>
             </div>
           </div>
+          <button type="button" className="story-next" onClick={() => choose((active+1)%roomSteps.length)}>
+            {active === 2 ? <>Start over <RotateCcw size={18}/></> :
+              <>Follow {roomSteps[active+1].author} <ArrowRight size={19}/></>}
+          </button>
         </div>
       </div>
     </section>
@@ -804,7 +643,7 @@ function StepSceneInvite() {
   return (
     <div className="vx-step-scene is-invite" aria-hidden="true">
       <div className="vx-scene-header">
-        <span className="vx-scene-tag">ROOM INVITE PASS</span>
+        <span className="vx-scene-tag">ROOM INVITE</span>
         <span className="vx-scene-code">ID: K7M2Q9</span>
       </div>
       <div className="vx-scene-linkbox">
@@ -817,7 +656,7 @@ function StepSceneInvite() {
           <span className="vx-scene-av is-red">M</span>
           <div>
             <strong>Mina</strong>
-            <small>Joined board · Editor</small>
+            <small>On the board</small>
           </div>
           <span className="vx-scene-state">LIVE</span>
         </div>
@@ -825,7 +664,7 @@ function StepSceneInvite() {
           <span className="vx-scene-av is-ink">L</span>
           <div>
             <strong>Lee</strong>
-            <small>Joined editor · Editor</small>
+            <small>Editing code</small>
           </div>
           <span className="vx-scene-state">LIVE</span>
         </div>
@@ -833,7 +672,7 @@ function StepSceneInvite() {
           <span className="vx-scene-av is-lemon">Y</span>
           <div>
             <strong>You</strong>
-            <small>Room host · Voice ready</small>
+            <small>Room host</small>
           </div>
           <span className="vx-scene-state is-host">HOST</span>
         </div>
@@ -868,7 +707,7 @@ function StepSceneSplit() {
       </div>
       <div className="vx-scene-voicebar">
         <AudioLines size={14} />
-        <span>WebRTC audio active · 3 peers</span>
+        <span>3 people on the call</span>
         <span className="vx-scene-bars">
           <i />
           <i />
@@ -885,8 +724,8 @@ function StepSceneResume() {
   return (
     <div className="vx-step-scene is-resume" aria-hidden="true">
       <div className="vx-scene-header">
-        <span className="vx-scene-tag">SAVED ROOM SNAPSHOT</span>
-        <span className="vx-scene-code">ARCH-04</span>
+        <span className="vx-scene-tag">SAVED ROOM</span>
+        <span className="vx-scene-code">K7M2Q9</span>
       </div>
       <div className="vx-scene-snapshot">
         <div className="vx-snap-card">
@@ -897,12 +736,12 @@ function StepSceneResume() {
         <div className="vx-snap-card">
           <span className="vx-snap-label">CODE BUFFER</span>
           <strong>socketRelay.ts</strong>
-          <small>Yjs state preserved</small>
+          <small>Last edit by Lee</small>
         </div>
       </div>
       <div className="vx-scene-thread-preview">
         <MessageSquare size={14} />
-        <span>&ldquo;Voice pinned below board. Ready for Tuesday review.&rdquo;</span>
+        <span>&ldquo;Lee, can you check the wireframe before Tuesday?&rdquo;</span>
         <RotateCcw size={13} className="vx-snap-resume-icon" />
       </div>
     </div>
@@ -912,151 +751,90 @@ function StepSceneResume() {
 const steps = [
   {
     title: "Invite the team",
-    motion: "zoom",
-    intensity: 0.42,
-    eyebrow: "One link · Zero installs",
     art: inviteArt,
     Scene: StepSceneInvite,
-    text: "Create a room and share one link. Teammates land on the same whiteboard, code editor, chat thread, and voice call.",
+    text: "Create a room and send your teammates the invite link. Everyone opens the same board.",
+    example: "Mina and Lee join your room as editors.",
     tab: "board",
     action: "Explore the board",
   },
   {
     title: "Work side by side",
-    motion: "shrink",
-    intensity: 0.42,
-    eyebrow: "Sketch, code & speak together",
     art: voiceArt,
     Scene: StepSceneSplit,
-    text: "Sketch a screen while a teammate writes the code. Talk through changes on the room’s voice call.",
+    text: "Sketch a screen while a teammate writes the code beside it. Talk through the changes on the room call.",
+    example: "Mina sketches the wireframe while Lee edits the code on the same call.",
     tab: "wireframe",
     action: "Explore the wireframe",
   },
   {
     title: "Pick it back up",
-    motion: "spin",
-    intensity: 0.35,
-    eyebrow: "Saved state · Same room",
     art: saveArt,
     Scene: StepSceneResume,
-    text: "Return to the same room tomorrow and find your whiteboard objects, code buffer, and chat history waiting right where you stopped.",
+    text: "Open the room again from your dashboard. Check the chat for decisions, then carry on with the saved board and code.",
+    example: "The board, file and chat note from the last session are ready for review.",
     tab: "code",
     action: "Explore the editor",
   },
 ];
 
-export function SessionNotebook({ onSelect }) {
-  const [step, setStep] = useState(0);
-  const selected = steps[step];
-  const [example, setExample] = useState(false);
-  const showStep = (index) => {
-    setStep(index);
-    setExample(false);
-  };
+function GuidePrint({ item, index, onSelect }) {
+  const [flipped, setFlipped] = useState(false);
+  const Scene = item.Scene;
+  const titleId = "guide-title-" + item.tab;
+  return (
+    <article className="field-entry" id={"guide-" + item.tab} aria-labelledby={titleId}>
+      <span className="field-number" aria-hidden="true">0{index + 1}</span>
+      <div className="field-note">
+        <h3 id={titleId}>{item.title}</h3>
+        <p>{item.text}</p>
+        <button className="field-demo" type="button" onClick={() => onSelect(item.tab)}>
+          {item.action} <ArrowUpRight size={19} aria-hidden="true" />
+        </button>
+      </div>
+      <button type="button" className="field-print" aria-label={item.title}
+        aria-pressed={flipped} aria-description={flipped ? item.example + " Show sketch." : "Show example."}
+        onClick={() => setFlipped(value => !value)}>
+        <span className="field-sheet">
+          <span className="field-front print-frame">
+            <img src={item.art} alt="" loading="lazy" />
+          </span>
+          <span className="field-back print-frame"><Scene /></span>
+        </span>
+        <span className="field-turn">
+          <RotateCcw size={16} aria-hidden="true" /> {flipped ? "See sketch" : "See example"}
+        </span>
+      </button>
+    </article>
+  );
+}
 
-  const handleKeyStep = (event) => {
-    if (event.key === "ArrowRight") {
-      event.preventDefault();
-      showStep((step + 1) % steps.length);
-      event.currentTarget.children[(step + 1) % steps.length].focus();
-    } else if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      const index = (step + steps.length - 1) % steps.length;
-      showStep(index);
-      event.currentTarget.children[index].focus();
-    }
-  };
+export function SessionNotebook({ onSelect }) {
+  function moveBetweenPrints(event) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const offset = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (!offset || !event.target.matches(".field-print")) return;
+    const prints = Array.from(event.currentTarget.querySelectorAll(".field-print"));
+    event.preventDefault();
+    prints[(prints.indexOf(event.target) + offset + prints.length) % prints.length].focus();
+  }
 
   return (
-    <section
-      className="vx-notebook"
-      id="how-it-works"
-      aria-labelledby="vx-guide-title"
-    >
+    <section className="vx-notebook field-guide" id="how-it-works" aria-labelledby="vx-guide-title">
       <div className="vx-wrap">
-        <div className="guide-heading">
-          <div>
-            <span className="vx-guide-kicker">
-              <TextMotion text="START A SESSION" preset="shear" delay={0.04} duration={0.5} />
-            </span>
-            <h2 id="vx-guide-title">
-              <TextMotion text="How it" preset="flip" delay={0.08} duration={0.66} />{" "}
-              <em>
-                <TextMotion text="works." preset="pop" delay={0.24} duration={0.56} stagger={0.03} />
-              </em>
-            </h2>
-          </div>
-          <div className="guide-controls">
-            <button
-              type="button"
-              aria-label="Previous step"
-              onClick={() => showStep((step + steps.length - 1) % steps.length)}
-            >
-              <ArrowLeft aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label="Next step"
-              onClick={() => showStep((step + 1) % steps.length)}
-            >
-              <ArrowRight aria-hidden="true" />
-            </button>
-          </div>
+        <div className="field-title">
+          <h2 id="vx-guide-title">How it <em>works.</em></h2>
+          <nav aria-label="Jump to a session step">
+            {steps.map((item, i) => (
+              <a key={item.tab} href={"#guide-" + item.tab} aria-label={item.title}>0{i + 1}</a>
+            ))}
+          </nav>
         </div>
-
-        <div
-          className="workflow-prints"
-          role="group"
-          aria-label="Session guide steps"
-          onKeyDown={handleKeyStep}
-        >
-          {steps.map((item, i) => {
-            const isSelected = step === i;
-            const StepScene = item.Scene;
-
-            return (
-              <button
-                type="button"
-                key={item.title}
-                className="workflow-print"
-                aria-label={item.title}
-                aria-description={isSelected ? (example ? 'Show illustration' : 'Show example') : item.eyebrow}
-                aria-pressed={isSelected}
-                aria-controls="notebook-page"
-                onClick={() => isSelected ? setExample(!example) : showStep(i)}
-              >
-                <span className="print-frame">
-                  {isSelected && example ? <StepScene /> : (
-                    <img src={item.art} alt="" loading="lazy" />
-                  )}
-                </span>
-                <span className="print-title">
-                  <strong>
-                    <TextMotion
-                      text={item.title}
-                      preset={item.motion}
-                      intensity={item.intensity}
-                      delay={0.08 + i * 0.08}
-                      duration={0.58}
-                    />
-                  </strong>
-                  {isSelected ? <span>{example ? "See sketch" : "See example"}</span> : <ArrowUpRight size={22} aria-hidden="true" />}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div id="notebook-page" aria-live="polite">
-          <div className="notebook-caption" key={step}>
-            <h3>{selected.title}</h3>
-            <p>
-              <TextMotion text={selected.text} preset="cascade" trigger="onMount" delay={0.04} duration={0.44} stagger={0.004} />
-            </p>
-            <button type="button" onClick={() => onSelect(selected.tab)}>
-              {selected.action} <ArrowUpRight size={20} aria-hidden="true" />
-            </button>
-          </div>
+        <div className="field-pages" role="group" aria-label="Session guide steps" onKeyDown={moveBetweenPrints}>
+          <GuideTrail />
+          {steps.map((item, index) => (
+            <GuidePrint key={item.tab} item={item} index={index} onSelect={onSelect} />
+          ))}
         </div>
       </div>
     </section>

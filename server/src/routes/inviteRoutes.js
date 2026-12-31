@@ -1,5 +1,6 @@
 import express from 'express';
 import { protect } from '../middleware/authMiddleware.js';
+import { rateLimitInvites } from '../middleware/rateLimitHttpMiddleware.js';
 import {
     updateAccess,
     createInvite,
@@ -12,12 +13,12 @@ import {
 
 const router = express.Router();
 
-router.post('/create', protect, createInvite);
-router.post('/join', protect, joinViaInvite);
-router.put('/access', protect, updateAccess);
-router.put('/role', protect, updateParticipantRole);
-router.delete('/kick', protect, kickParticipant);
+router.post('/create', protect, rateLimitInvites, createInvite);
+router.post('/join', protect, rateLimitInvites, joinViaInvite);
+router.put('/access', protect, rateLimitInvites, updateAccess);
+router.put('/role', protect, rateLimitInvites, updateParticipantRole);
+router.delete('/kick', protect, rateLimitInvites, kickParticipant);
 router.get('/:roomId', protect, getRoomInvites);
-router.delete('/:token', protect, revokeInvite);
+router.delete('/:token', protect, rateLimitInvites, revokeInvite);
 
 export default router;

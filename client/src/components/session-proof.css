@@ -1,0 +1,99 @@
+/* A sheet of session notes sits between the ruled guide and the red endpaper. */
+.session-proof {
+  position:relative;
+  color:#101012;
+  background:#faf4ec;
+  isolation:isolate;
+}
+.session-proof[data-pinned]::after {content:"";display:block;height:112svh}
+.session-proof[data-pinned] .proof-spread {
+  position:sticky;top:0;min-height:100svh;
+}
+.proof-spread {
+  display:grid;align-items:center;
+  padding-block:clamp(20px,4svh,52px) clamp(36px,6svh,88px);
+  box-sizing:border-box;
+  grid-template-columns:minmax(0,1fr);
+}
+.proof-spread::after {
+  content:"";position:absolute;inset:auto 0 -1px;
+  height:clamp(16px,3.6vw,56px);
+  background:var(--red);
+  clip-path:polygon(0 94%,100% 0,100% 100%,0 100%);
+}
+.proof-head,.proof-tabs {display:flex;align-items:center}
+.proof-head {position:relative;justify-content:space-between;gap:12px;padding-bottom:10px}
+.proof-head > span {font:700 13px/1.4 var(--font-mono);letter-spacing:.055em;text-transform:uppercase}
+.proof-head i {color:#b52c0d;margin-inline:6px}
+.proof-tabs {gap:5px;flex-wrap:wrap}
+.proof-tabs button {
+  display:flex;align-items:center;justify-content:center;gap:9px;
+  cursor:pointer;background:#fffdf7;color:#302a24;
+  border:1.5px solid #101012;border-radius:8px 8px 2px 2px;
+  padding:8px clamp(10px,1.3vw,22px);
+  min-height:46px;font:750 clamp(15px,1.2vw,18px)/1.25 var(--font-sans);
+}
+.proof-tabs button span {color:#a2290d;font:700 12px var(--font-mono)}
+.proof-tabs button[aria-pressed=true] {background:#ffe600;color:#101012;box-shadow:0 3px #101012}
+.proof-tabs button[aria-pressed=false]:hover {background:#f5e4cc}
+.session-proof .proof-next {
+  display:inline-flex;align-items:center;justify-content:center;gap:18px;
+  min-height:46px;margin-top:20px;padding:11px 20px;
+  border:1.5px solid #101012;border-radius:32px;background:#101012;color:#faf4ec;
+  cursor:pointer;font:700 16px/1.25 var(--font-sans);
+}
+.session-proof .proof-next:hover {color:#ffe600}
+.proof-next svg {flex-shrink:0}
+.voxa-site .session-proof button:focus-visible {outline:3px solid #a92808;outline-offset:2px}
+.proof-rule {position:absolute;bottom:0;left:0;width:100%;background:#b2a898;height:1px}
+.proof-rule span {display:block;background:#c53210;height:3px;transform-origin:left;transform:scaleX(0)}
+.proof-layout {
+  display:grid;grid-template-columns:minmax(0, .92fr) minmax(0,1.08fr);
+  align-items:center;gap:3%;margin-top:clamp(22px,4svh,58px);
+}
+.proof-copy {display:grid;grid-template-columns:minmax(0,1fr)}
+.proof-caption {grid-area:1/1;align-self:center;min-width:0}
+.proof-caption[aria-hidden=true] {visibility:hidden}
+.proof-copy .proof-caption h2 {
+  font:400 clamp(56px,min(8.7vw,16svh),138px)/1.03 var(--font-poster);
+  letter-spacing:-.033em;text-transform:uppercase;color:inherit;text-wrap:balance;
+}
+.proof-copy h2 em {
+  display:block;width:fit-content;max-width:100%;
+  font:700 1.04em/.94 var(--font-script);letter-spacing:-.048em;color:#bb2b0a;
+  text-transform:none;transform:rotate(-4deg);transform-origin:0 50%;
+}
+.proof-caption p {
+  color:#332d27;max-width:38ch;
+  font:500 clamp(17px,1.47vw,23px)/1.47 var(--font-sans);
+  text-wrap:pretty;
+}
+.proof-copy .proof-caption p {margin-top:clamp(18px,2.4vw,40px)}
+.proof-drawing {display:block;width:100%;height:auto;max-height:72svh;overflow:visible}
+.proof-drawing .proof-mono {font:700 22px var(--font-mono);letter-spacing:.025em}
+.proof-mono:not([fill]),.proof-script {fill:currentColor}
+.proof-drawing .proof-script {font:700 48px var(--font-script)}
+.proof-drawing .proof-note {font-size:39px}
+@media(max-width:780px) {
+  .proof-head {justify-content:center}
+  .proof-head > span {display:none}
+  .proof-tabs {width:100%;gap:5px}
+  .proof-tabs button {flex:1 1 auto;padding-inline:5px;gap:5px}
+  .session-proof .proof-next {margin-top:14px;font-size:15px}
+  .proof-drawing .proof-mono {font-size:26px}
+  .proof-layout {grid-template-columns:minmax(0,1fr);gap:14px;margin-top:20px}
+  .proof-copy .proof-caption h2 {font-size:clamp(40px,10.1vw,76px)}
+  .proof-copy h2 em {display:inline-block}
+  .proof-copy .proof-caption p {max-width:52ch;font-size:16px;margin-top:14px}
+  .proof-drawing {width:min(100%,560px);max-height:44svh;justify-self:center}
+  .proof-spread {padding-block:14px 30px}
+}
+@media(max-width:420px) { .proof-tabs button span {display:none} }
+@media(prefers-reduced-motion:no-preference) {
+  .proof-tabs button,.proof-next {transition:background-color .15s,color .15s,box-shadow .15s}
+  .proof-caption[aria-hidden=false] {animation:proof-caption-in .26s ease-out}
+  @keyframes proof-caption-in {from {opacity:.45;transform:translateY(7px)}}
+}
+@media(prefers-reduced-motion:reduce) {
+  .session-proof :is(.proof-tabs button,.proof-next) {transition:none}
+}

@@ -81,6 +81,7 @@ describe('Frontend OAuth & API Wiring', () => {
       expect(oauthErrorMessage('access_denied')).toMatch(/canceled/i);
       expect(oauthErrorMessage('email_not_verified')).toMatch(/verify/i);
       expect(oauthErrorMessage('google_not_configured')).toMatch(/not configured/i);
+      expect(oauthErrorMessage('invalid_state')).toMatch(/expired|verified/i);
     });
   });
 
@@ -261,6 +262,71 @@ describe('Frontend OAuth & API Wiring', () => {
         expect(screen.getByText(/Google sign-in/i)).toBeInTheDocument();
         expect(screen.getByText(/no local Voxa password/i)).toBeInTheDocument();
       });
+    });
+
+    it('renders Turnstile widget on Login when backend advertises turnstile enabled and submits token', async () => {
+      let capturedCallback = null;
+      window.turnstile = {
+        render: vi.fn((_el, opts) => {
+          capturedCallback = opts.callback;
+          return 'widget-1';
+        }),
+        reset: vi.fn(),
+        remove: vi.fn(),
+      };
+
+      vi.spyOn(apiModule.authAPI, 'getProviders').mockResolvedValue({
+        data: {
+          google: true,
+          googleTokenAuth: true,
+          turnstile: { enabled: true, siteKey: '0x4AAAA_TEST_SITEKEY' },
+        },
+      });
+      const loginSpy = vi.spyOn(apiModule.authAPI, 'login').mockResolvedValue({
+        data: { _id: 'u1', name: 'Test', email: 'test@voxa.dev', token: 'tok-123' },
+      });
+
+      render(
+        <MemoryRouter initialEntries={['/login']}>
+          <AuthProvider>
+            <ToastProvider>
+              <Routes>
+                <Route path="/login" element={<Login />} />
+                <Route path="/dashboard" element={<div>Dashboard</div>} />
+              </Routes>
+            </ToastProvider>
+          </AuthProvider>
+        </MemoryRouter>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('turnstile-login')).toBeInTheDocument();
+        expect(window.turnstile.render).toHaveBeenCalled();
+      });
+
+      fireEvent.change(screen.getByLabelText(/Work email/i), { target: { value: 'test@voxa.dev' } });
+      fireEvent.change(screen.getByLabelText(/^02 Password/i), { target: { value: 'secret123' } });
+
+      // Submitting before Turnstile completes should show error and NOT call API
+      fireEvent.click(screen.getByRole('button', { name: /Step inside/i }));
+      expect(screen.getByRole('alert')).toHaveTextContent(/verification check/i);
+      expect(loginSpy).not.toHaveBeenCalled();
+
+      // Completing Turnstile passes cf-turnstile-response to backend
+      act(() => {
+        capturedCallback?.('fresh-turnstile-token');
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Step inside/i }));
+
+      await waitFor(() => {
+        expect(loginSpy).toHaveBeenCalledWith({
+          email: 'test@voxa.dev',
+          password: 'secret123',
+          'cf-turnstile-response': 'fresh-turnstile-token',
+        });
+      });
+
+      delete window.turnstile;
     });
 
     it('UserAvatar uses no-referrer for Google avatars and falls back to initial on image error', () => {

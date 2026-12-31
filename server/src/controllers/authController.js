@@ -2,12 +2,14 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import passport from 'passport';
 import User from '../models/User.js';
+import AuthCode from '../models/AuthCode.js';
 import logger from '../lib/logger.js';
 import {
     getPrimaryClientUrl,
     getSessionSecret,
     isGoogleOAuthConfigured,
     isGoogleTokenAuthConfigured,
+    isTurnstileConfigured,
 } from '../config/env.js';
 import { findOrCreateGoogleUser } from '../services/googleAuthService.js';
 
@@ -133,26 +135,22 @@ const buildOAuthErrorRedirect = (errorCode, { from = 'login', next = '/dashboard
     return `${clientUrl}/${safeFrom}?${params.toString()}`;
 };
 
-// ── Short-lived auth code store for secure OAuth callback ──
-// Instead of passing JWT in the URL (logged in browser history, Referer headers, etc.),
-// we issue a one-time code that the client exchanges for the JWT via a POST request.
-const authCodeStore = new Map(); // code → { userId, next, expiresAt }
+// ── Short-lived, horizontally scalable auth code store (MongoDB TTL + SHA-256 hash) ──
+// Instead of passing JWT in the URL or relying on single-process RAM,
+// we persist only the SHA-256 hash of a one-time 256-bit code in MongoDB
+// and consume it atomically via findOneAndDelete.
 const AUTH_CODE_TTL_MS = 60_000; // 60 seconds
 
-export const generateAuthCode = (userId, next = '/dashboard') => {
+const hashAuthCode = (code) => crypto.createHash('sha256').update(String(code)).digest('hex');
+
+export const generateAuthCode = async (userId, next = '/dashboard') => {
     const code = crypto.randomBytes(32).toString('hex');
-    authCodeStore.set(code, {
+    await AuthCode.create({
+        codeHash: hashAuthCode(code),
         userId,
         next: sanitizeNextPath(next),
-        expiresAt: Date.now() + AUTH_CODE_TTL_MS,
+        expiresAt: new Date(Date.now() + AUTH_CODE_TTL_MS),
     });
-    // Cleanup expired codes periodically
-    if (authCodeStore.size > 1000) {
-        const now = Date.now();
-        for (const [k, v] of authCodeStore) {
-            if (v.expiresAt < now) authCodeStore.delete(k);
-        }
-    }
     return code;
 };
 
@@ -160,10 +158,17 @@ export const generateAuthCode = (userId, next = '/dashboard') => {
 // @route   GET /api/auth/providers
 // @access  Public
 export const getAuthProviders = (req, res) => {
-    res.json({
+    const payload = {
         google: isGoogleOAuthConfigured(),
         googleTokenAuth: isGoogleTokenAuthConfigured(),
-    });
+    };
+    if (isTurnstileConfigured()) {
+        payload.turnstile = true;
+        if (process.env.TURNSTILE_SITE_KEY) {
+            payload.turnstileSiteKey = process.env.TURNSTILE_SITE_KEY.trim();
+        }
+    }
+    res.json(payload);
 };
 
 // @desc    Register new user
@@ -256,7 +261,7 @@ export const login = async (req, res) => {
 // @access  Private
 export const getMe = async (req, res) => {
     try {
-        const user = await User.findById(req.user._id).select('+password');
+        const user = await User.findById(req.user._id).select('+password').lean();
 
         if (!user) {
             return res.status(404).json({ message: 'User not found' });
@@ -343,7 +348,7 @@ export const googleAuthStart = (req, res, next) => {
     })(req, res, next);
 };
 
-// @desc    Google OAuth callback — issues a one-time code and preserves safe redirect state
+// @desc    Google OAuth callback — validates signed state, issues one-time code, preserves safe redirect
 // @route   GET /api/auth/google/callback
 // @access  Public
 export const googleAuthCallback = (req, res, next) => {
@@ -360,7 +365,13 @@ export const googleAuthCallback = (req, res, next) => {
         return res.redirect(buildOAuthErrorRedirect(errorCode, parsedState));
     }
 
-    return passport.authenticate('google', { session: false }, (err, user, info) => {
+    // Enforce signed OAuth state to prevent login-CSRF attacks
+    if (!parsedState.valid) {
+        logger.warn('google_oauth_callback_invalid_state');
+        return res.redirect(buildOAuthErrorRedirect('invalid_state', parsedState));
+    }
+
+    return passport.authenticate('google', { session: false }, async (err, user, info) => {
         if (err) {
             logger.error({ err }, 'google_oauth_callback_strategy_error');
             return res.redirect(buildOAuthErrorRedirect('oauth_failed', parsedState));
@@ -373,7 +384,7 @@ export const googleAuthCallback = (req, res, next) => {
         }
 
         try {
-            const code = generateAuthCode(user._id, parsedState.next);
+            const code = await generateAuthCode(user._id, parsedState.next);
             logger.info({ userId: user._id.toString() }, 'google_oauth_callback_success');
             const params = new URLSearchParams({ code, next: parsedState.next });
             return res.redirect(`${getPrimaryClientUrl()}/?${params.toString()}`);
@@ -385,10 +396,13 @@ export const googleAuthCallback = (req, res, next) => {
 };
 
 // Legacy alias kept for compatibility
-export const googleCallback = (req, res) => {
+export const googleCallback = async (req, res) => {
     try {
         const parsedState = parseOAuthState(req.query?.state);
-        const code = generateAuthCode(req.user._id, parsedState.next);
+        if (!parsedState.valid) {
+            return res.redirect(buildOAuthErrorRedirect('invalid_state', parsedState));
+        }
+        const code = await generateAuthCode(req.user._id, parsedState.next);
         logger.info({ userId: req.user._id.toString() }, 'google_oauth_callback_success');
         const params = new URLSearchParams({ code, next: parsedState.next });
         res.redirect(`${getPrimaryClientUrl()}/?${params.toString()}`);
@@ -398,30 +412,27 @@ export const googleCallback = (req, res) => {
     }
 };
 
-// @desc    Exchange one-time auth code for JWT
+// @desc    Exchange one-time auth code for JWT (atomic across horizontally scaled instances)
 // @route   POST /api/auth/exchange-code
 // @access  Public
 export const exchangeCode = async (req, res) => {
     try {
         const { code } = req.body || {};
-        if (!code || typeof code !== 'string') {
+        if (!code || typeof code !== 'string' || code.length > 128) {
             return res.status(400).json({ message: 'Auth code is required' });
         }
 
-        const entry = authCodeStore.get(code);
+        // Atomic one-time consumption: prevents replay races across multiple replicas
+        const entry = await AuthCode.findOneAndDelete({
+            codeHash: hashAuthCode(code),
+            expiresAt: { $gt: new Date() },
+        }).lean();
+
         if (!entry) {
             return res.status(401).json({ message: 'Invalid or expired auth code' });
         }
 
-        // One-time use: delete immediately
-        authCodeStore.delete(code);
-
-        // Check expiry
-        if (Date.now() > entry.expiresAt) {
-            return res.status(401).json({ message: 'Auth code has expired' });
-        }
-
-        const user = await User.findById(entry.userId).select('+password');
+        const user = await User.findById(entry.userId).select('+password').lean();
         if (!user) {
             return res.status(404).json({ message: 'User not found' });
         }
@@ -461,7 +472,8 @@ export const googleTokenAuth = async (req, res) => {
 
         if (idToken) {
             const infoRes = await fetch(
-                `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`
+                `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
+                { signal: AbortSignal.timeout(10_000) }
             );
             if (!infoRes.ok) {
                 return res.status(401).json({ message: 'Invalid or expired Google token' });
@@ -477,7 +489,8 @@ export const googleTokenAuth = async (req, res) => {
             picture = info.picture;
         } else {
             const tokenInfoRes = await fetch(
-                `https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=${encodeURIComponent(accessToken)}`
+                `https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=${encodeURIComponent(accessToken)}`,
+                { signal: AbortSignal.timeout(10_000) }
             );
             if (!tokenInfoRes.ok) {
                 return res.status(401).json({ message: 'Invalid or expired Google access token' });
@@ -489,6 +502,7 @@ export const googleTokenAuth = async (req, res) => {
 
             const profileRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
                 headers: { Authorization: `Bearer ${accessToken}` },
+                signal: AbortSignal.timeout(10_000),
             });
             if (!profileRes.ok) {
                 return res.status(401).json({ message: 'Unable to fetch Google account profile' });

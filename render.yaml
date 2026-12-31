@@ -1,36 +1,16 @@
 services:
-  # Frontend (Vite static site)
-  - type: web
-    name: voxa-client
-    runtime: static
-
-    buildCommand: |
-      cd client
-      npm install
-      npm run build
-
-    staticPublishPath: client/dist
-
-    envVars:
-      - key: VITE_SERVER_URL
-        value: https://voxa-server-1op3.onrender.com
-
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html
-
-
-  # Backend (Node)
+  # Backend (Node.js + Express 5 + Socket.IO + Yjs + WebRTC Signaling)
+  # Frontend is deployed on Cloudflare Workers Static Assets: https://voxa.kp5336464.workers.dev
   - type: web
     name: voxa-server
     runtime: node
     region: singapore
     plan: free
+    healthCheckPath: /api/health
 
     buildCommand: |
       cd server
-      npm install
+      npm ci --omit=dev
 
     startCommand: |
       cd server
@@ -41,22 +21,37 @@ services:
         value: production
 
       - key: CLIENT_URL
-        value: https://voxa-client-77mw.onrender.com
-
-      - key: GOOGLE_CLIENT_ID
-        scope: secret
-
-      - key: GOOGLE_CLIENT_SECRET
-        scope: secret
-
-      - key: MONGO_URI
-        scope: secret
-
-      - key: JWT_SECRET
-        scope: secret
+        value: https://voxa.kp5336464.workers.dev
 
       - key: SERVER_URL
         fromService:
           name: voxa-server
           type: web
           envVarKey: RENDER_EXTERNAL_URL
+
+      - key: MONGO_URI
+        sync: false
+
+      - key: JWT_SECRET
+        generateValue: true
+
+      - key: SESSION_SECRET
+        generateValue: true
+
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+
+      - key: METRICS_TOKEN
+        generateValue: true
+
+      - key: TURNSTILE_SECRET
+        sync: false
+
+      - key: TURNSTILE_SITE_KEY
+        sync: false
+
+      - key: TURNSTILE_HOSTNAMES
+        value: voxa.kp5336464.workers.dev

@@ -5,6 +5,7 @@ import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import jwt from 'jsonwebtoken';
 import User from '../src/models/User.js';
+import AuthCode from '../src/models/AuthCode.js';
 import authRoutes from '../src/routes/authRoutes.js';
 import { configurePassport, handleGoogleVerifyProfile } from '../src/config/passport.js';
 import {
@@ -65,7 +66,7 @@ afterEach(async () => {
   global.fetch = originalFetch;
   process.env.GOOGLE_CLIENT_ID = TEST_CLIENT_ID;
   process.env.GOOGLE_CLIENT_SECRET = TEST_CLIENT_SECRET;
-  await User.deleteMany({});
+  await Promise.all([User.deleteMany({}), AuthCode.deleteMany({})]);
 });
 
 afterAll(async () => {
@@ -338,7 +339,7 @@ describe('Google OAuth 2.0 redirect, state, providers & Passport verify', () => 
       googleId: 'g-exchange-1',
     });
 
-    const code = generateAuthCode(oauthUser._id, '/room/JOIN42');
+    const code = await generateAuthCode(oauthUser._id, '/room/JOIN42');
 
     const firstRes = await fetch(`${baseUrl}/api/auth/exchange-code`, {
       method: 'POST',

@@ -77,7 +77,7 @@ function SmoothScrollShell({ children }) {
   return (
     <NextSmoothScroll
       disabled={isRoomWorkspace}
-      intensity={10}
+      intensity={location.pathname === '/' ? 6.5 : 10}
       easing="default"
       orientation="vertical"
       wheelMultiplier={1}

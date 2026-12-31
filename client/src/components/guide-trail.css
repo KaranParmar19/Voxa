@@ -1,0 +1,130 @@
+.field-guide {
+  --margin-ink:#b32a0b;
+  --rail:clamp(92px,10vw,152px);
+  --page-edge:#b5a999;
+  color:#101012;
+}
+.field-title,.field-title nav,.field-turn,.field-demo { display:flex;align-items:center }
+.field-title {
+  gap:20px;justify-content:space-between;flex-wrap:wrap;
+  border-top:2px solid currentColor;padding:clamp(36px,5vw,78px) 0 26px;
+}
+.field-guide .field-title h2 {font:400 clamp(62px,9vw,144px)/1 var(--font-poster);letter-spacing:-.035em;text-transform:uppercase;color:#101012}
+.field-guide .field-title em {color:var(--margin-ink);margin:0;transform:rotate(-5deg)}
+.field-title nav {gap:6px}
+.field-title a {
+  display:grid;place-items:center;min-width:48px;min-height:46px;
+  color:#101012;background:#ffe600;border:1.5px solid;border-radius:6px 6px 0 0;
+  font:700 16px/1 var(--font-mono);text-decoration:none;box-shadow:0 3px #101012;
+}
+.field-title a:nth-child(2) {background:#ff7045}
+.field-title a:last-child {background:#fffdf7}
+.field-title a:hover {transform:translateY(-3px)}
+.field-pages {
+  position:relative;isolation:isolate;
+  border-block:1px solid var(--page-edge);
+  background:repeating-linear-gradient(transparent 0 35px,#8b79671c 35px 36px);
+}
+.field-trail {
+  position:absolute;width:var(--rail);height:100%;left:calc(50% - var(--rail) / 2);
+  top:0;overflow:visible;pointer-events:none;z-index:1;
+}
+.field-entry {
+  display:grid;grid-template-columns:minmax(0,1fr) var(--rail) minmax(0,1fr);
+  grid-template-areas:"copy number art";align-items:center;
+  padding:clamp(36px,4vw,64px) clamp(8px,3vw,50px);scroll-margin-top:9vh;
+}
+.field-entry:nth-of-type(even) {grid-template-areas:"art number copy"}
+.field-number {
+  grid-area:number;position:relative;z-index:2;justify-self:center;
+  display:grid;place-items:center;background:var(--paper);color:var(--margin-ink);
+  font:700 clamp(30px,3vw,48px)/1 var(--font-script);
+  width:1.8em;aspect-ratio:1;transform:rotate(-7deg);border-radius:50%;
+}
+.field-number::before {
+  content:"";position:absolute;inset:4% -4%;border:2px solid;
+  transform:rotate(-12deg);border-radius:55% 48% 59% 45%;
+}
+.field-entry[data-read] .field-number {background:#ffe600}
+.field-note {grid-area:copy;justify-self:center;width:min(100%,490px)}
+.field-note h3 {font:400 clamp(40px,4.65vw,78px)/1.08 var(--font-poster);color:#101012;text-transform:uppercase;letter-spacing:-.02em;text-wrap:balance}
+.field-guide .field-note p {font:500 clamp(16px,1.25vw,20px)/1.52 var(--font-sans);margin:18px 0;color:#302a24;max-width:40ch;text-wrap:pretty}
+.field-guide .field-demo {
+  min-height:46px;background:transparent;color:#101012;border:none;border-bottom:2px solid;
+  padding:5px 0;gap:18px;font:750 16px/1.35 var(--font-sans);cursor:pointer;text-align:start;
+}
+.field-demo:hover {color:var(--margin-ink)}
+.field-guide .field-print {
+  grid-area:art;position:relative;justify-self:center;width:min(96%,510px);
+  padding:clamp(8px,1vw,15px) clamp(8px,1vw,15px) 0;
+  color:#101012;cursor:pointer;background:#fffdf8;border:1.5px solid;border-radius:3px;
+  box-shadow:2px 4px #101012, 0 12px 16px #44260012;
+  transform:rotate(1.8deg);
+}
+.field-entry:nth-of-type(even) .field-print {transform:rotate(-2deg)}
+.field-print::before {
+  content:"";position:absolute;z-index:1;top:-13px;left:31%;width:38%;height:30px;
+  background:#ffde00dc;transform:rotate(-5deg);
+  clip-path:polygon(0 0,100% 0,98% 22%,100% 41%,98% 60%,100% 78%,99% 100%,0 100%,2% 77%,0 55%,2% 30%);
+}
+.field-entry:nth-of-type(even) .field-print::before {background:#ff6746d9;transform:rotate(4deg)}
+.field-sheet {display:grid;perspective:1100px;isolation:isolate}
+.field-print .field-sheet .print-frame {
+  grid-area:1/1;width:100%;height:100%;aspect-ratio:auto;backface-visibility:hidden;
+  background:#fff;align-self:stretch;
+}
+.field-sheet .field-front {position:relative;min-height:clamp(226px,20vw,306px)}
+.field-sheet .field-front img {position:absolute;inset:0;object-fit:contain}
+.field-sheet .field-back {transform:rotateY(-180deg)}
+.field-print[aria-pressed=true] .field-front {transform:rotateY(180deg)}
+.field-print[aria-pressed=true] .field-back {transform:rotateY(0)}
+.field-turn {min-height:44px;justify-content:flex-end;gap:8px;color:var(--margin-ink);font:700 23px/1 var(--font-script)}
+.field-print:hover .field-turn {text-decoration:underline;text-underline-offset:4px}
+.voxa-site .field-guide :is(a,button):focus-visible {outline:3px solid #982509;outline-offset:6px}
+.field-print .vx-step-scene {width:100%;justify-content:center}
+.field-print .vx-scene-av.is-red {color:#101012;background:#ff7146}
+.field-print .vx-scene-peer small {color:#574e45;white-space:normal}
+.field-print .vx-snap-label {color:var(--margin-ink)}
+.field-print .vx-scene-mini-code,.field-print .vx-snap-card {min-width:0;overflow-wrap:anywhere}
+.field-print .vx-step-scene {font-weight:500}
+.field-print .vx-scene-code {opacity:1}
+.field-print[aria-pressed=false] .field-back * {animation-play-state:paused}
+.field-print .vx-scene-linkbox code {overflow-wrap:anywhere;white-space:normal;min-width:0}
+@media (max-width:940px) {
+  .field-guide {--rail:68px}
+  .field-entry {padding-inline:0}
+  .field-guide .field-print {width:94%}
+}
+@media (max-width:760px) {
+  .field-guide {--rail:48px}
+  .field-guide .field-title h2 {font-size:clamp(43px,11vw,76px)}
+  .field-title {gap:16px}
+  .field-title nav {gap:4px}
+  .field-title a {min-width:44px;min-height:44px;font-size:14px}
+  .field-trail {left:0}
+  .field-entry,.field-entry:nth-of-type(even) {
+    grid-template-columns:var(--rail) minmax(0,1fr);column-gap:12px;row-gap:34px;
+    grid-template-areas:"number copy" ". art";padding:36px 0;align-items:start;
+  }
+  .field-number {font-size:24px}
+  .field-note h3 {font-size:clamp(32px,7vw,48px)}
+  .field-guide .field-note p {margin:12px 0 6px}
+  .field-note,.field-guide .field-print {justify-self:start}
+  .field-guide .field-print {width:min(98%,490px)}
+  .field-print .vx-scene-peer {flex-wrap:wrap}
+  .field-print .vx-scene-voicebar,.field-print .vx-scene-thread-preview {flex-wrap:wrap}
+}
+@media(max-width:420px) {
+  .field-guide {--rail:38px}
+  .field-number {font-size:20px}
+  .field-entry,.field-entry:nth-of-type(even) {column-gap:8px}
+  .field-guide .field-print {width:97%;padding:5px 5px 0}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .field-sheet .print-frame {transition:transform .46s cubic-bezier(.26,.62,.31,1)}
+  .field-number {transition:background-color .2s}
+  .field-title a {transition:transform .18s ease-out}
+}
+@media(prefers-reduced-motion:reduce) {
+  .field-trail g {display:none}
+}

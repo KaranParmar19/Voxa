@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import AuthLayout from "./AuthLayout";
+import TurnstileWidget from "../components/TurnstileWidget";
 import { authAPI, buildGoogleAuthUrl } from "../services/api";
 import { ArrowRight, Check, Eye, EyeOff, Loader2 } from "lucide-react";
 
@@ -19,6 +20,9 @@ function Login() {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [googleAvailable, setGoogleAvailable] = useState(true);
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -40,8 +44,12 @@ function Login() {
     authAPI
       .getProviders()
       .then(({ data }) => {
-        if (active && data?.google === false) {
+        if (!active) return;
+        if (data?.google === false) {
           setGoogleAvailable(false);
+        }
+        if (data?.turnstile?.enabled && data?.turnstile?.siteKey) {
+          setTurnstileSiteKey(data.turnstile.siteKey);
         }
       })
       .catch(() => {
@@ -82,12 +90,20 @@ function Login() {
       setError("Enter your work email and password to continue.");
       return;
     }
+    if (turnstileSiteKey && !turnstileToken) {
+      setError("Complete the verification check before signing in.");
+      return;
+    }
     setLoading(true);
-    const result = await login(formData.email, formData.password);
+    const result = await login(formData.email, formData.password, turnstileToken);
     if (result.success) {
       navigate(roomDestination(location.search || window.location.search), { replace: true });
     } else {
       setError(result.error);
+      if (turnstileSiteKey) {
+        setTurnstileToken("");
+        setTurnstileResetKey((k) => k + 1);
+      }
     }
     setLoading(false);
   };
@@ -180,6 +196,20 @@ function Login() {
             </div>
           </div>
         </div>
+
+        {turnstileSiteKey && (
+          <TurnstileWidget
+            siteKey={turnstileSiteKey}
+            action="login"
+            resetKey={turnstileResetKey}
+            onToken={(token) => {
+              setTurnstileToken(token);
+              if (token && error) setError("");
+            }}
+            onExpire={() => setError("Verification expired. Please confirm again.")}
+            onError={() => setError("Verification could not load. Reload the page and try again.")}
+          />
+        )}
 
         <div className="vx-ledger-action">
           <div className="vx-ledger-hint">

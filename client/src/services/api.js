@@ -80,9 +80,20 @@ api.interceptors.request.use(
     }
 );
 
-// Clear expired/invalid tokens on 401 responses for authenticated calls
+// Clear expired/invalid tokens on 401 responses for authenticated calls,
+// and detect accidental SPA HTML responses when VITE_SERVER_URL is not configured in production.
 api.interceptors.response.use(
-    (response) => response,
+    (response) => {
+        const contentType = String(response?.headers?.['content-type'] || '').toLowerCase();
+        if (contentType.includes('text/html')) {
+            const err = new Error(
+                'Cannot reach the Voxa API server. Check that VITE_SERVER_URL is configured for this deployment.'
+            );
+            err.code = 'ERR_API_HTML_FALLBACK';
+            return Promise.reject(err);
+        }
+        return response;
+    },
     (error) => {
         const status = error?.response?.status;
         const requestUrl = String(error?.config?.url || '');

@@ -103,13 +103,14 @@ export const getRoom = async (req, res) => {
     try {
         const room = await Room.findOne({ roomId: { $in: roomIdCandidates(req.params.roomId) }, isActive: true })
             .populate('host', 'name email avatar')
-            .populate('participants', 'name email avatar');
+            .populate('participants', 'name email avatar')
+            .lean();
 
         if (!room) {
             return res.status(404).json({ message: 'Room not found' });
         }
 
-        if (!room.participants.some(p => p._id.equals(req.user._id))) {
+        if (!room.participants.some(p => String(p._id) === String(req.user._id))) {
             return res.status(403).json({ code: 'JOIN_REQUIRED', message: 'Join this room first.' });
         }
         res.json(room);
@@ -129,7 +130,8 @@ export const getMyRooms = async (req, res) => {
             .populate('participants', 'name email avatar')
             .sort({ updatedAt: -1 })
             .limit(10)
-            .select('roomId name host participants updatedAt isActive');
+            .select('roomId name host participants updatedAt isActive')
+            .lean();
 
         res.json(rooms);
     } catch (error) {

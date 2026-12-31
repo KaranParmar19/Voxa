@@ -1833,7 +1833,6 @@ export default function TetrisScrollEffect({
     target: 0,
     display: 0,
     rafId: 0,
-    lastTime: 0,
     inView: true,
   });
 
@@ -1979,35 +1978,18 @@ export default function TetrisScrollEffect({
       }
     };
 
-    const step = (now) => {
+    // Scroll already supplies eased positions. Paint the newest one once per frame.
+    const step = () => {
       const st = scrollStateRef.current;
       st.rafId = 0;
-      if (cancelled) return;
-
-      const dt = st.lastTime ? Math.min(0.05, (now - st.lastTime) / 1000) : 1 / 60;
-      st.lastTime = now;
-
-      const diff = st.target - st.display;
-      if (Math.abs(diff) < 0.0005) {
-        st.display = st.target;
-        syncStage(paintAtProgress(st.display));
-        st.lastTime = 0;
-        return;
-      }
-
-      const alpha = 1 - Math.exp(-18 * dt);
-      st.display += diff * alpha;
+      if (cancelled || !st.inView) return;
+      st.display = st.target;
       syncStage(paintAtProgress(st.display));
-
-      if (st.inView) {
-        st.rafId = window.requestAnimationFrame(step);
-      }
     };
 
     const scheduleFrame = () => {
       const st = scrollStateRef.current;
       if (!st.inView || st.rafId) return;
-      st.lastTime = 0;
       st.rafId = window.requestAnimationFrame(step);
     };
 

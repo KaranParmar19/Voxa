@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import AuthLayout from "./AuthLayout";
 import SignupDispatchButton from "../components/SignupDispatchButton";
+import TurnstileWidget from "../components/TurnstileWidget";
 import { authAPI, buildGoogleAuthUrl } from "../services/api";
 import { Check, Eye, EyeOff } from "lucide-react";
 
@@ -50,6 +51,9 @@ function Signup() {
   const [dispatchStatus, setDispatchStatus] = useState("idle");
   const [googleLoading, setGoogleLoading] = useState(false);
   const [googleAvailable, setGoogleAvailable] = useState(true);
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -71,8 +75,12 @@ function Signup() {
     authAPI
       .getProviders()
       .then(({ data }) => {
-        if (active && data?.google === false) {
+        if (!active) return;
+        if (data?.google === false) {
           setGoogleAvailable(false);
+        }
+        if (data?.turnstile?.enabled && data?.turnstile?.siteKey) {
+          setTurnstileSiteKey(data.turnstile.siteKey);
         }
       })
       .catch(() => {
@@ -146,13 +154,18 @@ function Signup() {
       setError("Password must be at least 6 characters");
       return;
     }
+    if (turnstileSiteKey && !turnstileToken) {
+      setError("Complete the verification check before creating an account.");
+      return;
+    }
 
     setLoading(true);
     setDispatchStatus("pending");
     const result = await signup(
       formData.name,
       formData.email,
-      formData.password
+      formData.password,
+      turnstileToken
     );
     if (result.success) {
       setDispatchStatus("success");
@@ -160,6 +173,10 @@ function Signup() {
       setError(result.error);
       setDispatchStatus("error");
       setLoading(false);
+      if (turnstileSiteKey) {
+        setTurnstileToken("");
+        setTurnstileResetKey((k) => k + 1);
+      }
     }
   };
 
@@ -345,6 +362,20 @@ function Signup() {
               )}
             </div>
           </div>
+        )}
+
+        {turnstileSiteKey && (
+          <TurnstileWidget
+            siteKey={turnstileSiteKey}
+            action="signup"
+            resetKey={turnstileResetKey}
+            onToken={(token) => {
+              setTurnstileToken(token);
+              if (token && error) setError("");
+            }}
+            onExpire={() => setError("Verification expired. Please confirm again.")}
+            onError={() => setError("Verification could not load. Reload the page and try again.")}
+          />
         )}
 
         <div className="vx-ledger-action">

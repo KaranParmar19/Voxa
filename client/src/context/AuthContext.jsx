@@ -159,10 +159,14 @@ export const AuthProvider = ({ children }) => {
         };
     }, [navigate]);
 
-    const signup = async (name, email, password) => {
+    const signup = async (name, email, password, turnstileToken) => {
         try {
             setError(null);
-            const { data } = await authAPI.signup({ name, email, password });
+            const payload = { name, email, password };
+            if (turnstileToken) {
+                payload['cf-turnstile-response'] = turnstileToken;
+            }
+            const { data } = await authAPI.signup(payload);
             localStorage.setItem('voxaToken', data.token);
             setUser(data);
             return { success: true };
@@ -173,10 +177,14 @@ export const AuthProvider = ({ children }) => {
         }
     };
 
-    const login = async (email, password) => {
+    const login = async (email, password, turnstileToken) => {
         try {
             setError(null);
-            const { data } = await authAPI.login({ email, password });
+            const payload = { email, password };
+            if (turnstileToken) {
+                payload['cf-turnstile-response'] = turnstileToken;
+            }
+            const { data } = await authAPI.login(payload);
             localStorage.setItem('voxaToken', data.token);
             setUser(data);
             return { success: true };

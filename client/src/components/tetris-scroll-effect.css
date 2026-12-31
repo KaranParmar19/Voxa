@@ -5,8 +5,8 @@
 
 .vx-tetris-track {
   position: relative;
-  height: 270svh;
-  min-height: 1620px;
+  height: 225svh;
+  min-height: 1150px;
   background: #FAF4EC;
   margin-bottom: -2px;
   isolation: isolate;
@@ -286,8 +286,8 @@
 
 @media (max-width: 720px) {
   .vx-tetris-track {
-    height: 240svh;
-    min-height: 1360px;
+    height: 210svh;
+    min-height: 1050px;
   }
 
   .vx-tetris-hud {

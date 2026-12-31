@@ -58,6 +58,7 @@ const OAUTH_ERROR_MESSAGES = {
     google_not_configured: 'Google sign-in is not configured on this server. Use email and password instead.',
     oauth_failed: 'Google sign-in could not be completed. Try again or sign in with email and password.',
     code_exchange_failed: 'Your Google sign-in expired before completing. Try signing in again.',
+    invalid_state: 'Your Google sign-in session expired or could not be verified. Please try signing in again.',
 };
 
 export function oauthErrorMessage(codeOrMessage) {

@@ -16,8 +16,19 @@ import { inOrder } from '../services/roomWrites.js';
 // ── Socket-to-User mapping for ghost participant cleanup ──
 const socketUserMap = new Map(); // socketId → { userId, rooms: Set<roomId> }
 
-// ── Presence tracking ──
+// ── Presence tracking (with periodic stale-entry pruning to prevent long-uptime memory growth) ──
 const userPresence = new Map(); // `${roomId}:${userId}` → { view, lastActivity, speaking }
+const PRESENCE_TTL_MS = 10 * 60 * 1000;
+const presenceCleanupTimer = setInterval(() => {
+    const cutoff = Date.now() - PRESENCE_TTL_MS;
+    for (const [key, val] of userPresence) {
+        if (!val || val.lastActivity < cutoff) {
+            userPresence.delete(key);
+        }
+    }
+}, 5 * 60 * 1000);
+presenceCleanupTimer.unref?.();
+
 const cursorTools = new Set(['select', 'pencil', 'eraser', 'hand', 'square', 'circle', 'triangle',
     'arrow', 'text', 'sticky', 'flowchart', 'wireframe', 'comment']);
 

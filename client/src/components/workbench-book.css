@@ -333,3 +333,14 @@
 }
 
 
+
+.book-folio button {
+  display:inline-flex; align-items:center; gap:8px;
+  color:#a82808; font:inherit; background:transparent; border:0;
+  padding:0 8px; min-height:38px; cursor:pointer;
+}
+.book-folio button:hover { text-decoration:underline; }
+.book-folio button:focus-visible { outline:2px solid #101012; }
+@media(pointer:coarse) {
+  .book-folio, .book-folio button { min-height:44px; }
+}

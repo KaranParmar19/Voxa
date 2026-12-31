@@ -66,6 +66,10 @@ const roomSchema = new mongoose.Schema(
     }
 );
 
+// Compound indexes for fast dashboard lookups and host authorization queries
+roomSchema.index({ participants: 1, updatedAt: -1 });
+roomSchema.index({ host: 1, isActive: 1 });
+
 const Room = mongoose.model('Room', roomSchema);
 
 export default Room;

@@ -329,8 +329,12 @@ export function usePageTurn(tabs, active, select) {
     </>
   );
 
+  const next = tabs[index + 1];
   const controls = (
     <div className="book-folio">
+      {next && <button type="button" onClick={() => turn(next.id)} aria-label={`Flip to ${next.label}`}>
+        {next.label} <span aria-hidden="true">→</span>
+      </button>}
       <span aria-hidden="true">
         0{index + 1} / 0{tabs.length}
       </span>

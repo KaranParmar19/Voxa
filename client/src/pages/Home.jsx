@@ -11,7 +11,7 @@ import FooterField from "../components/FooterField";
 import NotebookTurn from "../components/NotebookTurn";
 import PaperCut from "../components/PaperCut";
 import TextMotion from "../components/TextMotion";
-import TetrisScrollEffect from "../components/TetrisScrollEffect";
+import SessionProof from "../components/SessionProof";
 import Logo from "../components/Logo";
 import { useSmoothScroll } from "../context/SmoothScrollContext";
 import {
@@ -1566,7 +1566,9 @@ export default function Home() {
     handleTabSelect(tabId);
     const preview = document.getElementById("room-preview");
     if (preview) {
-      scrollTo(preview, { offset: -24 });
+      // The preview itself can be hidden at the end of the sticky page turn.
+      const spread = preview.closest(".notebook-turn-stage:not([data-reduced=true])");
+      scrollTo(spread || preview, { offset: spread ? 0 : -24 });
     }
   };
 
@@ -1852,7 +1854,7 @@ export default function Home() {
         />
         <SessionNotebook onSelect={selectToolAndScroll} />
 
-        <TetrisScrollEffect />
+        <SessionProof onTryBoard={() => selectToolAndScroll("board")} />
 
         <section className="vx-close" id="start" aria-labelledby="vx-close-title">
           <div className="wrap vx-wrap">

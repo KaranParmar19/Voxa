@@ -175,20 +175,19 @@ export default function NotebookTurn({ top, bottom }) {
 
       const isNarrow = w <= 760;
       const topOverflow = Math.max(0, topH - vh);
-      const hold = topOverflow > 0 ? 32 : Math.round(Math.min(100, vh * 0.1));
       const curlDist = isNarrow
-        ? Math.round(Math.min(420, Math.max(280, vh * 0.56)))
-        : Math.round(Math.min(620, Math.max(400, vh * 0.68)));
+        ? Math.round(Math.min(340, Math.max(190, vh * 0.4)))
+        : Math.round(Math.min(480, Math.max(260, vh * 0.5)));
 
       metrics.w = w;
       metrics.topH = topH;
       metrics.underH = underH;
       metrics.vh = vh;
-      metrics.turnStart = topOverflow + hold;
+      metrics.turnStart = topOverflow;
       metrics.curlDist = curlDist;
 
       stage.style.setProperty("--top-sticky-y", `${-topOverflow}px`);
-      topTrack.style.minHeight = `${topH + hold + curlDist}px`;
+      topTrack.style.minHeight = `${topH + curlDist}px`;
       underTrack.style.minHeight = `${underH + metrics.turnStart + curlDist}px`;
       svg.setAttribute("viewBox", `0 0 ${w} ${topH}`);
     };

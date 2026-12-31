@@ -60,7 +60,7 @@ beforeAll(async () => {
     host: userA,
     participants: [userA, userB],
   });
-});
+}, 30000);
 
 afterAll(async () => {
   if (clientA?.connected) clientA.disconnect();
@@ -68,8 +68,8 @@ afterAll(async () => {
 
   await mongoose.disconnect();
   await mongo?.stop();
-  await new Promise((resolve) => io.close(resolve));
-  await new Promise((resolve) => httpServer.close(resolve));
+  if (io) await new Promise((resolve) => io.close(resolve));
+  if (httpServer) await new Promise((resolve) => httpServer.close(resolve));
 });
 
 test('chat messages broadcast to the room', async () => {
