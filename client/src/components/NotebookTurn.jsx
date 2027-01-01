@@ -96,11 +96,11 @@ function foldSegment(poly, mx, my, nx, ny) {
 /**
  * Scroll-driven notebook page curl revealing the "Inside the room" section underneath.
  * - Pure closed-form 2D reflection geometry in a single rAF (zero filter blur, zero layout thrash).
- * - Synced directly to Lenis smooth scroll + native scroll events.
+ * - Follows native page scrolling.
  * - Respects prefers-reduced-motion and automatically reveals on keyboard focusin.
  */
-export default function NotebookTurn({ top, bottom }) {
-  const { lenis, subscribe } = useSmoothScroll();
+export default function NotebookTurn({ id, top, bottom }) {
+  const { scrollTo, subscribe } = useSmoothScroll();
   const stageRef = useRef(null);
   const topTrackRef = useRef(null);
   const topStickyRef = useRef(null);
@@ -348,11 +348,7 @@ export default function NotebookTurn({ top, bottom }) {
         stage.getBoundingClientRect().top +
         metrics.turnStart +
         metrics.curlDist;
-      if (lenis?.current) {
-        lenis.current.scrollTo(targetY, { immediate: true });
-      } else {
-        window.scrollTo({ top: targetY, behavior: "auto" });
-      }
+      scrollTo(targetY, { immediate: true });
       schedule();
     };
 
@@ -377,7 +373,6 @@ export default function NotebookTurn({ top, bottom }) {
     };
 
     const unsubScroll = subscribe(schedule);
-    window.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", onResize, { passive: true });
     underContent.addEventListener("focusin", onUnderFocus);
     motionMq?.addEventListener?.("change", onResize);
@@ -386,23 +381,14 @@ export default function NotebookTurn({ top, bottom }) {
       if (raf) cancelAnimationFrame(raf);
       ro?.disconnect();
       unsubScroll();
-      window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", onResize);
       underContent.removeEventListener("focusin", onUnderFocus);
       motionMq?.removeEventListener?.("change", onResize);
     };
-  }, [lenis, subscribe]);
+  }, [scrollTo, subscribe]);
 
   return (
-    <div className="notebook-turn-stage" ref={stageRef}>
-      <div className="notebook-turn-under-track" ref={underTrackRef}>
-        <div className="notebook-turn-under-sticky">
-          <div className="notebook-turn-under-content" ref={underContentRef}>
-            {bottom}
-          </div>
-        </div>
-      </div>
-
+    <div className="notebook-turn-stage" id={id} ref={stageRef} tabIndex={-1}>
       <div className="notebook-turn-top-track" ref={topTrackRef}>
         <div className="notebook-turn-top-sticky" ref={topStickyRef}>
           <div className="notebook-turn-top-clip" ref={topClipRef}>
@@ -491,6 +477,13 @@ export default function NotebookTurn({ top, bottom }) {
               strokeLinejoin="round"
             />
           </svg>
+        </div>
+      </div>
+      <div className="notebook-turn-under-track" ref={underTrackRef}>
+        <div className="notebook-turn-under-sticky">
+          <div className="notebook-turn-under-content" ref={underContentRef}>
+            {bottom}
+          </div>
         </div>
       </div>
     </div>

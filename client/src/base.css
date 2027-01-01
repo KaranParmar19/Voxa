@@ -119,3 +119,55 @@ html, body, * {
     animation-iteration-count: 1 !important;
   }
 }
+
+/* Modal dialogs keep their own scroll area while the page behind them stays put. */
+html:has(dialog:modal) {
+  overflow-y: hidden;
+}
+
+html {
+  scroll-padding-top: 16px;
+}
+
+.vx-scroll-progress {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 3px;
+  background: #f23b13;
+  transform: scaleX(0);
+  transform-origin: left center;
+  pointer-events: none;
+  z-index: 2147483646;
+}
+
+.vx-scroll-top {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: #0c0c0e;
+  color: #faf4ec;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(12px);
+  transition: opacity .25s ease, transform .25s ease;
+  pointer-events: none;
+  z-index: 2147483647;
+}
+
+.vx-scroll-top[data-visible="true"] {
+  visibility: visible;
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.vx-scroll-top:focus-visible {
+  outline: 3px solid #f23b13;
+  outline-offset: 3px;
+}

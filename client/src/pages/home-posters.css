@@ -3213,7 +3213,6 @@
   min-height: 0;
   max-height: 340px;
   overflow: auto;
-  overscroll-behavior: contain;
   padding: 0 5px 8px;
 }
 .bench-date { text-align: center; text-transform: uppercase; font: var(--folio); color: #6b655e; }
@@ -3748,4 +3747,11 @@ button.vx-wf-comment.is-resolved {
   .bench-layout .vx-wf-comments { display: none; }
   .bench-layout .vx-wf-card { padding: 10px; }
   .bench-layout .vx-wf-hint { display: none; }
+}
+
+/* Scroll past the demos without running their decorative loops offscreen. */
+.voxa-site [data-offscreen] *,
+.voxa-site [data-offscreen] *::before,
+.voxa-site [data-offscreen] *::after {
+  animation-play-state: paused !important;
 }

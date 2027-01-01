@@ -70,11 +70,8 @@ function StudioTour({ onClose, onLaunch }) {
     const modal = dialogRef.current;
     if (!modal) return undefined;
     if (!modal.open) modal.showModal();
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     return () => {
       if (modal.open) modal.close();
-      document.body.style.overflow = prevOverflow;
     };
   }, []);
 

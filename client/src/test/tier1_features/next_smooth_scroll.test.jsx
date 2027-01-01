@@ -1,274 +1,89 @@
-import React from "react";
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, act } from "@testing-library/react";
-
-const mockLenisInstances = [];
-
-vi.mock("lenis", () => {
-  return {
-    default: class MockLenis {
-      constructor(options) {
-        this.options = options;
-        this.progress = 0;
-        this.animatedScroll = 0;
-        this.listeners = {};
-        this.raf = vi.fn();
-        this.scrollTo = vi.fn();
-        this.stop = vi.fn();
-        this.start = vi.fn();
-        this.destroy = vi.fn();
-        mockLenisInstances.push(this);
-      }
-      on(event, cb) {
-        if (!this.listeners[event]) this.listeners[event] = [];
-        this.listeners[event].push(cb);
-      }
-      off(event, cb) {
-        if (!this.listeners[event]) return;
-        this.listeners[event] = this.listeners[event].filter((fn) => fn !== cb);
-      }
-      emit(event, payload) {
-        (this.listeners[event] || []).forEach((cb) => cb(payload));
-      }
-    },
-  };
-});
-
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter, Link } from "react-router-dom";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import NextSmoothScroll from "../../components/NextSmoothScroll";
 import { useSmoothScroll } from "../../context/SmoothScrollContext";
 
-function ScrollTriggerChild({ targetId }) {
-  const { scrollTo } = useSmoothScroll();
+function ScrollActions({ listener }) {
+  const { scrollTo, subscribe } = useSmoothScroll();
   return (
-    <button
-      type="button"
-      onClick={() => {
-        const el = document.getElementById(targetId);
-        if (el) scrollTo(el, { offset: -20 });
-      }}
-    >
-      Trigger Scroll
-    </button>
+    <>
+      <button onClick={() => scrollTo(document.getElementById("workbench"), { offset: -20 })}>Go to demo</button>
+      <button onClick={() => subscribe(listener)}>Subscribe</button>
+      <Link to="/docs">Read docs</Link>
+      <a href="#workbench">Workbench</a>
+      <section id="workbench" />
+    </>
   );
 }
 
-describe("NextSmoothScroll", () => {
-  let originalMatchMedia;
-  let originalInnerWidth;
+function renderPage(children, props = {}) {
+  return render(<MemoryRouter><NextSmoothScroll {...props}>{children}</NextSmoothScroll></MemoryRouter>);
+}
 
-  beforeEach(() => {
-    mockLenisInstances.length = 0;
-    document.body.style.overflow = "";
-    document.documentElement.style.overflow = "";
-    originalMatchMedia = window.matchMedia;
-    originalInnerWidth = window.innerWidth;
+beforeEach(() => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  vi.spyOn(window, "matchMedia").mockReturnValue({ matches: false });
+  vi.spyOn(document.documentElement, "scrollHeight", "get").mockReturnValue(1900);
+  vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(900);
+  vi.stubGlobal("scrollY", 0);
+});
 
-    window.matchMedia = vi.fn().mockImplementation((query) => ({
-      matches: false,
-      media: query,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }));
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
-    Object.defineProperty(window, "innerWidth", {
-      configurable: true,
-      writable: true,
-      value: 1280,
-    });
+it("reports native scroll and updates the progress and scroll-to-top controls", () => {
+  const listener = vi.fn();
+  renderPage(<ScrollActions listener={listener} />);
+  const progress = screen.getByTestId("smooth-scroll-progress");
+  const button = screen.getByTestId("smooth-scroll-top-btn");
+  expect(button).toHaveAttribute("tabindex", "-1");
 
-    window.scrollTo = vi.fn();
-  });
+  fireEvent.click(screen.getByText("Subscribe"));
+  window.scrollY = 500;
+  fireEvent.scroll(window);
+  expect(progress.style.transform).toBe("scaleX(0.5)");
+  expect(button).toHaveAttribute("tabindex", "0");
+  expect(listener).toHaveBeenLastCalledWith({ progress: 0.5, scroll: 500 });
 
-  afterEach(() => {
-    window.matchMedia = originalMatchMedia;
-    Object.defineProperty(window, "innerWidth", {
-      configurable: true,
-      writable: true,
-      value: originalInnerWidth,
-    });
-    document.getElementById("__lenis-css__")?.remove();
-  });
+  fireEvent.click(button);
+  expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 0, behavior: "smooth" });
+});
 
-  it("initializes Lenis with mapped duration/easing and injects/cleans up ref-counted CSS", () => {
-    const { unmount } = render(
-      <NextSmoothScroll intensity={12} easing="snappy" preventSelectors=".monaco-editor">
-        <div>Page content</div>
-      </NextSmoothScroll>
-    );
+it("leaves wheel input and fragment links to the browser", () => {
+  renderPage(<ScrollActions />);
+  const link = screen.getByText("Workbench");
+  expect(fireEvent.wheel(link, { deltaY: 120, cancelable: true })).toBe(true);
+  expect(fireEvent.click(link)).toBe(true);
+  expect(link).toHaveAttribute("href", "#workbench");
+});
 
-    expect(mockLenisInstances).toHaveLength(1);
-    const instance = mockLenisInstances[0];
-    expect(instance.options.duration).toBeCloseTo(1.2);
-    expect(instance.options.smoothWheel).toBe(true);
-    expect(typeof instance.options.easing).toBe("function");
-    expect(document.getElementById("__lenis-css__")).toBeInTheDocument();
+it("honors explicit offsets and reads the current reduced-motion preference", () => {
+  renderPage(<ScrollActions />);
+  vi.spyOn(document.getElementById("workbench"), "getBoundingClientRect").mockReturnValue({ top: 400 });
+  window.scrollY = 100;
+  window.matchMedia.mockReturnValue({ matches: true });
 
-    const matchedEl = document.createElement("div");
-    matchedEl.className = "monaco-editor";
-    expect(instance.options.prevent(matchedEl)).toBe(true);
+  fireEvent.click(screen.getByText("Go to demo"));
+  expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 480, behavior: "instant" });
+});
 
-    unmount();
-    expect(instance.destroy).toHaveBeenCalledTimes(1);
-    expect(document.getElementById("__lenis-css__")).toBeNull();
-  });
+it("resets on a committed router navigation without patching browser history", () => {
+  const originalPushState = history.pushState;
+  renderPage(<ScrollActions />);
+  window.scrollTo.mockClear();
+  act(() => screen.getByText("Read docs").click());
 
-  it("renders progress bar and scroll-to-top button overlays and drives them via Lenis scroll events", () => {
-    render(
-      <NextSmoothScroll
-        showProgress={true}
-        progressColor="#F23B13"
-        showScrollTop={true}
-        scrollTopThreshold={300}
-      >
-        <div>Long page</div>
-      </NextSmoothScroll>
-    );
+  expect(history.pushState).toBe(originalPushState);
+  expect(window.scrollTo).toHaveBeenCalledTimes(1);
+  expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "instant" });
+});
 
-    const progress = screen.getByTestId("smooth-scroll-progress");
-    const topBtn = screen.getByTestId("smooth-scroll-top-btn");
-    expect(progress).toBeInTheDocument();
-    expect(progress.style.background).toBe("rgb(242, 59, 19)");
-    expect(topBtn.style.opacity).toBe("0");
-
-    const instance = mockLenisInstances[0];
-    act(() => {
-      instance.emit("scroll", { progress: 0.5, animatedScroll: 450 });
-    });
-
-    expect(progress.style.transform).toBe("scaleX(0.5)");
-    expect(topBtn.style.opacity).toBe("1");
-
-    fireEvent.click(topBtn);
-    expect(instance.scrollTo).toHaveBeenCalledWith(0);
-  });
-
-  it("smoothly scrolls same-page anchor links when smoothAnchors is enabled", () => {
-    render(
-      <NextSmoothScroll smoothAnchors={true} anchorOffset={16}>
-        <a href="#workbench">Jump</a>
-        <a href="#workbench" data-lenis-prevent>Native</a>
-        <div id="workbench">Target</div>
-      </NextSmoothScroll>
-    );
-
-    const instance = mockLenisInstances[0];
-    const targetEl = document.getElementById("workbench");
-
-    fireEvent.click(screen.getByText("Jump"));
-    expect(instance.scrollTo).toHaveBeenCalledWith(targetEl, { offset: -16 });
-
-    instance.scrollTo.mockClear();
-    fireEvent.click(screen.getByText("Native"));
-    expect(instance.scrollTo).not.toHaveBeenCalled();
-  });
-
-  it("exposes useSmoothScroll context for programmatic scrollTo", () => {
-    render(
-      <NextSmoothScroll anchorOffset={10}>
-        <ScrollTriggerChild targetId="section-a" />
-        <section id="section-a">Section A</section>
-      </NextSmoothScroll>
-    );
-
-    const instance = mockLenisInstances[0];
-    const targetEl = document.getElementById("section-a");
-    fireEvent.click(screen.getByRole("button", { name: "Trigger Scroll" }));
-    expect(instance.scrollTo).toHaveBeenCalledWith(targetEl, { offset: -20 });
-  });
-
-  it("respects prefers-reduced-motion and disableBelow width breakpoint", () => {
-    window.matchMedia = vi.fn().mockImplementation((query) => ({
-      matches: query === "(prefers-reduced-motion: reduce)",
-      media: query,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }));
-
-    const { rerender } = render(
-      <NextSmoothScroll respectReducedMotion={true} showProgress={true}>
-        <div>Content</div>
-      </NextSmoothScroll>
-    );
-
-    expect(mockLenisInstances).toHaveLength(0);
-    expect(screen.getByTestId("smooth-scroll-progress")).toBeInTheDocument();
-
-    window.matchMedia = vi.fn().mockImplementation((query) => ({
-      matches: false,
-      media: query,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }));
-    Object.defineProperty(window, "innerWidth", {
-      configurable: true,
-      writable: true,
-      value: 600,
-    });
-
-    rerender(
-      <NextSmoothScroll respectReducedMotion={true} disableBelow={768}>
-        <div>Content</div>
-      </NextSmoothScroll>
-    );
-
-    expect(mockLenisInstances).toHaveLength(0);
-  });
-
-  it("pauses Lenis when body overflow is hidden and resumes when restored", async () => {
-    render(
-      <NextSmoothScroll>
-        <div>Modal test</div>
-      </NextSmoothScroll>
-    );
-
-    const instance = mockLenisInstances[0];
-    instance.stop.mockClear();
-    instance.start.mockClear();
-
-    await act(async () => {
-      document.body.style.overflow = "hidden";
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-    expect(instance.stop).toHaveBeenCalled();
-
-    await act(async () => {
-      document.body.style.overflow = "";
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-    expect(instance.start).toHaveBeenCalled();
-  });
-
-  it("resets scroll to top on client-side history.pushState route change", async () => {
-    render(
-      <NextSmoothScroll resetScrollOnPageChange={true}>
-        <div>Router content</div>
-      </NextSmoothScroll>
-    );
-
-    const instance = mockLenisInstances[0];
-    instance.scrollTo.mockClear();
-
-    act(() => {
-      window.history.pushState({}, "", "/docs");
-    });
-
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 30));
-    });
-
-    expect(instance.scrollTo).toHaveBeenCalledWith(0, { immediate: true });
-  });
-
-  it("disables Lenis, CSS injection, and overlays when disabled={true}", () => {
-    render(
-      <NextSmoothScroll disabled={true} showProgress={true} showScrollTop={true}>
-        <div>Room Workspace</div>
-      </NextSmoothScroll>
-    );
-
-    expect(mockLenisInstances).toHaveLength(0);
-    expect(document.getElementById("__lenis-css__")).toBeNull();
-    expect(screen.queryByTestId("smooth-scroll-progress")).toBeNull();
-    expect(screen.queryByTestId("smooth-scroll-top-btn")).toBeNull();
-  });
+it("keeps page scroll controls out of room routes", () => {
+  renderPage(<p>Room workspace</p>, { disabled: true });
+  expect(screen.getByText("Room workspace")).toBeInTheDocument();
+  expect(screen.queryByTestId("smooth-scroll-progress")).toBeNull();
+  expect(screen.queryByTestId("smooth-scroll-top-btn")).toBeNull();
 });

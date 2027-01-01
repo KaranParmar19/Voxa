@@ -162,13 +162,11 @@ export default function PaperCut() {
 
     updateFromScroll();
     const unsubScroll = subscribe(schedule);
-    window.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", schedule, { passive: true });
 
     return () => {
       if (raf) cancelAnimationFrame(raf);
       unsubScroll();
-      window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
     };
   }, [subscribe]);

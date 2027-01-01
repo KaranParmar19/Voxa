@@ -562,20 +562,6 @@ function RoomPreview({ activeTab, onTelemetryChange }) {
     }
   };
 
-  // Let inner scrollable panes (code editor, chat log) consume wheel events
-  // only while they actually have room to scroll in that direction; otherwise
-  // let the event bubble cleanly to Lenis so the book never traps page scroll.
-  const handleInnerWheel = (event) => {
-    const el = event.currentTarget;
-    if (!el || el.scrollHeight <= el.clientHeight + 2) return;
-    const scrollingDown = event.deltaY > 0;
-    const atTop = el.scrollTop <= 1;
-    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
-    if ((scrollingDown && !atBottom) || (!scrollingDown && !atTop)) {
-      event.stopPropagation();
-    }
-  };
-
   const sendChatMessage = (rawText) => {
     const clean = rawText.trim();
     if (!clean) return;
@@ -1046,7 +1032,6 @@ function RoomPreview({ activeTab, onTelemetryChange }) {
               }
               onKeyDown={handleCodeKeyDown}
               onScroll={handleCodeScroll}
-              onWheel={handleInnerWheel}
               spellCheck={false}
               autoCapitalize="off"
               autoComplete="off"
@@ -1099,7 +1084,6 @@ function RoomPreview({ activeTab, onTelemetryChange }) {
             role="log"
             aria-label="Room conversation"
             ref={threadRef}
-            onWheel={handleInnerWheel}
           >
             <div className="bench-date">
               <span /> Room thread <span />
@@ -1502,6 +1486,7 @@ export default function Home() {
     messages: 3,
     file: "architecture.ts",
   });
+  const siteRef = useRef(null);
   const footerRef = useRef(null);
   const copyTimerRef = useRef(null);
 
@@ -1518,12 +1503,16 @@ export default function Home() {
 
   useEffect(() => {
     if (typeof IntersectionObserver === "undefined") return;
-    const footer = footerRef.current;
-    if (!footer) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      footer.toggleAttribute("data-visible", entry.isIntersecting);
+    const site = siteRef.current;
+    if (!site) return;
+    const observer = new IntersectionObserver((entries) => {
+      for (const { target, isIntersecting } of entries) {
+        target.toggleAttribute("data-offscreen", !isIntersecting);
+        if (target === footerRef.current) target.toggleAttribute("data-visible", isIntersecting);
+      }
     });
-    observer.observe(footer);
+    site.querySelectorAll(".vx-atlas, .vx-workbench, .runner-portal-stage, .vx-footer")
+      .forEach((section) => observer.observe(section));
     return () => observer.disconnect();
   }, []);
 
@@ -1575,6 +1564,7 @@ export default function Home() {
 
   return (
     <div
+      ref={siteRef}
       className="voxa-site"
       style={{
         background: "#FAF4EC",
@@ -1642,8 +1632,9 @@ export default function Home() {
         </RoomAnatomy>
 
         <NotebookTurn
+          id="the-room"
           top={
-            <section className="vx-sheet vx-workbench" id="the-room" aria-labelledby="vx-demo-title">
+            <section className="vx-sheet vx-workbench" aria-labelledby="vx-demo-title">
           <div className="wrap vx-wrap">
             <div className="bench-layout" id="room-preview" data-tool={activeTab}>
               <div className="bench-menu">

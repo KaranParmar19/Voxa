@@ -75,32 +75,7 @@ function SmoothScrollShell({ children }) {
     location.pathname.startsWith('/join/');
 
   return (
-    <NextSmoothScroll
-      disabled={isRoomWorkspace}
-      intensity={location.pathname === '/' ? 6.5 : 10}
-      easing="default"
-      orientation="vertical"
-      wheelMultiplier={1}
-      touchMultiplier={1}
-      smoothTouch={false}
-      respectReducedMotion={true}
-      resetScrollOnPageChange={true}
-      smoothAnchors={true}
-      anchorOffset={16}
-      preventSelectors="dialog, .studio-tour-card, .desk-dialog, .chat-scroll, .chat-messages-scroll, .bench-messages, .vx-code-pre, .monaco-editor, [data-lenis-prevent], [role='dialog']"
-      showProgress={true}
-      progressColor="#F23B13"
-      progressHeight={3}
-      progressPosition="top"
-      showScrollTop={true}
-      scrollTopThreshold={420}
-      scrollTopCorner="bottom-right"
-      scrollTopColor="#0C0C0E"
-      scrollTopIconColor="#FAF4EC"
-      scrollTopSize={46}
-      scrollTopRadius={12}
-      scrollTopOffset={24}
-    >
+    <NextSmoothScroll disabled={isRoomWorkspace}>
       {children}
       <RoamingVoxaBuddy />
     </NextSmoothScroll>
