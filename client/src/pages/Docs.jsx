@@ -6,6 +6,7 @@ import {
   Container,
   Copy,
   Database,
+  ExternalLink,
   Headphones,
   Keyboard,
   Layers,
@@ -176,20 +177,11 @@ const room = await response.json(); // { roomId: "AB12CD", ... }`,
     id: "architecture",
     label: "System architecture",
     icon: Network,
-    intro: "Voxa separates static edge delivery from stateful real-time synchronization. A single room ID ties together the Fabric.js canvas, Yjs document state, Socket.IO room channel, and WebRTC voice mesh.",
-    figure: {
-      src: "/docs/architecture.svg",
-      width: 920,
-      height: 380,
-      chrome: "voxa / runtime-topology.svg",
-      diagram: true,
-      alt: "Voxa runtime architecture diagram showing React 19 browser client connected through Cloudflare Workers static assets to a Node 22 Express and Socket.IO server backed by MongoDB Atlas, Google OAuth 2.0, Cloudflare Turnstile, and Wandbox",
-      captionTitle: "Runtime topology.",
-      caption: "Static assets serve from Cloudflare Workers edge; REST APIs, Socket.IO rooms, and WebRTC signaling run on Node 22 with MongoDB Atlas persistence.",
-    },
+    intro: "Voxa separates static edge delivery from stateful real-time synchronization. A single room ID ties together the Fabric.js canvas, Yjs document state, Socket.IO room channel, and WebRTC voice mesh. Switch focus layers below to trace each runtime path.",
+    interactiveArchitecture: true,
     flowCards: [
       ["01 · CLIENT LAYER", "Off-React canvas & split bundles", "Fabric.js canvas mutations run on direct refs and a dual 2D pencil overlay so drawing never triggers React re-renders. Room and Monaco submodules split via Vite manualChunks for fast edge loads."],
-      ["02 · EDGE LAYER", "Cloudflare Workers static assets", "Serves the Vite SPA globally with SPA fallback routing, Cross-Origin-Opener-Policy headers for OAuth, and optional Turnstile verification before auth requests reach the origin."],
+      ["02 · EDGE LAYER", "Cloudflare Workers + Keepalive", "Serves the Vite SPA globally with SPA fallback routing, Cross-Origin-Opener-Policy headers for OAuth, optional Turnstile checks, and a */10 Cron worker pinging /api/health to keep the backend warm."],
       ["03 · REALTIME ORIGIN", "Express 5 + Socket.IO relay", "Authenticates every WebSocket handshake with JWT, isolates traffic by room ID, routes volatile cursor updates, and relays SDP/ICE signaling without carrying voice audio."],
       ["04 · DURABLE STATE", "MongoDB Atlas + TTL collections", "Persists whiteboard objects, binary Yjs snapshots, normalized chat history, atomic invite counts, and 60-second SHA-256 OAuth codes with compound indexes."],
     ],
@@ -211,7 +203,7 @@ const room = await response.json(); // { roomId: "AB12CD", ... }`,
     parts: [
       ["Binary delta relay", "Monaco binds to a shared Y.Text named monaco. Local edits emit Uint8Array deltas over yjs-update; incoming deltas apply with origin 'remote' so listeners never echo updates back to the server."],
       ["Snapshot recovery", "The server merges incoming deltas into an in-memory room Y.Doc and persists debounced binary snapshots to Room.codeState (Buffer). Reconnecting peers receive the full document state on join."],
-      ["Synchronized code execution", "The Code tab executes C++ snippets through Wandbox's compile API and broadcasts stdout/stderr output to every participant in the room."],
+      ["Synchronized code execution", "The Code tab runs C++, Python, JavaScript, Rust, and Go snippets against Wandbox with live compiler resolution and retry recovery, falls back to an isolated browser Worker sandbox for JavaScript when remote rate limits hit, and broadcasts stdout, stderr, and execution timing to the room."],
     ],
     figure: {
       src: "/docs/screen-split-code.png",
@@ -480,6 +472,352 @@ function CopyTokenButton({ value }) {
   );
 }
 
+const ARCH_VIEWS = [
+  {
+    id: "all",
+    label: "Full topology",
+    summary: "Complete production layout: Cloudflare Workers serves static assets and runs the 10-minute health keepalive, Node 22 handles REST and Socket.IO state with MongoDB Atlas, and peers stream audio directly over WebRTC.",
+    active: ["clientA", "clientB", "edge", "server", "keepalive", "mongo", "external", "edgeLink", "apiLink", "peerSignal", "p2pVoice", "keepaliveLink", "mongoLink", "extLink"],
+  },
+  {
+    id: "sync",
+    label: "Realtime sync",
+    summary: "Canvas strokes, binary Yjs CRDT deltas, volatile cursors, and clientId-deduplicated chat flow from Client A through Express 5 + Socket.IO into MongoDB Atlas and fan out to Client B in the same room.",
+    active: ["clientA", "clientB", "server", "mongo", "apiLink", "peerSignal", "mongoLink"],
+  },
+  {
+    id: "auth",
+    label: "Auth & OAuth",
+    summary: "Cloudflare Edge delivers the SPA with COOP headers; Express verifies Turnstile and Google OAuth 2.0 via HMAC-SHA256 state, stores a 60-second SHA-256 AuthCode in MongoDB, and exchanges it once for a 30-day JWT.",
+    active: ["clientA", "edge", "server", "mongo", "external", "edgeLink", "apiLink", "mongoLink", "extLink"],
+  },
+  {
+    id: "voice",
+    label: "P2P voice & code",
+    summary: "Socket.IO exchanges SDP/ICE signaling between Client A and Client B, then encrypted Opus audio travels directly browser-to-browser with zero server media hop. Code runs hit Wandbox or the browser JS sandbox.",
+    active: ["clientA", "clientB", "server", "external", "apiLink", "peerSignal", "p2pVoice", "extLink"],
+  },
+];
+
+function ArchitectureDiagram() {
+  const [viewId, setViewId] = useState("all");
+  const current = ARCH_VIEWS.find((item) => item.id === viewId) || ARCH_VIEWS[0];
+  const dim = (key) => (current.active.includes(key) ? 1 : 0.22);
+
+  return (
+    <figure className="docs-figure docs-arch-figure">
+      <div className="docs-figure-chrome">
+        <span className="docs-figure-dots" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+        <span>voxa / system-architecture.svg</span>
+        <a
+          className="docs-arch-open"
+          href="/docs/architecture.svg"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Open SVG <ExternalLink size={12} aria-hidden="true" />
+        </a>
+      </div>
+
+      <div className="docs-arch-toolbar" role="group" aria-label="Highlight system architecture data flow">
+        {ARCH_VIEWS.map((view) => (
+          <button
+            key={view.id}
+            type="button"
+            className="docs-arch-tab"
+            aria-pressed={viewId === view.id}
+            onClick={() => setViewId(view.id)}
+          >
+            {view.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="docs-figure-media is-diagram">
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 1040 540"
+          width="1040"
+          height="540"
+          className="docs-arch-svg"
+          role="img"
+          aria-labelledby="docs-arch-title docs-arch-desc"
+        >
+          <title id="docs-arch-title">Voxa Studio System Architecture Diagram</title>
+          <desc id="docs-arch-desc">
+            Interactive architecture diagram showing Browser Client A and Peer Browser B communicating over direct P2P WebRTC voice and Socket.IO to a Node 22 Express 5 server backed by MongoDB Atlas, Cloudflare Workers static edge, Cloudflare Cron keepalive, Google OAuth 2.0, Turnstile, and Wandbox compilers.
+          </desc>
+
+          <defs>
+            <marker id="docs-arrow-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 1 1 L 9 5 L 1 9 z" fill="#0C0C0E" />
+            </marker>
+            <marker id="docs-arrow-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 1 1 L 9 5 L 1 9 z" fill="#B62B0E" />
+            </marker>
+            <marker id="docs-arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 1 1 L 9 5 L 1 9 z" fill="#1E3A8A" />
+            </marker>
+          </defs>
+
+          <rect width="1040" height="540" rx="14" fill="#FAF4EC" stroke="#0C0C0E" strokeWidth="2" />
+
+          <text x="28" y="34" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="13.5" fontWeight="800" fill="#0C0C0E" letterSpacing="0.06em">
+            VOXA STUDIO : SYSTEM ARCHITECTURE
+          </text>
+          <text x="1012" y="34" textAnchor="end" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="11.5" fontWeight="700" fill="#3F3B36">
+            React 19 · Express 5 · Socket.IO · Yjs · WebRTC · MongoDB Atlas · Cloudflare
+          </text>
+          <line x1="28" y1="48" x2="1012" y2="48" stroke="#0C0C0E" strokeOpacity="0.2" strokeWidth="1.5" />
+
+          {/* Browser Client A */}
+          <g transform="translate(28, 68)" opacity={dim("clientA")} style={{ transition: "opacity 160ms ease" }}>
+            <rect x="4" y="5" width="268" height="252" rx="10" fill="#0C0C0E" />
+            <rect x="0" y="0" width="268" height="252" rx="10" fill="#FFFFFF" stroke="#0C0C0E" strokeWidth="2" />
+            <rect x="0" y="0" width="268" height="34" rx="8" fill="#0C0C0E" />
+            <rect x="0" y="24" width="268" height="10" fill="#0C0C0E" />
+            <text x="14" y="22" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="12" fontWeight="800" fill="#FAF4EC">
+              BROWSER CLIENT A (REACT 19 + VITE)
+            </text>
+
+            <rect x="14" y="46" width="240" height="40" rx="6" fill="#FFE600" stroke="#0C0C0E" strokeWidth="1.5" />
+            <text x="24" y="63" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="12" fontWeight="800" fill="#0C0C0E">
+              Fabric.js Infinite Whiteboard
+            </text>
+            <text x="24" y="78" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10" fill="#0C0C0E">
+              Off-React refs + dual 2D ink overlay
+            </text>
+
+            <rect x="14" y="96" width="240" height="40" rx="6" fill="#FAF4EC" stroke="#0C0C0E" strokeWidth="1.5" />
+            <text x="24" y="113" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="12" fontWeight="800" fill="#0C0C0E">
+              Monaco Editor + Yjs CRDT
+            </text>
+            <text x="24" y="128" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10" fill="#3F3B36">
+              manualChunks split · binary delta sync
+            </text>
+
+            <rect x="14" y="146" width="240" height="40" rx="6" fill="#FAF4EC" stroke="#0C0C0E" strokeWidth="1.5" />
+            <text x="24" y="163" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="12" fontWeight="800" fill="#0C0C0E">
+              Room Chat &amp; Object Threads
+            </text>
+            <text x="24" y="178" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10" fill="#3F3B36">
+              clientId retry deduplication · pins
+            </text>
+
+            <rect x="14" y="196" width="240" height="42" rx="6" fill="#B62B0E" stroke="#0C0C0E" strokeWidth="1.5" />
+            <text x="24" y="214" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="12" fontWeight="800" fill="#FAF4EC">
+              WebRTC Voice Mesh (simple-peer)
+            </text>
+            <text x="24" y="229" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10" fill="#FAF4EC">
+              Opus P2P audio · speaking detection
+            </text>
+          </g>
+
+          {/* Browser Client B */}
+          <g transform="translate(28, 376)" opacity={dim("clientB")} style={{ transition: "opacity 160ms ease" }}>
+            <rect x="3" y="4" width="268" height="96" rx="10" fill="#0C0C0E" />
+            <rect x="0" y="0" width="268" height="96" rx="10" fill="#FFFFFF" stroke="#0C0C0E" strokeWidth="2" />
+            <rect x="0" y="0" width="268" height="30" rx="8" fill="#1E3A8A" />
+            <rect x="0" y="20" width="268" height="10" fill="#1E3A8A" />
+            <text x="14" y="20" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="11.5" fontWeight="800" fill="#FAF4EC">
+              BROWSER CLIENT B (ROOM PEER)
+            </text>
+            <text x="14" y="50" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="11.5" fontWeight="700" fill="#0C0C0E">
+              Same room ID · Editor or Viewer role
+            </text>
+            <text x="14" y="68" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10" fill="#3F3B36">
+              Receives live canvas, Yjs deltas, chat
+            </text>
+            <text x="14" y="83" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10" fill="#B62B0E" fontWeight="700">
+              Direct encrypted WebRTC audio stream
+            </text>
+          </g>
+
+          {/* Direct P2P Voice Link */}
+          <g opacity={dim("p2pVoice")} style={{ transition: "opacity 160ms ease" }}>
+            <line x1="162" y1="325" x2="162" y2="371" stroke="#B62B0E" strokeWidth="2.4" strokeDasharray="5 3" markerStart="url(#docs-arrow-red)" markerEnd="url(#docs-arrow-red)" />
+            <rect x="74" y="338" width="176" height="22" rx="11" fill="#FAF4EC" stroke="#B62B0E" strokeWidth="1.5" />
+            <text x="162" y="353" textAnchor="middle" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10" fontWeight="800" fill="#B62B0E">
+              DIRECT P2P AUDIO (NO SERVER)
+            </text>
+          </g>
+
+          {/* Cloudflare Workers Edge */}
+          <g transform="translate(366, 68)" opacity={dim("edge")} style={{ transition: "opacity 160ms ease" }}>
+            <rect x="3" y="4" width="314" height="68" rx="10" fill="#0C0C0E" />
+            <rect x="0" y="0" width="314" height="68" rx="10" fill="#FFE600" stroke="#0C0C0E" strokeWidth="2" />
+            <text x="14" y="23" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="12" fontWeight="800" fill="#0C0C0E">
+              CLOUDFLARE WORKERS (STATIC EDGE)
+            </text>
+            <text x="14" y="41" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10.5" fontWeight="700" fill="#0C0C0E">
+              voxa.kp5336464.workers.dev · SPA fallback
+            </text>
+            <text x="14" y="57" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10" fill="#2A2723">
+              Split Vite assets · COOP headers · Turnstile
+            </text>
+          </g>
+
+          {/* Node 22 Server */}
+          <g transform="translate(366, 162)" opacity={dim("server")} style={{ transition: "opacity 160ms ease" }}>
+            <rect x="4" y="5" width="314" height="214" rx="10" fill="#0C0C0E" />
+            <rect x="0" y="0" width="314" height="214" rx="10" fill="#0C0C0E" stroke="#0C0C0E" strokeWidth="2" />
+            <text x="14" y="24" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="12.5" fontWeight="800" fill="#FFE600">
+              API &amp; REALTIME SERVER (NODE 22)
+            </text>
+            <text x="14" y="41" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10" fill="#FAF4EC">
+              Express 5 · Socket.IO v4 · Non-root Docker / Render
+            </text>
+            <line x1="14" y1="52" x2="300" y2="52" stroke="#FAF4EC" strokeOpacity="0.22" strokeWidth="1" />
+
+            <text x="14" y="72" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="11.5" fontWeight="700" fill="#FAF4EC">
+              1. Edge &amp; API Security
+            </text>
+            <text x="24" y="88" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10" fill="#FFE600">
+              Helmet · CF-Connecting-IP rate limits · SVG block
+            </text>
+
+            <text x="14" y="112" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="11.5" fontWeight="700" fill="#FAF4EC">
+              2. Auth &amp; Zero-Token-in-URL OAuth
+            </text>
+            <text x="24" y="128" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10" fill="#FFE600">
+              JWT · HMAC state · SHA-256 60s atomic code
+            </text>
+
+            <text x="14" y="152" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="11.5" fontWeight="700" fill="#FAF4EC">
+              3. Room Relay &amp; Role Guards
+            </text>
+            <text x="24" y="168" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10" fill="#FAF4EC">
+              Board mutations · Yjs deltas · volatile cursors
+            </text>
+
+            <text x="14" y="192" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="11.5" fontWeight="700" fill="#FAF4EC">
+              4. WebRTC Signaling &amp; Observability
+            </text>
+            <text x="24" y="206" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10" fill="#FAF4EC">
+              SDP/ICE relay · /api/health · Bearer /metrics
+            </text>
+          </g>
+
+          {/* Cloudflare Keepalive Worker */}
+          <g transform="translate(366, 404)" opacity={dim("keepalive")} style={{ transition: "opacity 160ms ease" }}>
+            <rect x="3" y="4" width="314" height="68" rx="10" fill="#0C0C0E" />
+            <rect x="0" y="0" width="314" height="68" rx="10" fill="#FFFFFF" stroke="#0C0C0E" strokeWidth="2" />
+            <text x="14" y="23" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="11.5" fontWeight="800" fill="#0C0C0E">
+              CLOUDFLARE CRON KEEPALIVE WORKER
+            </text>
+            <text x="14" y="41" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10.5" fontWeight="700" fill="#B62B0E">
+              voxa-keepalive · Cron */10 * * * *
+            </text>
+            <text x="14" y="57" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10" fill="#3F3B36">
+              Pings GET /api/health to prevent cold starts
+            </text>
+          </g>
+
+          {/* MongoDB Atlas */}
+          <g transform="translate(750, 68)" opacity={dim("mongo")} style={{ transition: "opacity 160ms ease" }}>
+            <rect x="4" y="5" width="262" height="196" rx="10" fill="#0C0C0E" />
+            <rect x="0" y="0" width="262" height="196" rx="10" fill="#FFFFFF" stroke="#0C0C0E" strokeWidth="2" />
+            <rect x="0" y="0" width="262" height="34" rx="8" fill="#B62B0E" />
+            <rect x="0" y="24" width="262" height="10" fill="#B62B0E" />
+            <text x="14" y="22" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="12" fontWeight="800" fill="#FAF4EC">
+              MONGODB ATLAS (MONGOOSE)
+            </text>
+
+            <text x="14" y="55" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10.5" fontWeight="700" fill="#0C0C0E">Rooms</text>
+            <text x="94" y="55" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="10.5" fill="#3F3B36">Board objects, Yjs Buffer</text>
+
+            <text x="14" y="81" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10.5" fontWeight="700" fill="#0C0C0E">Messages</text>
+            <text x="94" y="81" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="10.5" fill="#3F3B36">Cursor idx + clientId</text>
+
+            <text x="14" y="107" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10.5" fontWeight="700" fill="#0C0C0E">AuthCodes</text>
+            <text x="94" y="107" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="10.5" fill="#3F3B36">SHA-256 + 60s TTL</text>
+
+            <text x="14" y="133" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10.5" fontWeight="700" fill="#0C0C0E">Invites</text>
+            <text x="94" y="133" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="10.5" fill="#3F3B36">Role scope + atomic cap</text>
+
+            <text x="14" y="159" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10.5" fontWeight="700" fill="#0C0C0E">Users</text>
+            <text x="94" y="159" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="10.5" fill="#3F3B36">bcrypt + Google ID</text>
+
+            <text x="14" y="184" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="9.5" fontWeight="700" fill="#14532D">
+              Unique partial index blocks duplicate chat
+            </text>
+          </g>
+
+          {/* External Providers */}
+          <g transform="translate(750, 290)" opacity={dim("external")} style={{ transition: "opacity 160ms ease" }}>
+            <rect x="3" y="4" width="262" height="182" rx="10" fill="#0C0C0E" />
+            <rect x="0" y="0" width="262" height="182" rx="10" fill="#FAF4EC" stroke="#0C0C0E" strokeWidth="2" />
+            <rect x="0" y="0" width="262" height="32" rx="8" fill="#0C0C0E" />
+            <rect x="0" y="22" width="262" height="10" fill="#0C0C0E" />
+            <text x="14" y="21" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="11.5" fontWeight="800" fill="#FAF4EC">
+              EXTERNAL PROVIDERS
+            </text>
+
+            <rect x="12" y="44" width="238" height="38" rx="6" fill="#FFFFFF" stroke="#0C0C0E" strokeWidth="1.3" />
+            <text x="22" y="60" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="11.5" fontWeight="800" fill="#0C0C0E">Google OAuth 2.0 + GIS</text>
+            <text x="22" y="74" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="9.5" fill="#3F3B36">Identity sign-in &amp; token verify</text>
+
+            <rect x="12" y="90" width="238" height="38" rx="6" fill="#FFFFFF" stroke="#0C0C0E" strokeWidth="1.3" />
+            <text x="22" y="106" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="11.5" fontWeight="800" fill="#0C0C0E">Cloudflare Turnstile</text>
+            <text x="22" y="120" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="9.5" fill="#3F3B36">Fail-closed Siteverify on auth</text>
+
+            <rect x="12" y="136" width="238" height="36" rx="6" fill="#FFFFFF" stroke="#0C0C0E" strokeWidth="1.3" />
+            <text x="22" y="152" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="11.5" fontWeight="800" fill="#0C0C0E">Wandbox Remote Compilers</text>
+            <text x="22" y="165" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="9.5" fill="#3F3B36">C++, Python, JS, Rust, Go runs</text>
+          </g>
+
+          {/* Arrows */}
+          <g opacity={dim("edgeLink")} style={{ transition: "opacity 160ms ease" }}>
+            <line x1="364" y1="102" x2="302" y2="102" stroke="#0C0C0E" strokeWidth="2" markerEnd="url(#docs-arrow-ink)" />
+            <text x="332" y="93" textAnchor="middle" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="9.5" fontWeight="700" fill="#0C0C0E">HTTPS</text>
+          </g>
+
+          <g opacity={dim("apiLink")} style={{ transition: "opacity 160ms ease" }}>
+            <line x1="300" y1="226" x2="360" y2="226" stroke="#B62B0E" strokeWidth="2.2" markerStart="url(#docs-arrow-red)" markerEnd="url(#docs-arrow-red)" />
+            <text x="330" y="216" textAnchor="middle" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="9.5" fontWeight="800" fill="#B62B0E">REST + WS</text>
+          </g>
+
+          <g opacity={dim("peerSignal")} style={{ transition: "opacity 160ms ease" }}>
+            <path d="M 300 412 L 330 412 L 330 290 L 360 290" fill="none" stroke="#1E3A8A" strokeWidth="2" markerStart="url(#docs-arrow-blue)" markerEnd="url(#docs-arrow-blue)" />
+            <text x="330" y="426" textAnchor="middle" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="9" fontWeight="700" fill="#1E3A8A">WS + SDP</text>
+          </g>
+
+          <g opacity={dim("keepaliveLink")} style={{ transition: "opacity 160ms ease" }}>
+            <line x1="523" y1="402" x2="523" y2="382" stroke="#B62B0E" strokeWidth="2" markerEnd="url(#docs-arrow-red)" />
+            <text x="588" y="395" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="9.5" fontWeight="700" fill="#B62B0E">GET /api/health</text>
+          </g>
+
+          <g opacity={dim("mongoLink")} style={{ transition: "opacity 160ms ease" }}>
+            <line x1="684" y1="210" x2="744" y2="176" stroke="#0C0C0E" strokeWidth="2" markerStart="url(#docs-arrow-ink)" markerEnd="url(#docs-arrow-ink)" />
+            <text x="714" y="180" textAnchor="middle" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="9.5" fontWeight="700" fill="#0C0C0E">TLS Pool</text>
+          </g>
+
+          <g opacity={dim("extLink")} style={{ transition: "opacity 160ms ease" }}>
+            <line x1="684" y1="320" x2="744" y2="345" stroke="#0C0C0E" strokeWidth="2" markerStart="url(#docs-arrow-ink)" markerEnd="url(#docs-arrow-ink)" />
+            <text x="714" y="320" textAnchor="middle" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="9.5" fontWeight="700" fill="#0C0C0E">HTTPS</text>
+          </g>
+
+          <line x1="28" y1="496" x2="1012" y2="496" stroke="#0C0C0E" strokeOpacity="0.2" strokeWidth="1.5" />
+          <text x="28" y="520" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="11.5" fontWeight="600" fill="#3F3B36">
+            Socket.IO coordinates room state and SDP/ICE handshakes; voice packets travel directly between browsers over WebRTC.
+          </text>
+          <text x="1012" y="520" textAnchor="end" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="10.5" fontWeight="700" fill="#0C0C0E">
+            voxa-studio · production topology
+          </text>
+        </svg>
+      </div>
+
+      <figcaption aria-live="polite">
+        <strong>{current.label}.</strong> {current.summary}
+      </figcaption>
+    </figure>
+  );
+}
+
 function ProductFigure({ figure }) {
   return (
     <figure className="docs-figure">
@@ -616,6 +954,7 @@ export default function Docs() {
             intro,
             parts,
             figure,
+            interactiveArchitecture,
             secondaryFigure,
             flowCards,
             codeTabs,
@@ -635,6 +974,7 @@ export default function Docs() {
               </div>
               <p>{intro}</p>
 
+              {interactiveArchitecture && <ArchitectureDiagram />}
               {figure && <ProductFigure figure={figure} />}
 
               {flowCards && (

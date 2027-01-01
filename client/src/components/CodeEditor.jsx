@@ -1,85 +1,19 @@
 import '../services/localMonaco';
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import Editor from '@monaco-editor/react';
 import socket from '../services/socket';
 import useYjsSync from '../hooks/useYjsSync';
 import { captureRange, resolveRange } from '../utils/codeAnchor';
 import {
+    LANGUAGES,
+    getLanguageById,
+    isStarterTemplate,
+    executeCode,
+} from '../services/codeRunner';
+import {
     Play, Square, Terminal, ChevronDown, ChevronUp, RotateCcw,
     Copy, Check, Download, Minus, Plus, Trash2, Users, MessageSquarePlus
 } from 'lucide-react';
-
-const LANGUAGES = [
-    {
-        id: 'cpp',
-        label: 'C++',
-        runtime: 'GCC · Wandbox',
-        compiler: 'gcc-head',
-        ext: 'cpp',
-        template: `#include <iostream>
-using namespace std;
-
-int main() {
-    cout << "Hello, VOXA!" << endl;
-    return 0;
-}
-`,
-    },
-    {
-        id: 'python',
-        label: 'Python',
-        runtime: 'CPython · Wandbox',
-        compiler: 'cpython-3.12.7',
-        ext: 'py',
-        template: `def main():
-    print("Hello, VOXA!")
-
-if __name__ == "__main__":
-    main()
-`,
-    },
-    {
-        id: 'javascript',
-        label: 'JavaScript',
-        runtime: 'Node.js · Wandbox',
-        compiler: 'nodejs-20.17.0',
-        ext: 'js',
-        template: `function main() {
-    console.log("Hello, VOXA!");
-}
-
-main();
-`,
-    },
-    {
-        id: 'rust',
-        label: 'Rust',
-        runtime: 'rustc · Wandbox',
-        compiler: 'rust-head',
-        ext: 'rs',
-        template: `fn main() {
-    println!("Hello, VOXA!");
-}
-`,
-    },
-    {
-        id: 'go',
-        label: 'Go',
-        runtime: 'go · Wandbox',
-        compiler: 'go-head',
-        ext: 'go',
-        template: `package main
-
-import "fmt"
-
-func main() {
-    fmt.Println("Hello, VOXA!")
-}
-`,
-    },
-];
-
-const WANDBOX_URL = 'https://wandbox.org/api/compile.json';
 
 const readInitialFontSize = () => {
     try {
@@ -107,10 +41,11 @@ const CodeEditor = ({ roomId, userName, initialData, user, readOnly = false, isD
     const [copiedCode, setCopiedCode] = useState(false);
     const [copiedOutput, setCopiedOutput] = useState(false);
     const editorRef = useRef(null);
+    const runRef = useRef(null);
     const [mounted, setMounted] = useState(false);
     const request = useRef(null);
 
-    const activeLang = LANGUAGES.find(l => l.id === languageId) || LANGUAGES[0];
+    const activeLang = getLanguageById(languageId);
 
     useEffect(() => {
         const onPrefsChanged = () => setFontSize(readInitialFontSize());
@@ -126,11 +61,31 @@ const CodeEditor = ({ roomId, userName, initialData, user, readOnly = false, isD
         readOnly,
     });
 
-    const handleEditorMount = (editor, monaco) => {
+    const replaceEditorText = useCallback((nextText) => {
+        const editor = editorRef.current;
+        const model = editor?.getModel?.();
+        if (!model) return;
+        model.pushEditOperations([], [{
+            range: model.getFullModelRange(),
+            text: nextText,
+        }], () => null);
+    }, []);
+
+    const handleEditorMount = useCallback((editor, monaco) => {
         editorRef.current = editor;
         bindEditor(editor, monaco);
+        if (monaco?.KeyMod && monaco?.KeyCode && typeof editor.addAction === 'function') {
+            editor.addAction({
+                id: 'voxa.runCode',
+                label: 'Run Code',
+                keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],
+                run: () => {
+                    runRef.current?.();
+                },
+            });
+        }
         setMounted(true);
-    };
+    }, [bindEditor]);
 
     const target = threads?.codeJump;
     useEffect(() => {
@@ -193,10 +148,25 @@ const CodeEditor = ({ roomId, userName, initialData, user, readOnly = false, isD
     }, []);
 
     const getCurrentCode = () => {
-        if (editorRef.current) {
-            return editorRef.current.getValue();
+        const editorValue = editorRef.current?.getValue?.();
+        if (typeof editorValue === 'string' && editorValue.length > 0) {
+            return editorValue;
         }
-        return activeLang.template;
+        const sharedValue = getSharedText?.()?.toString?.();
+        if (typeof sharedValue === 'string' && sharedValue.length > 0) {
+            return sharedValue;
+        }
+        return typeof editorValue === 'string' ? editorValue : activeLang.template;
+    };
+
+    const handleLanguageChange = (nextLangId) => {
+        const nextLang = getLanguageById(nextLangId);
+        setLanguageId(nextLang.id);
+        if (!readOnly && isReady && editorRef.current && isStarterTemplate(editorRef.current.getValue())) {
+            replaceEditorText(nextLang.template);
+            setOutput('');
+            setExecTimeMs(null);
+        }
     };
 
     const discussSelection = () => {
@@ -216,6 +186,14 @@ const CodeEditor = ({ roomId, userName, initialData, user, readOnly = false, isD
 
     const handleRun = async () => {
         if (request.current || readOnly || (initialData && !isReady)) return;
+        const currentCode = getCurrentCode();
+        if (!currentCode.trim()) {
+            setShowOutput(true);
+            setExecTimeMs(null);
+            setOutput(`[warn] Editor is empty. Write ${activeLang.label} code or click "Reset to template" to insert a starter snippet.`);
+            return;
+        }
+
         const controller = new AbortController();
         request.current = controller;
         const timeout = setTimeout(() => controller.abort(), 30000);
@@ -223,41 +201,20 @@ const CodeEditor = ({ roomId, userName, initialData, user, readOnly = false, isD
         setIsRunning(true);
         setExecTimeMs(null);
         setShowOutput(true);
-        const runningMsg = 'Compiling and running...\n';
+        const runningMsg = `Running ${activeLang.label}...\n`;
         setOutput(runningMsg);
         socket.emit('code-output', { roomId, output: runningMsg, running: true });
 
         try {
-            const currentCode = getCurrentCode();
-            const res = await fetch(WANDBOX_URL, {
+            const finalOutput = await executeCode({
+                languageId: activeLang.id,
+                code: currentCode,
+                stdin: stdinInput,
                 signal: controller.signal,
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    code: currentCode,
-                    compiler: activeLang.compiler,
-                    options: '',
-                    stdin: stdinInput,
-                }),
             });
-
-            if (res.ok === false) throw new Error('Compiler returned HTTP ' + res.status);
-            const data = await res.json();
             if (request.current !== controller) return;
             controller.signal.throwIfAborted();
             const durationMs = Math.max(1, Math.round(performance.now() - startedAt));
-            let finalOutput;
-
-            if (data.compiler_error) {
-                finalOutput = `[error] Compilation Error:\n${data.compiler_error}`;
-            } else if (data.program_output !== undefined || data.program_error || data.signal) {
-                let result = data.program_output || '';
-                if (data.program_error) result += `\n[warn] Stderr:\n${data.program_error}`;
-                if (data.status !== '0' && data.signal) result += `\n[signal] Signal: ${data.signal}`;
-                finalOutput = result || '(No output)';
-            } else {
-                finalOutput = '[error] Unexpected response';
-            }
 
             setExecTimeMs(durationMs);
             setOutput(finalOutput);
@@ -267,7 +224,7 @@ const CodeEditor = ({ roomId, userName, initialData, user, readOnly = false, isD
             const durationMs = Math.max(1, Math.round(performance.now() - startedAt));
             const errMsg = controller.signal.aborted
                 ? '[error] Compiler timed out. Try again.'
-                : `[error] Network error: ${err.message}`;
+                : `[error] Execution error: ${err.message}`;
             setExecTimeMs(durationMs);
             setOutput(errMsg);
             socket.emit('code-output', { roomId, output: errMsg, running: false, durationMs });
@@ -279,6 +236,7 @@ const CodeEditor = ({ roomId, userName, initialData, user, readOnly = false, isD
             }
         }
     };
+    runRef.current = handleRun;
 
     const handleStop = () => {
         request.current?.abort();
@@ -290,15 +248,7 @@ const CodeEditor = ({ roomId, userName, initialData, user, readOnly = false, isD
     };
 
     const handleRefresh = () => {
-        if (editorRef.current) {
-            const model = editorRef.current.getModel();
-            if (model) {
-                model.pushEditOperations([], [{
-                    range: model.getFullModelRange(),
-                    text: activeLang.template,
-                }], () => null);
-            }
-        }
+        replaceEditorText(activeLang.template);
         setOutput('');
         setExecTimeMs(null);
     };
@@ -364,7 +314,7 @@ const CodeEditor = ({ roomId, userName, initialData, user, readOnly = false, isD
                             aria-label="Programming language"
                             className="studio-lang-select"
                             value={languageId}
-                            onChange={(e) => setLanguageId(e.target.value)}
+                            onChange={(e) => handleLanguageChange(e.target.value)}
                         >
                             {LANGUAGES.map(lang => (
                                 <option key={lang.id} value={lang.id}>{lang.label}</option>
@@ -471,7 +421,7 @@ const CodeEditor = ({ roomId, userName, initialData, user, readOnly = false, isD
                         <button
                             type="button"
                             className="studio-run-btn"
-                            title="Send code and standard input to Wandbox"
+                            title={`Run ${activeLang.label} code (Ctrl+Enter)`}
                             disabled={readOnly || Boolean(initialData && !isReady)}
                             onClick={handleRun}
                         >
@@ -554,10 +504,11 @@ const CodeEditor = ({ roomId, userName, initialData, user, readOnly = false, isD
 
                 {showOutput && (
                     <pre
+                        aria-live="polite"
                         className="studio-console-body"
                         data-level={output.includes('[error]') ? 'error' : output.includes('[warn]') ? 'warn' : 'info'}
                     >
-                        {output || `Run sends your ${activeLang.label} code and input to Wandbox. Output is shared with the room.`}
+                        {output || `Run (Ctrl+Enter) executes your ${activeLang.label} code and shares the output with the room.`}
                     </pre>
                 )}
             </div>

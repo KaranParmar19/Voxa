@@ -318,8 +318,8 @@ export default (io) => {
         });
 
         // Sync code execution output across users
-        socket.on('code-output', ({ roomId, output, running }) => {
-            socket.to(roomId).emit('code-output', { output, running });
+        socket.on('code-output', ({ roomId, output, running, durationMs }) => {
+            socket.to(roomId).emit('code-output', { output, running, durationMs });
         });
 
         // Sync active view (whiteboard/code) across users
