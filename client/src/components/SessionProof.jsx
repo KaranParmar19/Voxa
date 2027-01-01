@@ -157,6 +157,7 @@ export default function SessionProof({ onTryBoard }) {
   useLayoutEffect(() => {
     const root = section.current;
     const spread = root.querySelector(".proof-spread");
+    const content = spread.firstElementChild;
     const paint = makePainter(root);
     const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     let travel = 0;
@@ -184,9 +185,12 @@ export default function SessionProof({ onTryBoard }) {
     }
 
     function measure() {
-      // Let tall text, short screens and reduced motion use the same chapter
-      // buttons in normal document flow instead of pinning oversized content.
-      const fits = spread.scrollHeight <= window.innerHeight && spread.offsetHeight > 0;
+      // The sticky spread gains a min-height when pinned. Measure the content
+      // and padding so enabling the pin cannot change the fit decision.
+      const style = getComputedStyle(spread);
+      const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+      const height = content.getBoundingClientRect().height;
+      const fits = height > 0 && height + padding <= window.innerHeight;
       root.toggleAttribute("data-pinned", fits && !motion?.matches);
       travel = root.hasAttribute("data-pinned") ? root.offsetHeight - spread.offsetHeight : 0;
       if (travel > 0) update();
@@ -203,7 +207,7 @@ export default function SessionProof({ onTryBoard }) {
 
     measure();
     const resize = typeof ResizeObserver === "function" && new ResizeObserver(measure);
-    if (resize) resize.observe(spread);
+    if (resize) resize.observe(content);
     const view = typeof IntersectionObserver === "function" && new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
       if (visible) schedule();

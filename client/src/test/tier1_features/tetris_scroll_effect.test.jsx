@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import TetrisScrollEffect from "../../components/TetrisScrollEffect";
 
 describe("TetrisScrollEffect component", () => {
@@ -9,6 +9,7 @@ describe("TetrisScrollEffect component", () => {
   afterEach(() => {
     window.matchMedia = originalMatchMedia;
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("renders the sticky scroll canvas and quiet top chapter controls", () => {
@@ -49,5 +50,45 @@ describe("TetrisScrollEffect component", () => {
     unmount();
     expect(removeSpy).toHaveBeenCalledWith("scroll", expect.any(Function));
     expect(removeSpy).toHaveBeenCalledWith("resize", expect.any(Function));
+  });
+
+  it("uses the latest scroll position on re-entry and moves the rail between identical canvas frames", () => {
+    let onIntersection;
+    let frame;
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(callback) { onIntersection = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    const requestFrame = vi.fn(callback => { frame = callback; return 1; });
+    vi.stubGlobal("requestAnimationFrame", requestFrame);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(1900);
+    const { container } = render(<TetrisScrollEffect />);
+    const track = container.querySelector(".vx-tetris-track");
+    const stage = container.querySelector(".vx-tetris-sticky");
+    const fill = container.querySelector(".vx-tetris-progress-fill");
+    Object.defineProperty(stage, "clientHeight", { value: 900 });
+    track.getBoundingClientRect = () => ({ top: -980 });
+
+    fireEvent.scroll(window);
+    expect(requestFrame).not.toHaveBeenCalled();
+    act(() => {
+      onIntersection([{ isIntersecting: true }]);
+      frame();
+    });
+    expect(screen.getByRole("button", { name: /^Ready$/i })).toHaveAttribute("aria-pressed", "true");
+
+    act(() => onIntersection([{ isIntersecting: false }]));
+    track.getBoundingClientRect = () => ({ top: -530 });
+    act(() => {
+      onIntersection([{ isIntersecting: true }]);
+      frame();
+    });
+    expect(screen.getByRole("button", { name: /^Together$/i })).toHaveAttribute("aria-pressed", "true");
+    expect(fill.style.transform).toBe("scaleX(0.5300)");
+    track.getBoundingClientRect = () => ({ top: -510 });
+    fireEvent.scroll(window);
+    act(() => frame());
+    expect(fill.style.transform).toBe("scaleX(0.5100)");
   });
 });

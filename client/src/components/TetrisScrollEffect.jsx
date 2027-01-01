@@ -10,7 +10,7 @@ import "./tetris-scroll-effect.css";
  *   • Gravity- and support-aware falling schedule with row-merge seam closure
  *   • Three lowkey Swiss editorial spreads (Before -> Together -> Ready)
  *     rendered once to HiDPI offscreen canvases (zero per-frame text redraws)
- *   • Framerate-independent damped 60fps RAF loop that sleeps at 0% idle CPU
+ *   • One paint per scroll frame while the reveal is near the viewport
  *   • Top-anchored quiet chapter index clear of bottom-roaming UI elements
  * ══════════════════════════════════════════════════════════════════════════════ */
 
@@ -980,19 +980,17 @@ function paintMaskedTransition({
   if (cells.length === 0) return;
 
   const configuredGap = effectiveGapPx(gap, grid.cellSize);
-  const bw = Math.max(1, Math.round(width * dpr));
-  const bh = Math.max(1, Math.round(height * dpr));
-
-  ensureBuffer(buffers.mask, width, height, dpr);
-  ensureBuffer(buffers.layer, width, height, dpr);
-  ensureBuffer(buffers.gapLayer, width, height, dpr);
-
-  const mctx = buffers.mask.getContext("2d");
-  const lctx = buffers.layer.getContext("2d");
-  const gctx = buffers.gapLayer.getContext("2d");
-  if (!mctx || !lctx || !gctx) return;
-
   if (animation.closing && configuredGap > 0) {
+    const bw = Math.max(1, Math.round(width * dpr));
+    const bh = Math.max(1, Math.round(height * dpr));
+    ensureBuffer(buffers.mask, width, height, dpr);
+    ensureBuffer(buffers.layer, width, height, dpr);
+    ensureBuffer(buffers.gapLayer, width, height, dpr);
+    const mctx = buffers.mask.getContext("2d");
+    const lctx = buffers.layer.getContext("2d");
+    const gctx = buffers.gapLayer.getContext("2d");
+    if (!mctx || !lctx || !gctx) return;
+
     const closeVisual = gapCloseVisual(configuredGap, animation.closeProgress, dpr);
     const maxSafeGapDev = Math.max(
       MIN_SAFE_GAP_DEVICE_PX,
@@ -1048,14 +1046,9 @@ function paintMaskedTransition({
   const mergedRows =
     !seamless && rowMerge ? mergedRowsFromSettled(schedule, animation.poses, grid) : null;
 
-  mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  mctx.clearRect(0, 0, width, height);
-  mctx.fillStyle = "#ffffff";
-
+  // Clip the incoming slide in place instead of compositing two full-size buffers.
   ctx.save();
   ctx.beginPath();
-  ctx.rect(0, 0, width, height);
-  ctx.clip();
   if (!seamless) {
     ctx.fillStyle = gapColor;
   }
@@ -1079,13 +1072,13 @@ function paintMaskedTransition({
       ctx.fillRect(x0, y0, cw, ch);
     }
     if (seamless) {
-      mctx.fillRect(x0, y0, cw + 1 / dpr, ch + 1 / dpr);
+      ctx.rect(x0, y0, cw + 1 / dpr, ch + 1 / dpr);
     } else {
       const ix0 = snapEdge(rect.x + inset, dpr);
       const iy0 = snapEdge(rect.y + inset, dpr);
       const ix1 = snapEdge(rect.x + rect.size - inset, dpr);
       const iy1 = snapEdge(rect.y + rect.size - inset, dpr);
-      mctx.fillRect(ix0, iy0, Math.max(0, ix1 - ix0), Math.max(0, iy1 - iy0));
+      ctx.rect(ix0, iy0, Math.max(0, ix1 - ix0), Math.max(0, iy1 - iy0));
     }
   }
 
@@ -1117,19 +1110,13 @@ function paintMaskedTransition({
       if (rh <= 0) continue;
       const joinsNext = mergedComplete || (row < mergedRows.length - 1 && mergedRows[row + 1] === 1);
       if (joinsNext || atBottom) rh += 1 / dpr;
-      mctx.fillRect(0, y0, width, rh);
+      ctx.rect(0, y0, width, rh);
     }
   }
 
+  ctx.clip();
+  ctx.drawImage(incomingSlide, 0, 0, width, height);
   ctx.restore();
-
-  lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  lctx.clearRect(0, 0, width, height);
-  lctx.drawImage(incomingSlide, 0, 0, width, height);
-  lctx.globalCompositeOperation = "destination-in";
-  lctx.drawImage(buffers.mask, 0, 0, width, height);
-  lctx.globalCompositeOperation = "source-over";
-  ctx.drawImage(buffers.layer, 0, 0, width, height);
 }
 
 // ── Vector Drawing Helpers (Lowkey Editorial Craft) ───────────────────────────
@@ -1809,6 +1796,7 @@ export default function TetrisScrollEffect({
   const [shuffling, setShuffling] = useState(false);
   const activeStageRef = useRef(0);
   const shuffleRafRef = useRef(0);
+  const shuffleStartY = useRef(0);
 
   const engineRef = useRef(null);
   const getEngine = useCallback(() => {
@@ -1834,13 +1822,6 @@ export default function TetrisScrollEffect({
     }
     return engineRef.current;
   }, []);
-
-  const scrollStateRef = useRef({
-    target: 0,
-    display: 0,
-    rafId: 0,
-    inView: true,
-  });
 
   const getCachedSchedule = useCallback(
     (grid, salt) => {
@@ -1875,7 +1856,11 @@ export default function TetrisScrollEffect({
   );
 
   const paintAtProgress = useCallback(
-    (progress, force = false) => {
+    (progress) => {
+      if (progressBarRef.current) {
+        progressBarRef.current.style.transform = `scaleX(${clamp(progress, 0, 1).toFixed(4)})`;
+      }
+
       const canvas = canvasRef.current;
       const eng = getEngine();
       if (!canvas || !eng) return 0;
@@ -1907,7 +1892,7 @@ export default function TetrisScrollEffect({
       );
       const paintKey = `${width}x${height}@${dpr}|${sample.pass}|${token}`;
 
-      if (!force && eng.lastPaintKey === paintKey) return sample.stageIndex;
+      if (eng.lastPaintKey === paintKey) return sample.stageIndex;
       eng.lastPaintKey = paintKey;
 
       const animation = sampleAnimation(
@@ -1933,10 +1918,6 @@ export default function TetrisScrollEffect({
         buffers: eng.buffers,
       });
 
-      if (progressBarRef.current) {
-        progressBarRef.current.style.transform = `scaleX(${clamp(progress, 0, 1).toFixed(4)})`;
-      }
-
       return sample.stageIndex;
     },
     [columns, gap, rowMerge, getCachedSchedule, getEngine]
@@ -1961,6 +1942,9 @@ export default function TetrisScrollEffect({
     if (!section || !stage || !canvas || !eng) return undefined;
 
     let cancelled = false;
+    let inView = typeof IntersectionObserver === "undefined";
+    let frame = 0;
+    let needsSize = true;
 
     const syncCanvasSize = () => {
       const rect = stage.getBoundingClientRect();
@@ -1984,52 +1968,45 @@ export default function TetrisScrollEffect({
       }
     };
 
-    // Scroll already supplies eased positions. Paint the newest one once per frame.
-    const step = () => {
-      const st = scrollStateRef.current;
-      st.rafId = 0;
-      if (cancelled || !st.inView) return;
-      st.display = st.target;
-      syncStage(paintAtProgress(st.display));
+    const scheduleFrame = () => {
+      if (!inView || frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        if (needsSize) {
+          syncCanvasSize();
+          needsSize = false;
+        }
+        if (!shuffleRafRef.current) {
+          syncStage(paintAtProgress(measureSectionProgress()));
+        }
+      });
     };
 
-    const scheduleFrame = () => {
-      const st = scrollStateRef.current;
-      if (!st.inView || st.rafId) return;
-      st.rafId = window.requestAnimationFrame(step);
+    const cancelShuffle = () => {
+      if (!shuffleRafRef.current) return;
+      window.cancelAnimationFrame(shuffleRafRef.current);
+      shuffleRafRef.current = 0;
+      setShuffling(false);
     };
 
     const onScroll = () => {
-      const next = measureSectionProgress();
-      const st = scrollStateRef.current;
-      if (Math.abs(next - st.target) < 0.0002) return;
-      st.target = next;
+      cancelShuffle();
       scheduleFrame();
     };
 
     const onResize = () => {
-      syncCanvasSize();
-      const next = measureSectionProgress();
-      scrollStateRef.current.target = next;
-      scrollStateRef.current.display = next;
-      syncStage(paintAtProgress(next, true));
+      needsSize = true;
+      scheduleFrame();
     };
 
-    syncCanvasSize();
-    const initialProgress = measureSectionProgress();
-    scrollStateRef.current.target = initialProgress;
-    scrollStateRef.current.display = initialProgress;
-    paintAtProgress(initialProgress, true);
-    if (initialProgress > 0) {
-      scheduleFrame();
-    }
+    scheduleFrame();
 
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(() => {
         if (cancelled || !engineRef.current) return;
         engineRef.current.slidesDirty = true;
         engineRef.current.lastPaintKey = "";
-        paintAtProgress(scrollStateRef.current.display, true);
+        scheduleFrame();
       });
     }
 
@@ -2041,16 +2018,13 @@ export default function TetrisScrollEffect({
       typeof IntersectionObserver !== "undefined"
         ? new IntersectionObserver(
             ([entry]) => {
-              const visible = Boolean(entry?.isIntersecting);
-              scrollStateRef.current.inView = visible;
-              if (visible) {
-                const next = measureSectionProgress();
-                scrollStateRef.current.target = next;
-                paintAtProgress(scrollStateRef.current.display, true);
+              inView = entry.isIntersecting;
+              if (inView) {
                 scheduleFrame();
-              } else if (scrollStateRef.current.rafId) {
-                window.cancelAnimationFrame(scrollStateRef.current.rafId);
-                scrollStateRef.current.rafId = 0;
+              } else {
+                cancelShuffle();
+                if (frame) window.cancelAnimationFrame(frame);
+                frame = 0;
               }
             },
             { rootMargin: "200px 0px 200px 0px" }
@@ -2061,18 +2035,9 @@ export default function TetrisScrollEffect({
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onResize, { passive: true });
 
-    const scrollState = scrollStateRef.current;
-
     return () => {
       cancelled = true;
-      if (scrollState.rafId) {
-        window.cancelAnimationFrame(scrollState.rafId);
-        scrollState.rafId = 0;
-      }
-      if (shuffleRafRef.current) {
-        window.cancelAnimationFrame(shuffleRafRef.current);
-        shuffleRafRef.current = 0;
-      }
+      if (frame) window.cancelAnimationFrame(frame);
       resizeObserver?.disconnect();
       intersectionObserver?.disconnect();
       window.removeEventListener("scroll", onScroll);
@@ -2089,6 +2054,7 @@ export default function TetrisScrollEffect({
       shuffleRafRef.current = 0;
     }
     eng.lastPaintKey = "";
+    shuffleStartY.current = window.scrollY;
     setShuffling(true);
     setLayoutSeed((prev) => prev + 13);
   }, [getEngine, reducedMotion]);
@@ -2107,16 +2073,22 @@ export default function TetrisScrollEffect({
     const startedAt = performance.now();
 
     const tick = (now) => {
+      if (window.scrollY !== shuffleStartY.current) {
+        shuffleRafRef.current = 0;
+        paintAtProgress(measureSectionProgress());
+        setShuffling(false);
+        return;
+      }
       const t = clamp((now - startedAt) / duration, 0, 1);
       const eased = 1 - Math.pow(1 - t, 3);
       const sampleP = startProgress + (endProgress - startProgress) * eased;
-      paintAtProgress(sampleP, true);
+      paintAtProgress(sampleP);
       if (t < 1) {
         shuffleRafRef.current = window.requestAnimationFrame(tick);
       } else {
         shuffleRafRef.current = 0;
         // Settle cleanly back to actual scroll progress
-        paintAtProgress(measureSectionProgress(), true);
+        paintAtProgress(measureSectionProgress());
         setShuffling(false);
       }
     };

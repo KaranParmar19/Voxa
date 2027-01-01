@@ -38,11 +38,15 @@ it("tracks both scroll directions, jumps to a chapter and releases the page if t
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function () {
     return this.id === "room-assembly" ? 1600 : 600;
   });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ top: 0, height: 600 });
   const { container, unmount } = render(
     <SmoothScrollContext.Provider value={{ scrollTo }}><SessionProof /></SmoothScrollContext.Provider>
   );
   const section = container.firstChild;
   const version = section.querySelector("[data-version]");
+  expect(section).toHaveAttribute("data-pinned");
+  Object.defineProperty(section.firstChild, "scrollHeight", { value: window.innerHeight + 1 });
+  fireEvent.resize(window);
   expect(section).toHaveAttribute("data-pinned");
   fireEvent.click(chapter("Together"));
   expect(scrollTo).toHaveBeenCalledWith(500, { immediate: true });
@@ -64,7 +68,7 @@ it("tracks both scroll directions, jumps to a chapter and releases the page if t
   expect(chapter("Ready")).toHaveAttribute("aria-pressed", "true");
   scroll(20);
   expect(version).toHaveTextContent("v2");
-  Object.defineProperty(section.firstChild, "scrollHeight", { value: window.innerHeight + 100 });
+  section.firstChild.firstElementChild.getBoundingClientRect = () => ({ height: window.innerHeight + 100 });
   fireEvent.resize(window);
   expect(section).not.toHaveAttribute("data-pinned");
   fireEvent.click(chapter("Ready"));
