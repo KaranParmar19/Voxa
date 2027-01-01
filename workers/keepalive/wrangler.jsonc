@@ -1,0 +1,17 @@
+{
+  "name": "voxa-keepalive",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-30",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "triggers": {
+    "crons": ["*/10 * * * *"]
+  },
+  "vars": {
+    "HEALTH_URL": "https://voxa-server-g9at.onrender.com/api/health"
+  }
+}
