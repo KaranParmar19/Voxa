@@ -4,15 +4,29 @@ import { roomDestination } from '../utils/roomDestination';
 const rawServerUrl = (import.meta.env.VITE_SERVER_URL || '').trim().replace(/\/+$/, '');
 const rawApiUrl = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
 
+const isBrowserLocalhost =
+    typeof window !== 'undefined' &&
+    /^(?:localhost|127\.0\.0\.1|\[::1\])$/i.test(window.location.hostname);
+const isLocalTarget = (url) => /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(url);
+
+const safeServerUrl =
+    !import.meta.env.DEV && !isBrowserLocalhost && isLocalTarget(rawServerUrl)
+        ? ''
+        : rawServerUrl;
+const safeApiUrl =
+    !import.meta.env.DEV && !isBrowserLocalhost && isLocalTarget(rawApiUrl)
+        ? ''
+        : rawApiUrl;
+
 export const SERVER_URL =
-    rawServerUrl ||
-    (rawApiUrl
-        ? rawApiUrl.replace(/\/api$/, '')
+    safeServerUrl ||
+    (safeApiUrl
+        ? safeApiUrl.replace(/\/api$/, '')
         : import.meta.env.DEV
           ? 'http://localhost:5001'
           : '');
 
-export const API_URL = rawApiUrl || (SERVER_URL ? `${SERVER_URL}/api` : '/api');
+export const API_URL = safeApiUrl || (SERVER_URL ? `${SERVER_URL}/api` : '/api');
 export const GOOGLE_AUTH_URL = `${API_URL}/auth/google`;
 
 export const buildGoogleAuthUrl = ({ from = 'login', search = '' } = {}) => {
